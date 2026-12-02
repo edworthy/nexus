@@ -85,7 +85,7 @@ Debian 13.8 / Trixie GNOME Live ISO
     +-- Debian live-build (ISO image production)
     +-- Debian Calamares (interactive disks, user, bootloader)
     +-- Debian Installer (alternative live installation route)
-    +-- nexus-recovery_0.1.0-1_all.deb
+    +-- nexus-recovery_0.1.0-2_all.deb
     +-- nexus-welcome_0.1.0-1_all.deb
             |
             v

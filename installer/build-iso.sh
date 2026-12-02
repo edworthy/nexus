@@ -51,10 +51,12 @@ check() {
 prepare() {
   check
   mkdir -p "$LIVE/config/packages.chroot" "$LIVE/config/package-lists" "$LIVE/config/hooks/live" "$LIVE/config/includes.chroot/etc" "$DIST"
+  # Prevent old Debian package revisions from being included in SHA256SUMS.
+  rm -f "$DIST"/nexus-recovery_*.deb "$DIST"/nexus-welcome_*.deb
   "$REPO/services/nexus-recovery/packaging/build-deb.sh" "$DIST"
   "$HERE/packages/nexus-welcome/build-deb.sh" "$DIST"
   find "$LIVE/config/packages.chroot" -maxdepth 1 -name 'nexus-*.deb' -type f -delete
-  cp "$DIST/nexus-recovery_0.1.0-1_all.deb" "$LIVE/config/packages.chroot/"
+  cp "$DIST/nexus-recovery_0.1.0-2_all.deb" "$LIVE/config/packages.chroot/"
   cp "$DIST/nexus-welcome_0.1.0-1_all.deb" "$LIVE/config/packages.chroot/"
   cp "$HERE/package-lists/"*.list.chroot "$LIVE/config/package-lists/"
   cp "$HERE/hooks/"*.hook.chroot "$LIVE/config/hooks/live/"
@@ -70,7 +72,7 @@ EOF
   cat > "$WORKDIR/BUILD-INFO.txt" <<EOF
 Project Nexus installer
 Target: Debian $BASELINE (trixie), amd64, GNOME + Calamares
-Nexus components: nexus-recovery 0.1.0-1, nexus-welcome 0.1.0-1
+Nexus components: nexus-recovery 0.1.0-2, nexus-welcome 0.1.0-1
 Output target: $ISO_NAME
 Stage: configuration prepared; ISO is not built until --build succeeds.
 Safety: upstream Debian installer manages all disk selections and confirmations.

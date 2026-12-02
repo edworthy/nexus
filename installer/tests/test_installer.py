@@ -25,14 +25,14 @@ class InstallerTests(unittest.TestCase):
         cls.tmp.cleanup()
 
     def test_local_packages_built(self):
-        for name in ["nexus-recovery_0.1.0-1_all.deb", "nexus-welcome_0.1.0-1_all.deb"]:
+        for name in ["nexus-recovery_0.1.0-2_all.deb", "nexus-welcome_0.1.0-1_all.deb"]:
             self.assertTrue((self.work / "dist" / name).is_file(), name)
             self.assertTrue((self.work / "live/config/packages.chroot" / name).is_file(), name)
 
     def test_debian_control_metadata(self):
-        for name in ["nexus-recovery", "nexus-welcome"]:
+        for name, debian_revision in [("nexus-recovery", "0.1.0-2"), ("nexus-welcome", "0.1.0-1")]:
             result = subprocess.run(
-                ["dpkg-deb", "-f", str(self.work / "dist" / (name + "_0.1.0-1_all.deb"))],
+                ["dpkg-deb", "-f", str(self.work / "dist" / (name + "_" + debian_revision + "_all.deb"))],
                 check=True, capture_output=True, text=True,
             )
             self.assertIn("Package: " + name, result.stdout)
@@ -91,7 +91,7 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("http://127.0.0.1:8765/", html)
 
     def test_loopback_admin_only(self):
-        package = str(self.work / "dist/nexus-recovery_0.1.0-1_all.deb")
+        package = str(self.work / "dist/nexus-recovery_0.1.0-2_all.deb")
         config = subprocess.check_output(["dpkg-deb", "--fsys-tarfile", package])
         import io
         import json
@@ -100,6 +100,19 @@ class InstallerTests(unittest.TestCase):
             obj = json.load(tar.extractfile("./etc/nexus-recovery/config.json"))
         self.assertEqual(obj["admin_host"], "127.0.0.1")
         self.assertEqual(obj["boot_host"], "127.0.0.1")
+
+    def test_recovery_maintainer_scripts_respect_debian_service_policy(self):
+        import io
+        import tarfile
+        package = str(self.work / "dist/nexus-recovery_0.1.0-2_all.deb")
+        data = subprocess.check_output(["dpkg-deb", "--ctrl-tarfile", package])
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
+            scripts = {name: archive.extractfile("./" + name).read().decode() for name in ("postinst", "prerm", "postrm")}
+        self.assertIn("deb-systemd-helper", scripts["postinst"])
+        self.assertIn("deb-systemd-invoke", scripts["postinst"])
+        self.assertIn("deb-systemd-invoke", scripts["prerm"])
+        self.assertNotIn("systemctl enable --now", scripts["postinst"])
+        self.assertNotIn("systemctl disable --now", scripts["prerm"])
 
     def test_no_disk_or_dhcp_changes_in_nexus_hooks(self):
         for path in [ROOT / "installer/hooks/0950-nexus-enable.hook.chroot", ROOT / "installer/packages/nexus-welcome/build-deb.sh"]:

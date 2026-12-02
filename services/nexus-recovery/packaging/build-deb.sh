@@ -3,7 +3,7 @@
 set -eu
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 DEST=${1:-"$ROOT/dist"}
-VERSION=0.1.0-1
+VERSION=0.1.0-2
 PKG=nexus-recovery
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
@@ -12,12 +12,12 @@ install -m 0644 "$ROOT/src/nexus_recovery.py" "$WORK/usr/lib/nexus-recovery/nexu
 install -m 0644 "$ROOT/web/index.html" "$WORK/usr/share/nexus-recovery/index.html"
 cat > "$WORK/DEBIAN/control" <<'EOF'
 Package: nexus-recovery
-Version: 0.1.0-1
+Version: 0.1.0-2
 Section: admin
 Priority: optional
 Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
-Depends: python3 (>= 3.11), systemd
+Depends: python3 (>= 3.11), systemd, init-system-helpers
 Description: Project Nexus iPXE recovery menu and read-only local status (pre-alpha)
  Provides a local management console and safe iPXE menu over a separate
  configurable HTTP listener. No TFTP, DHCP, images or disk restorations are
@@ -79,27 +79,34 @@ EOF
 cat > "$WORK/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
-if [ "$1" = configure ] && [ -d /run/systemd/system ]; then
-  systemctl daemon-reload || true
-  systemctl enable --now nexus-recovery.service
+# Respect Debian policy-rc.d and image-building chroots. The helper handles
+# enabling installed services without bypassing invoke-rc.d policy.
+if [ "$1" = configure ]; then
+  if command -v deb-systemd-helper >/dev/null 2>&1; then
+    deb-systemd-helper unmask nexus-recovery.service >/dev/null || true
+    deb-systemd-helper enable nexus-recovery.service >/dev/null || true
+  fi
+  if command -v deb-systemd-invoke >/dev/null 2>&1; then
+    deb-systemd-invoke start nexus-recovery.service || true
+  fi
 fi
 exit 0
 EOF
 cat > "$WORK/DEBIAN/prerm" <<'EOF'
 #!/bin/sh
 set -e
-if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
-  systemctl disable --now nexus-recovery.service || true
+if [ "$1" = remove ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
+  deb-systemd-invoke stop nexus-recovery.service || true
 fi
 exit 0
 EOF
 cat > "$WORK/DEBIAN/postrm" <<'EOF'
 #!/bin/sh
 set -e
-if [ -d /run/systemd/system ]; then
-  systemctl daemon-reload || true
+if [ "$1" = purge ] && command -v deb-systemd-helper >/dev/null 2>&1; then
+  deb-systemd-helper purge nexus-recovery.service >/dev/null || true
 fi
-# Deliberately leave rescue images/state for explicit operator cleanup.
+# Deliberately leave administrator-created recovery images/state for cleanup.
 exit 0
 EOF
 chmod 0755 "$WORK/DEBIAN/postinst" "$WORK/DEBIAN/prerm" "$WORK/DEBIAN/postrm"
