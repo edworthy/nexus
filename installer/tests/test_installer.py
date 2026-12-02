@@ -149,12 +149,24 @@ class InstallerTests(unittest.TestCase):
             bindir.mkdir()
             log = base / "docker-calls.log"
             docker = bindir / "docker"
-            docker.write_text("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$NEXUS_TEST_DOCKER_LOG\"\nexit 0\n")
+            docker.write_text(
+                "#!/bin/sh\n"
+                "printf '%s\\n' \"$*\" >> \"$NEXUS_TEST_DOCKER_LOG\"\n"
+                "if [ \"$1\" = run ]; then\n"
+                "  mkdir -p \"$NEXUS_TEST_WORKSPACE/dist\"\n"
+                "  printf test-iso > \"$NEXUS_TEST_WORKSPACE/dist/nexus-13.8.0-gnome-amd64-0.1.0-alpha1.iso\"\n"
+                "  cd \"$NEXUS_TEST_WORKSPACE/dist\"\n"
+                "  sha256sum nexus-13.8.0-gnome-amd64-0.1.0-alpha1.iso > nexus-13.8.0-gnome-amd64-0.1.0-alpha1.iso.sha256\n"
+                "  printf '{\\\"result\\\":\\\"mock_only\\\"}\\n' > nexus-13.8.0-gnome-amd64-0.1.0-alpha1.iso.qa.json\n"
+                "fi\n"
+                "exit 0\n"
+            )
             docker.chmod(docker.stat().st_mode | stat.S_IXUSR)
             workspace = base / "workspace with spaces"
             env = dict(os.environ,
                        NEXUS_OS_RELEASE_FILE=str(osv),
                        NEXUS_TEST_DOCKER_LOG=str(log),
+                       NEXUS_TEST_WORKSPACE=str(workspace),
                        NEXUS_WORKDIR=str(workspace),
                        PATH=str(bindir) + os.pathsep + os.environ["PATH"])
             run = subprocess.run([str(BUILDER), "--build"], env=env,
@@ -172,6 +184,26 @@ class InstallerTests(unittest.TestCase):
             self.assertIn(str(workspace), calls[2])
             self.assertIn("local/nexus-iso-builder:trixie", calls[2])
             self.assertIn("Debian 13 Docker", run.stdout)
+
+    def test_container_success_without_iso_is_failure(self):
+        """Previously the builder printed success when Docker returned 0 but no ISO existed."""
+        import stat
+        with tempfile.TemporaryDirectory(prefix="nexus-missing-iso-") as tmp:
+            base = pathlib.Path(tmp)
+            osv = base / "os-release"
+            osv.write_text("ID=ubuntu\nVERSION_CODENAME=resolute\n")
+            bindir = base / "bin"
+            bindir.mkdir()
+            docker = bindir / "docker"
+            docker.write_text("#!/bin/sh\nexit 0\n")
+            docker.chmod(docker.stat().st_mode | stat.S_IXUSR)
+            env = dict(os.environ, NEXUS_OS_RELEASE_FILE=str(osv),
+                       NEXUS_WORKDIR=str(base / "workspace"),
+                       PATH=str(bindir) + os.pathsep + os.environ["PATH"])
+            result = subprocess.run([str(BUILDER), "--build"], env=env,
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Docker returned without a complete ISO", result.stderr)
 
     def test_ubuntu_doctor_and_container_recipe(self):
         with tempfile.TemporaryDirectory(prefix="nexus-ubuntu-doctor-") as tmp:

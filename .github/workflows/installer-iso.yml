@@ -1,0 +1,119 @@
+name: Nexus B001 full Debian 13 ISO build
+
+# A heavy image build is deliberately opt-in after the initial workflow commit.
+# Normal installer edits run the inexpensive installer-ci.yml test workflow.
+on:
+  push:
+    paths:
+      - '.github/workflows/installer-iso.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexus-b001-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  b001-iso:
+    name: Build Debian 13 ISO on Ubuntu 26.04
+    runs-on: ubuntu-26.04
+    timeout-minutes: 180
+    steps:
+      - name: Check out Nexus
+        uses: actions/checkout@v4
+
+      - name: Free ephemeral runner disk space
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'Disk space before clean:'
+          df -h /
+          # Only on the disposable GitHub-hosted build runner. Never on a user PC.
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache
+          sudo docker system prune -af || true
+          echo 'Disk space after clean:'
+          df -h /
+
+      - name: Check Ubuntu 26.04 toolchain and stage Nexus packages
+        run: |
+          set -euo pipefail
+          ./installer/build-iso.sh --doctor
+          ./installer/build-iso.sh --prepare
+          python3 -m unittest discover -s installer/tests -v
+          python3 -m unittest discover -s services/nexus-recovery/tests -v
+
+      - name: Ensure Docker and ISO inspection tools are available
+        run: |
+          set -euo pipefail
+          if ! command -v docker >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y docker.io
+          fi
+          sudo systemctl start docker
+          sudo docker info >/dev/null
+          if ! command -v xorriso >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y xorriso
+          fi
+
+      - name: Build real GNOME and Calamares ISO using Debian 13 Docker builder
+        timeout-minutes: 150
+        run: |
+          set -euo pipefail
+          sudo ./installer/build-iso.sh --build
+
+      - name: Validate ISO boot catalog, filesystem and checksum
+        run: |
+          set -euo pipefail
+          ISO=out/nexus-installer/dist/nexus-13.8.0-gnome-amd64-0.1.0-alpha1.iso
+          sudo chown -R "$(id -un):$(id -gn)" out/nexus-installer/dist
+          (cd out/nexus-installer/dist && sha256sum -c "${ISO##*/}.sha256")
+          python3 installer/qa/verify_iso.py "$ISO" --output "${ISO}.qa.json"
+          cat "${ISO}.qa.json"
+          df -h /
+
+      # Boot graphics capture is not a substitute for performing an installation.
+      # Keep screenshots even when smoke is inconclusive for manual review.
+      - name: Install QEMU tools for disposable BIOS and UEFI smoke tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf
+
+      - name: BIOS and UEFI firmware boot-screen smoke tests
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          ISO=out/nexus-installer/dist/nexus-13.8.0-gnome-amd64-0.1.0-alpha1.iso
+          mkdir -p out/nexus-installer/boot-smoke
+          python3 installer/qa/boot_smoke.py "$ISO" --firmware bios --wait 60 --out out/nexus-installer/boot-smoke
+          python3 installer/qa/boot_smoke.py "$ISO" --firmware uefi --wait 60 --out out/nexus-installer/boot-smoke
+
+      - name: Upload ISO, checksum and structural verification
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-b001-debian-13.8-gnome-iso
+          path: |
+            out/nexus-installer/dist/*.iso
+            out/nexus-installer/dist/*.iso.sha256
+            out/nexus-installer/dist/*.iso.qa.json
+            out/nexus-installer/dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+
+      - name: Always upload build logs and optional firmware screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-b001-build-diagnostics
+          path: |
+            out/nexus-installer/BUILD-INFO.txt
+            out/nexus-installer/lb-config.log
+            out/nexus-installer/lb-build.log
+            out/nexus-installer/boot-smoke/*
+          if-no-files-found: warn
+          retention-days: 7

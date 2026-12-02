@@ -25,6 +25,7 @@ Usage:
   ./installer/build-iso.sh --check            Check local source and packaging tools
   ./installer/build-iso.sh --prepare          Build Nexus DEBs and stage ISO inputs offline
   ./installer/build-iso.sh --doctor           Check operating system and build backend
+  ./installer/build-iso.sh --verify-iso       Check boot records, rootfs, SHA-256 of built ISO
   ./installer/build-iso.sh --build            Auto: Ubuntu 26.04 Docker / Debian 13 native
   ./installer/build-iso.sh --build-container  Force isolated Debian 13 Docker builder
   sudo ./installer/build-iso.sh --build-native  Native Debian 13 only (advanced)
@@ -140,6 +141,13 @@ container_build() {
     --env DEBIAN_FRONTEND=noninteractive \
     --workdir /nexus-src \
     "$img" /nexus-src/installer/build-iso.sh --build-native
+  # A successful Docker exit is not proof of an ISO. Fail closed if no file,
+  # checksum or structural evidence was actually produced.
+  if [ ! -f "$DIST/$ISO_NAME" ] || [ ! -f "$DIST/$ISO_NAME.sha256" ] || [ ! -f "$DIST/$ISO_NAME.qa.json" ]; then
+    echo 'Docker returned without a complete ISO + checksum + QA report.' >&2
+    exit 7
+  fi
+  (cd "$DIST" && sha256sum -c "$ISO_NAME.sha256")
   printf '\nISO output: %s/dist/%s\n' "$work_abs" "$ISO_NAME"
   printf 'Docker runs as root: output files may need ownership adjustment.\n'
 }
@@ -177,6 +185,15 @@ build_auto() {
   esac
 }
 
+verify_iso() {
+  require_cmd sha256sum
+  require_cmd python3
+  [ -s "$DIST/$ISO_NAME" ] || { echo "ISO is missing: $DIST/$ISO_NAME" >&2; exit 6; }
+  [ -s "$DIST/$ISO_NAME.sha256" ] || { echo 'ISO checksum missing' >&2; exit 6; }
+  ( cd "$DIST" && sha256sum -c "$ISO_NAME.sha256" )
+  python3 "$HERE/qa/verify_iso.py" "$DIST/$ISO_NAME" --output "$DIST/$ISO_NAME.qa.json"
+}
+
 build_iso() {
   # No package installation on the native host. Prerequisites are explicit.
   if [ "$(id -u)" -ne 0 ]; then echo 'Native ISO build requires root (sudo).' >&2; exit 3; fi
@@ -186,6 +203,9 @@ build_iso() {
   fi
   for cmd in lb debootstrap xorriso mksquashfs; do require_cmd "$cmd"; done
   prepare
+  # Do not report a previous ISO as the result of a failed new build.
+  rm -f -- "$DIST/$ISO_NAME" "$DIST/$ISO_NAME.sha256" "$DIST/$ISO_NAME.qa.json"
+  find "$LIVE" -maxdepth 1 -type f -name '*.iso' -delete
   (
     cd "$LIVE"
     # Debian stable is currently 13.8, released 2026-11-21. Security updates
@@ -196,6 +216,7 @@ build_iso() {
       --architectures amd64 \
       --linux-flavours amd64 \
       --binary-images iso-hybrid \
+      --bootloaders "syslinux grub-efi" \
       --debian-installer live \
       --archive-areas 'main non-free-firmware' \
       --apt-recommends true \
@@ -216,6 +237,7 @@ build_iso() {
   if [ -z "$iso" ]; then echo 'No ISO produced by live-build.' >&2; exit 6; fi
   cp "$iso" "$DIST/$ISO_NAME"
   (cd "$DIST" && sha256sum "$ISO_NAME" > "$ISO_NAME.sha256")
+  verify_iso
   printf 'Created: %s\n' "$DIST/$ISO_NAME"
   printf 'Verify using: sha256sum -c %s.sha256\n' "$DIST/$ISO_NAME"
 }
@@ -224,6 +246,7 @@ case "${1:-}" in
   --check) check ;;
   --prepare) prepare ;;
   --doctor) doctor ;;
+  --verify-iso) verify_iso ;;
   --build) build_auto ;;
   --build-container) container_build ;;
   --build-native) build_iso ;;

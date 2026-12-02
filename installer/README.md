@@ -2,7 +2,7 @@
 
 **Release:** Nexus ISO 0.1.0-alpha1, based on **Debian 13.8 / Trixie**. Debian's official point release was published 2026-11-21.
 
-This is the **first buildable installer source**, not a tested or released ISO. It composes a complete Debian GNOME live-installation image using the upstream **Debian live-build** pipeline and **Calamares** graphical installer, then installs two Nexus DEB packages into the live system and eventual installed system:
+This is the **B001 full-ISO builder**, not a validated installer release. The pre-alpha packages and builder have offline tests; full ISO generation and clean BIOS/UEFI Calamares installation require separate evidence. It composes a complete Debian GNOME live-installation image using the upstream **Debian live-build** pipeline and **Calamares** graphical installer, then installs two Nexus DEB packages into the live system and eventual installed system:
 
 - `nexus-recovery`: initial non-destructive systemd service with localhost status and iPXE menu.
 - `nexus-welcome`: GNOME launcher and first-login welcome page, displaying actual development status.
@@ -19,7 +19,7 @@ For a first build, allow 40 GiB of free disk space, 8 GiB RAM if possible, and a
 
 ```bash
 sudo apt update
-sudo apt install git docker.io ca-certificates python3
+sudo apt install git docker.io ca-certificates python3 xorriso
 sudo systemctl enable --now docker
 ```
 
@@ -50,6 +50,17 @@ sudo ./installer/build-iso.sh --build
 
 The exact tool dependencies may change with Debian live-build; inspect missing-tool output and install corresponding packages through Debian APT. For either host, **13.8** identifies the initial baseline, but the build uses the maintained `trixie` repositories, not a pinned snapshot.
 
+## B001 complete-ISO QA workflow
+
+**[B001 test and acceptance matrix](B001_QA.md)** · **[GitHub full ISO Actions workflow](../.github/workflows/installer-iso.yml)**
+
+B001 has two independent evidence levels:
+
+1. **ISO build / structure:** a genuine ISO is assembled, SHA-256-checked and inspected with `xorriso` for BIOS and UEFI boot records and Debian live kernel/initrd/squashfs. The builder now fails rather than falsely reporting a successful Docker command without an ISO. On Ubuntu, the temporary Debian Docker builder performs this verification internally.
+2. **Installed system:** run Calamares and install to a blank disk in *both* BIOS and UEFI VMs; remove the ISO and boot the resulting Debian system. A boot-screen screenshot is *not* equivalent to this gate.
+
+The heavy CI build is opt-in and uploads a short-lived ISO artifact and build diagnostics when GitHub runner resources permit. For local ISO reinspection from Ubuntu install `xorriso` and run `./installer/build-iso.sh --verify-iso` (root ownership may require `sudo`).
+
 ## Step 1: prepare and test offline
 
 From the **root of the Nexus GitHub checkout**:
@@ -78,6 +89,7 @@ Expected output:
 ```text
 out/nexus-installer/dist/nexus-13.8.0-gnome-amd64-0.1.0-alpha1.iso
 out/nexus-installer/dist/nexus-13.8.0-gnome-amd64-0.1.0-alpha1.iso.sha256
+out/nexus-installer/dist/nexus-13.8.0-gnome-amd64-0.1.0-alpha1.iso.qa.json
 ```
 
 Check the ISO after a successful build:
@@ -85,6 +97,8 @@ Check the ISO after a successful build:
 ```sh
 cd out/nexus-installer/dist
 sha256sum -c nexus-13.8.0-gnome-amd64-0.1.0-alpha1.iso.sha256
+cd ../../..
+./installer/build-iso.sh --verify-iso
 ```
 
 **Important reproducibility note:** Debian 13.8 is the baseline, but the builder targets the supported `trixie` APT repositories and may incorporate later security updates. The resulting ISO is **not byte-for-byte identical** to Debian's 13.8.0 point-release media and is not yet a pinned snapshot build.
@@ -144,10 +158,10 @@ Later versions can incorporate a signed Nexus APT repository for modular upgrade
 |---|---|
 | Debian 13.8 release baseline | Confirmed |
 | ISO build scripts / package staging | Implemented and unit-testable offline |
-| Ubuntu 26.04 host / Docker build route | Implemented and mock-tested; actual ISO build pending |
+| Ubuntu 26.04 host / Docker build route | Implemented with offline tests; full ISO workflow now available, actual ISO build pending |
 | Nexus desktop welcome DEB | Implemented and package-testable |
 | Recovery service DEB | Existing 0.1.0 alpha module |
-| Live ISO built and booted | **Not yet verified** |
+| Live ISO built and booted | **Not yet verified**; ISO structure/boot checks are required by B001 |
 | Calamares GNOME installation on target | **Not yet verified** |
 | UrBackup/Linux/macOS backup orchestration | Planned |
 | ReaR verified restore over netboot.xyz | Planned |
