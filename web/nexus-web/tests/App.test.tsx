@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, cleanup } from '@testing-library/react';
 import App from '../src/App';
-import { api, type Me } from '../src/api';
+import { api, ApiError, type Me } from '../src/api';
 
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 const owner:Me={username:'TestOwner',role:'owner',csrf:'test-csrf',expires:1796220000};
@@ -25,7 +25,7 @@ describe('connected Glass Console',()=>{
   });
   it('requires login when there is no authenticated cookie',async()=>{
     vi.spyOn(api,'status').mockResolvedValue({setup_required:false,https:true,remote_access:false});
-    vi.spyOn(api,'me').mockRejectedValue({status:401});
+    vi.spyOn(api,'me').mockRejectedValue(new ApiError(401,'authentication_required'));
     render(<App/>);
     expect(await screen.findByText('Welcome home.')).toBeTruthy();
     expect(screen.queryByText('Your server, clearly.')).toBeNull();
