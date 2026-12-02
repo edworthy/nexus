@@ -1,0 +1,166 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="795" viewBox="0 0 1400 795" role="img" aria-labelledby="nx-title nx-desc">
+<title id="nx-title">Nexus Classic Glass v0.4 network overview concept</title>
+<desc id="nx-desc">Illustrative artwork showing a Nexus server dashboard with live network traffic, historic bandwidth chart, web traffic source/destination breakdown, storage, backups and health. All metrics are sample data.</desc>
+<defs><linearGradient id="screen"><stop stop-color="#f1f9ff"/><stop offset="1" stop-color="#d7e7f4"/></linearGradient><linearGradient id="header"><stop stop-color="#0c3057"/><stop offset=".53" stop-color="#246da6"/><stop offset="1" stop-color="#103a61"/></linearGradient><linearGradient id="card" x1="0" y1="0" x2=".9" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#edf7fd"/></linearGradient><linearGradient id="selected" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#d4f0ff55"/><stop offset="1" stop-color="#a3d9ff40"/></linearGradient><linearGradient id="button" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#5aa8e2"/><stop offset="1" stop-color="#2a78b6"/></linearGradient><filter id="shadow"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#234668" flood-opacity=".20"/></filter></defs>
+<rect width="1400" height="795" fill="#c7deee"/>
+<rect x="15" y="15" width="1370" height="765" rx="17" fill="url(#screen)" stroke="#bcd5e8" filter="url(#shadow)"/>
+<rect x="15" y="15" width="1370" height="127" rx="16" fill="url(#header)"  />
+<rect x="15" y="120" width="1370" height="22" rx="0" fill="url(#header)"  />
+<text x="46" y="57" font-family="Segoe UI,Arial,sans-serif" font-size="35" fill="#c3efff" font-weight="700" >⌂</text>
+<text x="88" y="54" font-family="Segoe UI,Arial,sans-serif" font-size="30" fill="#ffffff" font-weight="700" >Nexus</text>
+<rect x="184" y="30" width="40" height="30" rx="6" fill="#98d9ff22" stroke="#a6e9ff77" />
+<text x="191" y="52" font-family="Segoe UI,Arial,sans-serif" font-size="18" fill="#d7f3ff" font-weight="650" >NX</text>
+<text x="89" y="72" font-family="Segoe UI,Arial,sans-serif" font-size="9" fill="#c8e6f9" font-weight="500" letter-spacing="2">HOME SERVER CONSOLE</text>
+<rect x="1180" y="39" width="173" height="30" rx="6" fill="#4cdbb326" stroke="#8ddec862" />
+<text x="1201" y="58" font-family="Segoe UI,Arial,sans-serif" font-size="12" fill="#ceffe9" font-weight="600" >●  Network healthy</text>
+<rect x="37" y="81" width="150" height="59" rx="10" fill="url(#selected)" stroke="#b3e5ff99" />
+<text x="112" y="104" font-family="Segoe UI,Arial,sans-serif" font-size="22" fill="#ffffff" font-weight="650" text-anchor="middle">▦</text>
+<text x="112" y="129" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#ffffff" font-weight="550" text-anchor="middle">Overview</text>
+<text x="272" y="104" font-family="Segoe UI,Arial,sans-serif" font-size="22" fill="#a6d9f5" font-weight="650" text-anchor="middle">▣</text>
+<text x="272" y="129" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#d5ecfe" font-weight="550" text-anchor="middle">Computers &amp; Backup</text>
+<text x="432" y="104" font-family="Segoe UI,Arial,sans-serif" font-size="22" fill="#a6d9f5" font-weight="650" text-anchor="middle">♙</text>
+<text x="432" y="129" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#d5ecfe" font-weight="550" text-anchor="middle">User Accounts</text>
+<text x="592" y="104" font-family="Segoe UI,Arial,sans-serif" font-size="22" fill="#a6d9f5" font-weight="650" text-anchor="middle">▱</text>
+<text x="592" y="129" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#d5ecfe" font-weight="550" text-anchor="middle">Shared Folders</text>
+<text x="752" y="104" font-family="Segoe UI,Arial,sans-serif" font-size="22" fill="#a6d9f5" font-weight="650" text-anchor="middle">▤</text>
+<text x="752" y="129" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#d5ecfe" font-weight="550" text-anchor="middle">Server Storage</text>
+<text x="912" y="104" font-family="Segoe UI,Arial,sans-serif" font-size="22" fill="#a6d9f5" font-weight="650" text-anchor="middle">◈</text>
+<text x="912" y="129" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#d5ecfe" font-weight="550" text-anchor="middle">Applications</text>
+<text x="1072" y="104" font-family="Segoe UI,Arial,sans-serif" font-size="22" fill="#a6d9f5" font-weight="650" text-anchor="middle">⬡</text>
+<text x="1072" y="129" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#d5ecfe" font-weight="550" text-anchor="middle">Virtual Machines</text>
+<text x="1232" y="104" font-family="Segoe UI,Arial,sans-serif" font-size="22" fill="#a6d9f5" font-weight="650" text-anchor="middle">◇</text>
+<text x="1232" y="129" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#d5ecfe" font-weight="550" text-anchor="middle">Network Health</text>
+<rect x="15" y="143" width="1370" height="35" rx="0" fill="#f6fbff"  />
+<rect x="36" y="149" width="107" height="24" rx="5" fill="url(#button)" stroke="#2078b6" />
+<text x="51" y="165" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#fff" font-weight="650" >↻  Refresh</text>
+<text x="1259" y="165" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#647c92" font-weight="500" >⌕  Local console</text>
+<text x="38" y="212" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#2c84bb" font-weight="700" letter-spacing="1.2">NEXUS CONSOLE / DASHBOARD</text>
+<text x="38" y="250" font-family="Segoe UI,Arial,sans-serif" font-size="31" fill="#1b4262" font-weight="700" >Server overview</text>
+<text x="39" y="271" font-family="Segoe UI,Arial,sans-serif" font-size="13" fill="#66839a" font-weight="500" >Everything at home. All in one place.</text>
+<rect x="1240" y="225" width="122" height="26" rx="6" fill="#f7fbfe" stroke="#bcd0de" />
+<text x="1253" y="242" font-family="Segoe UI,Arial,sans-serif" font-size="12" fill="#647c94" font-weight="500" >ⓘ  Sample data</text>
+<rect x="36" y="288" width="254" height="107" rx="11" fill="url(#card)" stroke="#c9dcea" />
+<text x="51" y="311" font-family="Segoe UI,Arial,sans-serif" font-size="12" fill="#617e91" font-weight="600" >Processor</text>
+<text x="51" y="353" font-family="Segoe UI,Arial,sans-serif" font-size="27" fill="#1b4564" font-weight="700" >12%</text>
+<text x="51" y="378" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#638298" font-weight="500" >42°C · Intel Core i5</text>
+<path d="M211 353l13 -12 11 5 12 -21 12 15 10 -9" stroke="#2d94d2" fill="none" stroke-width="2.7"/>
+<rect x="303" y="288" width="254" height="107" rx="11" fill="url(#card)" stroke="#c9dcea" />
+<text x="318" y="311" font-family="Segoe UI,Arial,sans-serif" font-size="12" fill="#617e91" font-weight="600" >Memory</text>
+<text x="318" y="353" font-family="Segoe UI,Arial,sans-serif" font-size="27" fill="#1b4564" font-weight="700" >9.4 / 32 GB</text>
+<text x="318" y="378" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#638298" font-weight="500" >29% in use</text>
+<path d="M478 353l13 -12 11 5 12 -21 12 15 10 -9" stroke="#8d77d0" fill="none" stroke-width="2.7"/>
+<rect x="570" y="288" width="254" height="107" rx="11" fill="url(#card)" stroke="#c9dcea" />
+<text x="585" y="311" font-family="Segoe UI,Arial,sans-serif" font-size="12" fill="#617e91" font-weight="600" >Live network traffic</text>
+<text x="585" y="353" font-family="Segoe UI,Arial,sans-serif" font-size="20" fill="#1b4564" font-weight="700" >↓ 185.2  ↑ 24.7</text>
+<text x="585" y="378" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#638298" font-weight="500" >Mbps · Inbound / Outbound</text>
+<path d="M745 353l13 -12 11 5 12 -21 12 15 10 -9" stroke="#1c9a81" fill="none" stroke-width="2.7"/>
+<rect x="837" y="288" width="254" height="107" rx="11" fill="url(#card)" stroke="#c9dcea" />
+<text x="852" y="311" font-family="Segoe UI,Arial,sans-serif" font-size="12" fill="#617e91" font-weight="600" >Protected computers</text>
+<text x="852" y="353" font-family="Segoe UI,Arial,sans-serif" font-size="27" fill="#1b4564" font-weight="700" >6 / 7</text>
+<text x="852" y="378" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#ae7740" font-weight="500" >1 needs attention</text>
+<path d="M1012 353l13 -12 11 5 12 -21 12 15 10 -9" stroke="#199b79" fill="none" stroke-width="2.7"/>
+<rect x="1104" y="288" width="254" height="107" rx="11" fill="url(#card)" stroke="#c9dcea" />
+<text x="1119" y="311" font-family="Segoe UI,Arial,sans-serif" font-size="12" fill="#617e91" font-weight="600" >Applications</text>
+<text x="1119" y="353" font-family="Segoe UI,Arial,sans-serif" font-size="27" fill="#1b4564" font-weight="700" >4 running</text>
+<text x="1119" y="378" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#638298" font-weight="500" >Docker Engine · Debian</text>
+<path d="M1279 353l13 -12 11 5 12 -21 12 15 10 -9" stroke="#3997c8" fill="none" stroke-width="2.7"/>
+<rect x="36" y="412" width="378" height="186" rx="12" fill="url(#card)" stroke="#c8deeb" />
+<rect x="36" y="412" width="378" height="37" rx="10" fill="#e8f3fc"  />
+<rect x="36" y="440" width="378" height="10" rx="0" fill="#e8f3fc"  />
+<text x="53" y="436" font-family="Segoe UI,Arial,sans-serif" font-size="15" fill="#244660" font-weight="650" >Server storage</text>
+<text x="400" y="436" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#267dad" font-weight="600" text-anchor="end">Manage storage ›</text>
+<path d="M36 449h378" stroke="#d0e3ef"/>
+<text x="53" y="476" font-family="Segoe UI,Arial,sans-serif" font-size="25" fill="#214967" font-weight="700" >15.2 TB</text>
+<text x="178" y="473" font-family="Segoe UI,Arial,sans-serif" font-size="12" fill="#6e8b9c" font-weight="500" >used of 24 TB raw</text>
+<text x="290" y="500" font-family="Segoe UI,Arial,sans-serif" font-size="13" fill="#198765" font-weight="650" >8.8 TB available</text>
+<rect x="53" y="518" width="343" height="16" rx="5" fill="#e1edf6"  />
+<rect x="53" y="518" width="135" height="16" rx="3" fill="#3e91c8"  />
+<rect x="191" y="518" width="67" height="16" rx="3" fill="#83b5e2"  />
+<rect x="261" y="518" width="46" height="16" rx="3" fill="#9985c9"  />
+<rect x="310" y="518" width="38" height="16" rx="3" fill="#59bca9"  />
+<text x="53" y="555" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#648299" font-weight="500" >● Shared files    ● Backups    ● Duplication    ● Other</text>
+<rect x="53" y="568" width="108" height="22" rx="5" fill="#f2f8fe" stroke="#d0e0ee" />
+<text x="57" y="582" font-family="Segoe UI,Arial,sans-serif" font-size="9" fill="#54748b" font-weight="550" >Drive 1 · 4 TB</text>
+<rect x="168" y="568" width="108" height="22" rx="5" fill="#f2f8fe" stroke="#d0e0ee" />
+<text x="172" y="582" font-family="Segoe UI,Arial,sans-serif" font-size="9" fill="#54748b" font-weight="550" >Drive 2 · 8 TB</text>
+<rect x="283" y="568" width="108" height="22" rx="5" fill="#f2f8fe" stroke="#d0e0ee" />
+<text x="287" y="582" font-family="Segoe UI,Arial,sans-serif" font-size="9" fill="#54748b" font-weight="550" >Drive 3 · 12 TB</text>
+<rect x="36" y="612" width="378" height="151" rx="12" fill="url(#card)" stroke="#c8deeb" />
+<rect x="36" y="612" width="378" height="37" rx="10" fill="#e8f3fc"  />
+<rect x="36" y="640" width="378" height="10" rx="0" fill="#e8f3fc"  />
+<text x="53" y="636" font-family="Segoe UI,Arial,sans-serif" font-size="15" fill="#244660" font-weight="650" >Computers &amp; backup</text>
+<text x="400" y="636" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#267dad" font-weight="600" text-anchor="end">View all ›</text>
+<path d="M36 649h378" stroke="#d0e3ef"/>
+<text x="52" y="670" font-family="Segoe UI,Arial,sans-serif" font-size="12" fill="#375873" font-weight="600" >▣  Desktop-PC</text>
+<text x="283" y="670" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#20916c" font-weight="600" >● Protected</text>
+<text x="52" y="696" font-family="Segoe UI,Arial,sans-serif" font-size="12" fill="#375873" font-weight="600" >▣  StarFighter</text>
+<text x="283" y="696" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#20916c" font-weight="600" >● Protected</text>
+<text x="52" y="722" font-family="Segoe UI,Arial,sans-serif" font-size="12" fill="#375873" font-weight="600" >▣  Fedora-Workstation</text>
+<text x="283" y="722" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#c1872e" font-weight="600" >● Attention</text>
+<rect x="429" y="412" width="626" height="285" rx="12" fill="url(#card)" stroke="#c8deeb" />
+<rect x="429" y="412" width="626" height="37" rx="10" fill="#e8f3fc"  />
+<rect x="429" y="440" width="626" height="10" rx="0" fill="#e8f3fc"  />
+<text x="446" y="436" font-family="Segoe UI,Arial,sans-serif" font-size="15" fill="#244660" font-weight="650" >Historic network traffic</text>
+<text x="1041" y="436" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#267dad" font-weight="600" text-anchor="end">24 hours     7 days</text>
+<path d="M429 449h626" stroke="#d0e3ef"/>
+<line x1="487" x2="1025" y1="642" y2="642" stroke="#cfe0ed"/>
+<text x="481" y="645" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#668397" font-weight="400" text-anchor="end">0</text>
+<line x1="487" x2="1025" y1="600.75" y2="600.75" stroke="#cfe0ed"/>
+<text x="481" y="603.75" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#668397" font-weight="400" text-anchor="end">300</text>
+<line x1="487" x2="1025" y1="559.5" y2="559.5" stroke="#cfe0ed"/>
+<text x="481" y="562.5" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#668397" font-weight="400" text-anchor="end">600</text>
+<line x1="487" x2="1025" y1="518.25" y2="518.25" stroke="#cfe0ed"/>
+<text x="481" y="521.25" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#668397" font-weight="400" text-anchor="end">900</text>
+<line x1="487" x2="1025" y1="477" y2="477" stroke="#cfe0ed"/>
+<text x="481" y="480" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#668397" font-weight="400" text-anchor="end">1.2G</text>
+<text x="487" y="662" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#668397" font-weight="400" text-anchor="middle">12:00</text>
+<text x="554.25" y="662" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#668397" font-weight="400" text-anchor="middle">15:00</text>
+<text x="621.5" y="662" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#668397" font-weight="400" text-anchor="middle">18:00</text>
+<text x="688.75" y="662" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#668397" font-weight="400" text-anchor="middle">21:00</text>
+<text x="756" y="662" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#668397" font-weight="400" text-anchor="middle">00:00</text>
+<text x="823.25" y="662" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#668397" font-weight="400" text-anchor="middle">03:00</text>
+<text x="890.5" y="662" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#668397" font-weight="400" text-anchor="middle">06:00</text>
+<text x="957.75" y="662" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#668397" font-weight="400" text-anchor="middle">09:00</text>
+<text x="1025" y="662" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#668397" font-weight="400" text-anchor="middle">12:00</text>
+<path d="M487.0 622.7 L493.7 616.3 L500.4 613.1 L507.2 614.8 L513.9 620.4 L520.6 617.6 L527.4 613.0 L534.1 613.1 L540.8 617.6 L547.5 618.5 L554.3 612.7 L561.0 611.1 L567.7 614.2 L574.4 618.5 L581.1 611.5 L587.9 607.8 L594.6 608.8 L601.3 613.2 L608.0 606.8 L614.8 600.2 L621.5 597.8 L628.2 599.0 L635.0 593.8 L641.7 583.1 L648.4 576.2 L655.1 573.4 L661.9 569.4 L668.6 555.8 L675.3 546.2 L682.0 541.9 L688.8 541.9 L695.5 530.9 L702.2 523.7 L708.9 523.0 L715.6 528.2 L722.4 527.7 L729.1 526.2 L735.8 530.7 L742.5 541.1 L749.3 549.6 L756.0 551.2 L762.7 557.0 L769.5 567.5 L776.2 579.9 L782.9 579.6 L789.6 582.0 L796.4 588.5 L803.1 598.0 L809.8 597.4 L816.5 595.3 L823.3 597.3 L830.0 603.1 L836.7 603.8 L843.4 598.5 L850.1 597.1 L856.9 600.4 L863.6 603.8 L870.3 596.9 L877.0 593.8 L883.8 595.8 L890.5 601.5 L897.2 596.4 L904.0 592.9 L910.7 594.5 L917.4 600.7 L924.1 600.6 L930.9 597.2 L937.6 598.4 L944.3 604.5 L951.0 608.9 L957.8 604.9 L964.5 604.8 L971.2 609.4 L977.9 617.3 L984.6 612.1 L991.4 609.9 L998.1 612.5 L1004.8 619.0 L1011.5 616.8 L1018.3 612.8 L1025.0 613.4 L1025 642 L487 642 Z" fill="#4cb88c25"/>
+<path d="M487.0 637.6 L493.7 635.3 L500.4 634.3 L507.2 634.9 L513.9 636.9 L520.6 635.9 L527.4 634.4 L534.1 634.5 L540.8 636.2 L547.5 636.6 L554.3 634.7 L561.0 634.2 L567.7 635.5 L574.4 637.1 L581.1 634.8 L587.9 633.8 L594.6 634.4 L601.3 636.2 L608.0 634.3 L614.8 632.4 L621.5 632.0 L628.2 633.0 L635.0 631.9 L641.7 628.9 L648.4 627.3 L655.1 627.2 L661.9 626.7 L668.6 623.0 L675.3 620.5 L682.0 619.9 L688.8 620.7 L695.5 617.6 L702.2 615.5 L708.9 615.6 L715.6 617.5 L722.4 617.2 L729.1 616.4 L735.8 617.5 L742.5 620.4 L749.3 622.7 L756.0 622.4 L762.7 623.6 L769.5 626.4 L776.2 629.9 L782.9 629.1 L789.6 629.3 L796.4 630.9 L803.1 633.7 L809.8 633.0 L816.5 631.8 L823.3 632.1 L830.0 633.8 L836.7 633.6 L843.4 631.4 L850.1 630.6 L856.9 631.4 L863.6 632.2 L870.3 629.5 L877.0 628.1 L883.8 628.5 L890.5 630.2 L897.2 628.2 L904.0 626.7 L910.7 627.2 L917.4 629.2 L924.1 629.2 L930.9 627.9 L937.6 628.4 L944.3 630.6 L951.0 632.2 L957.8 630.8 L964.5 630.9 L971.2 632.6 L977.9 635.4 L984.6 633.6 L991.4 632.9 L998.1 633.8 L1004.8 636.1 L1011.5 635.4 L1018.3 634.0 L1025.0 634.2 L1025 642 L487 642 Z" fill="#65abed35"/>
+<path d="M487.0 622.7 L493.7 616.3 L500.4 613.1 L507.2 614.8 L513.9 620.4 L520.6 617.6 L527.4 613.0 L534.1 613.1 L540.8 617.6 L547.5 618.5 L554.3 612.7 L561.0 611.1 L567.7 614.2 L574.4 618.5 L581.1 611.5 L587.9 607.8 L594.6 608.8 L601.3 613.2 L608.0 606.8 L614.8 600.2 L621.5 597.8 L628.2 599.0 L635.0 593.8 L641.7 583.1 L648.4 576.2 L655.1 573.4 L661.9 569.4 L668.6 555.8 L675.3 546.2 L682.0 541.9 L688.8 541.9 L695.5 530.9 L702.2 523.7 L708.9 523.0 L715.6 528.2 L722.4 527.7 L729.1 526.2 L735.8 530.7 L742.5 541.1 L749.3 549.6 L756.0 551.2 L762.7 557.0 L769.5 567.5 L776.2 579.9 L782.9 579.6 L789.6 582.0 L796.4 588.5 L803.1 598.0 L809.8 597.4 L816.5 595.3 L823.3 597.3 L830.0 603.1 L836.7 603.8 L843.4 598.5 L850.1 597.1 L856.9 600.4 L863.6 603.8 L870.3 596.9 L877.0 593.8 L883.8 595.8 L890.5 601.5 L897.2 596.4 L904.0 592.9 L910.7 594.5 L917.4 600.7 L924.1 600.6 L930.9 597.2 L937.6 598.4 L944.3 604.5 L951.0 608.9 L957.8 604.9 L964.5 604.8 L971.2 609.4 L977.9 617.3 L984.6 612.1 L991.4 609.9 L998.1 612.5 L1004.8 619.0 L1011.5 616.8 L1018.3 612.8 L1025.0 613.4" fill="none" stroke="#22a673" stroke-width="2.7"/>
+<path d="M487.0 637.6 L493.7 635.3 L500.4 634.3 L507.2 634.9 L513.9 636.9 L520.6 635.9 L527.4 634.4 L534.1 634.5 L540.8 636.2 L547.5 636.6 L554.3 634.7 L561.0 634.2 L567.7 635.5 L574.4 637.1 L581.1 634.8 L587.9 633.8 L594.6 634.4 L601.3 636.2 L608.0 634.3 L614.8 632.4 L621.5 632.0 L628.2 633.0 L635.0 631.9 L641.7 628.9 L648.4 627.3 L655.1 627.2 L661.9 626.7 L668.6 623.0 L675.3 620.5 L682.0 619.9 L688.8 620.7 L695.5 617.6 L702.2 615.5 L708.9 615.6 L715.6 617.5 L722.4 617.2 L729.1 616.4 L735.8 617.5 L742.5 620.4 L749.3 622.7 L756.0 622.4 L762.7 623.6 L769.5 626.4 L776.2 629.9 L782.9 629.1 L789.6 629.3 L796.4 630.9 L803.1 633.7 L809.8 633.0 L816.5 631.8 L823.3 632.1 L830.0 633.8 L836.7 633.6 L843.4 631.4 L850.1 630.6 L856.9 631.4 L863.6 632.2 L870.3 629.5 L877.0 628.1 L883.8 628.5 L890.5 630.2 L897.2 628.2 L904.0 626.7 L910.7 627.2 L917.4 629.2 L924.1 629.2 L930.9 627.9 L937.6 628.4 L944.3 630.6 L951.0 632.2 L957.8 630.8 L964.5 630.9 L971.2 632.6 L977.9 635.4 L984.6 633.6 L991.4 632.9 L998.1 633.8 L1004.8 636.1 L1011.5 635.4 L1018.3 634.0 L1025.0 634.2" fill="none" stroke="#2f91db" stroke-width="2.6"/>
+<text x="468" y="682" font-family="Segoe UI,Arial,sans-serif" font-size="12" fill="#279c72" font-weight="650" >● Client traffic (LAN)</text>
+<text x="705" y="682" font-family="Segoe UI,Arial,sans-serif" font-size="12" fill="#298bd2" font-weight="650" >● Web traffic (Internet)</text>
+<rect x="429" y="708" width="626" height="55" rx="12" fill="url(#card)" stroke="#c8deeb" />
+<rect x="429" y="708" width="626" height="37" rx="10" fill="#e8f3fc"  />
+<rect x="429" y="736" width="626" height="10" rx="0" fill="#e8f3fc"  />
+<text x="446" y="732" font-family="Segoe UI,Arial,sans-serif" font-size="15" fill="#244660" font-weight="650" >Web traffic breakdown</text>
+<text x="1041" y="732" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#267dad" font-weight="600" text-anchor="end">Sources and destinations ›</text>
+<path d="M429 745h626" stroke="#d0e3ef"/>
+<text x="453" y="746" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#426f8d" font-weight="500" >Top sources: Desktop-PC · StarFighter · MacBook Air</text>
+<text x="752" y="746" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#426f8d" font-weight="500" >Top destinations: Cloudflare · Docker Hub · GitHub</text>
+<rect x="1070" y="412" width="292" height="185" rx="12" fill="url(#card)" stroke="#c8deeb" />
+<rect x="1070" y="412" width="292" height="37" rx="10" fill="#e8f3fc"  />
+<rect x="1070" y="440" width="292" height="10" rx="0" fill="#e8f3fc"  />
+<text x="1087" y="436" font-family="Segoe UI,Arial,sans-serif" font-size="15" fill="#244660" font-weight="650" >Network health</text>
+<path d="M1070 449h292" stroke="#d0e3ef"/>
+<text x="1091" y="471" font-family="Segoe UI,Arial,sans-serif" font-size="18" fill="#1d8b64" font-weight="650" >✓  All systems healthy</text>
+<text x="1090" y="493" font-family="Segoe UI,Arial,sans-serif" font-size="12" fill="#668397" font-weight="500" >Internet and server reachable</text>
+<text x="1090" y="539" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#538075" font-weight="500" >Storage pool   ● Healthy</text>
+<text x="1090" y="559" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#b68443" font-weight="500" >Computer backups   ● Attention</text>
+<text x="1090" y="579" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#538075" font-weight="500" >Network connection   ● Online</text>
+<rect x="1070" y="612" width="292" height="151" rx="12" fill="url(#card)" stroke="#c8deeb" />
+<rect x="1070" y="612" width="292" height="37" rx="10" fill="#e8f3fc"  />
+<rect x="1070" y="640" width="292" height="10" rx="0" fill="#e8f3fc"  />
+<text x="1087" y="636" font-family="Segoe UI,Arial,sans-serif" font-size="15" fill="#244660" font-weight="650" >Applications</text>
+<text x="1348" y="636" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#267dad" font-weight="600" text-anchor="end">Open app centre ›</text>
+<path d="M1070 649h292" stroke="#d0e3ef"/>
+<rect x="1086" y="660" width="124" height="32" rx="7" fill="#f4f9fd" stroke="#d4e4f0" />
+<text x="1093" y="680" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#4a7192" font-weight="600" >◉  Jellyfin</text>
+<rect x="1218" y="660" width="124" height="32" rx="7" fill="#f4f9fd" stroke="#d4e4f0" />
+<text x="1225" y="680" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#4a7192" font-weight="600" >⌂  Home Assistant</text>
+<rect x="1086" y="700" width="124" height="32" rx="7" fill="#f4f9fd" stroke="#d4e4f0" />
+<text x="1093" y="720" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#4a7192" font-weight="600" >▣  Immich</text>
+<rect x="1218" y="700" width="124" height="32" rx="7" fill="#f4f9fd" stroke="#d4e4f0" />
+<text x="1225" y="720" font-family="Segoe UI,Arial,sans-serif" font-size="11" fill="#4a7192" font-weight="600" >☁  Nextcloud</text>
+<rect x="15" y="762" width="1370" height="18" rx="0" fill="url(#header)"  />
+<text x="38" y="775" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#d3f1ff" font-weight="500" >● Design preview     ▤ Storage balanced     ♧ Demo network telemetry</text>
+<text x="1350" y="775" font-family="Segoe UI,Arial,sans-serif" font-size="10" fill="#d3f1ff" font-weight="500" text-anchor="end">Classic Glass · v0.4</text>
+</svg>
