@@ -49,7 +49,7 @@ jobs:
             services/nexus-auth/packaging/build-deb.sh "$dir"
             web/nexus-web/packaging/build-deb.sh "$dir"
           done
-          for name in nexus-core_0.1.0-3_all.deb nexus-auth_0.1.0-4_all.deb nexus-web_0.1.0-3_all.deb; do
+          for name in nexus-core_0.1.0-4_all.deb nexus-auth_0.1.0-5_all.deb nexus-web_0.1.0-4_all.deb; do
             cmp "$RUNNER_TEMP/b009-1/$name" "$RUNNER_TEMP/b009-2/$name"
           done
           python3 installer/qa/package_audit.py "$RUNNER_TEMP/b009-1"/*.deb
