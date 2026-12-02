@@ -6,6 +6,15 @@ Project: Nexus is an in-development, Debian-based home-server management platfor
 
 > **Project status: Pre-alpha.** The installer source and initial Recovery service are runnable components, while most integrated home-server features remain planned. Do not store your only backup in an untested Nexus build.
 
+
+## Complete feature roadmap and sequential builds
+
+**[99-feature inventory](docs/FEATURE_INVENTORY.md)** · **[B001–B041 build-by-build plan](docs/BUILD_BY_BUILD.md)** · **[Release/QA acceptance gates](docs/RELEASE_GATES.md)** · **[Machine-readable build tracker](planning/builds.json)** · **[Master GitHub issue #16](https://github.com/edworthy/nexus/issues/16)**
+
+Nexus is divided into **41 individually test-gated builds** across the existing Genesis (0.1), Protection (0.2), Recovery (0.3), Drive Extender (0.4), Applications (0.5), Virtualisation (0.6), Connected (0.7), and Stable (1.0) release trains. **B001 is next:** build the complete Debian 13.8 GNOME/Calamares ISO on Ubuntu 26.04 and prove a clean UEFI/BIOS VM install/reboot. Existing standalone components and simulated UI screens do not count as completed end-to-end builds.
+
+An early **read-only disk inventory and safe backup destination** is scheduled before UrBackup; advanced mixed-drive mergerfs balancing and real Guardian duplication remain in Storage 0.4. All versions remain planned milestones without promised dates.
+
 ## Debian 13.8 GNOME installer — initial builder (0.1.0-alpha1)
 
 **[Installer source and instructions](installer/README.md)** · **[ISO builder script](installer/build-iso.sh)** · **[Installer unit tests](installer/tests/test_installer.py)** · **[CI](.github/workflows/installer-ci.yml)**
