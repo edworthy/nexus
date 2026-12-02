@@ -7,7 +7,7 @@ These are **feature gates, not promised release dates**. All phases begin unimpl
 | 0.0 | Foundation | Plan, CI, package design, API contract, threat model | Docs and architecture review complete |
 | 0.1 | Genesis | Installable Debian core and real Glass Console metrics | Clean GNOME/headless Debian install, auth, reboot, upgrade |
 | 0.2 | Protection | UrBackup managed clients: Windows, macOS, Debian/Ubuntu, Arch and Fedora; optional Time Machine | File restores tested per OS; Windows image test, macOS Time Machine validation |
-| 0.3 | Recovery | Recovery USB/ISO workflow and ReaR Linux paths | Blank-disk restores boot on advertised profiles |
+| 0.3 | Recovery | Optional netboot.xyz/iPXE PXE service, ReaR Linux and candidate UrBackup Windows recovery, with USB fallback | Network boot + blank-disk restore tested per advertised profile |
 | 0.4 | Storage | SMART, shares and validated pool tools | Zero default disk writes; negative-test destructive flow |
 | 0.5 | Applications | Optional Docker and Compose app catalogue | Create/update/stop/restore data test |
 | 0.6 | Virtualisation | Optional KVM/libvirt and Windows guests | VM lifecycle and recovery test |
@@ -42,7 +42,14 @@ These are **feature gates, not promised release dates**. All phases begin unimpl
 
 ## Version 0.3 checklist
 
+- [ ] Package optional `nexus-recovery` service with self-hosted netboot.xyz/iPXE menu and safe Debian 13 install/upgrade lifecycle.
+- [ ] Offer wizard for existing DHCP next-server/boot-file options, opt-in proxyDHCP lab mode or iPXE USB bootstrap; never start a competing DHCP server automatically.
+- [ ] Serve version-pinned BIOS/UEFI bootloaders and integrity-checked recovery images; display Secure Boot, Ethernet and RAM limitations.
+- [ ] Publish ReaR `OUTPUT=PXE` rescue images and successfully network-boot a Debian x86_64 UEFI rescue.
+- [ ] Validate current UrBackup Restore Stick network boot before enabling Windows iPXE recovery in normal mode.
+- [ ] Require disk identity and explicit on-target confirmation; retain USB/ISO fallback.
 - [ ] Validate Windows image recovery onto blank UEFI disk.
+- [ ] Track implementation details in [netboot.xyz/iPXE recovery design](NETWORK_RECOVERY.md).
 - [ ] Develop ReaR-assisted Linux restore flow with supported ext4/LVM/UEFI matrix.
 - [ ] Store recovery material securely and document secrets.
 - [ ] Publish verified OS/filesystem/boot mode compatibility chart.
