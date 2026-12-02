@@ -18,7 +18,7 @@ python3 -m unittest discover -s installer/tests -v
 sudo ./installer/build-iso.sh --build      # Needs connected Debian 13 + live-build
 ```
 
-**Current evidence:** 14 installer and 7 recovery checks passed locally, and both DEB packages were built. **No bootable ISO was produced** in the current environment because Debian mirror/DNS access and `live-build` are unavailable. UEFI/BIOS/Calamares installation is **not yet verified**. The finished ISO is expected only after `--build` completes successfully on a connected Debian 13 builder. Avoid installing on any disk holding irreplaceable data.
+**Current evidence:** 15 installer and 7 recovery checks passed locally, and both DEB packages were built. **No bootable ISO was produced** in the current environment because Debian mirror/DNS access and `live-build` are unavailable. UEFI/BIOS/Calamares installation is **not yet verified**. The finished ISO is expected only after `--build` completes successfully on a connected Debian 13 builder. Avoid installing on any disk holding irreplaceable data.
 
 
 ## First runnable build — Nexus Recovery 0.1.0 (pre-alpha)
@@ -33,7 +33,7 @@ To build the package on Debian 13:
 cd services/nexus-recovery
 python3 -m unittest discover -s tests -v
 ./packaging/build-deb.sh
-sudo apt install ./dist/nexus-recovery_0.1.0-1_all.deb
+sudo apt install ./dist/nexus-recovery_0.1.0-2_all.deb
 ```
 
 **Security and limits:** Both HTTP listeners bind to loopback by default. The admin interface has no login yet and must remain localhost-only (use an SSH tunnel for remote viewing). The boot port can be deliberately bound to a LAN IP, but **Nexus does not install TFTP, alter DHCP, download recovery images or write to disks**. Recovery files are published only when locally approved and SHA-256 verified; no Windows or Linux bare-metal restore is claimed. See the full [build status and instructions](services/nexus-recovery/BUILDING.md).
