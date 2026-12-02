@@ -24,9 +24,6 @@
 
 ## Feature register (99 requirements)
 
-| ID | Feature | Target build(s) | Priority | Present state / boundary |
-|---|---|---|---|---|
-
 ### Platform and installation
 
 | ID | Feature | Target build(s) | Priority | Present state / boundary |
