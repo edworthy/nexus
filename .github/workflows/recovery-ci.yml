@@ -20,9 +20,11 @@ jobs:
       - name: Build Debian package
         run: ./services/nexus-recovery/packaging/build-deb.sh "$RUNNER_TEMP"
       - name: Inspect archive
-        run: dpkg-deb --info "$RUNNER_TEMP/nexus-recovery_0.1.0-1_all.deb"
+        run: |
+          dpkg-deb --info "$RUNNER_TEMP/nexus-recovery_0.1.0-2_all.deb"
+          dpkg-deb --ctrl-tarfile "$RUNNER_TEMP/nexus-recovery_0.1.0-2_all.deb" | tar -xOf - ./postinst | grep -q deb-systemd-invoke
       - uses: actions/upload-artifact@v4
         with:
-          name: nexus-recovery-0.1.0-prealpha
-          path: ${{ runner.temp }}/nexus-recovery_0.1.0-1_all.deb
+          name: nexus-recovery-0.1.0-prealpha-rev2
+          path: ${{ runner.temp }}/nexus-recovery_0.1.0-2_all.deb
           if-no-files-found: error
