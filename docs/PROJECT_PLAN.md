@@ -1,6 +1,6 @@
 # Project: Nexus — Master development plan
 
-**Status:** Planning, 2 December 2026. **Product:** Debian-based home server appliance experience delivered as modular Debian packages, not a custom distribution.
+**Status:** Pre-alpha, 2 December 2026. **Product:** Debian-based home server delivered as modular Debian packages, with a Debian 13.8 GNOME/Calamares live installation ISO builder; Nexus remains on Debian, not a fork.
 
 ## 1. North star
 
@@ -24,8 +24,8 @@ Recreate the best of the original Windows Home Server (WHS): unattended computer
 
 | Area | Initial approach | Qualification |
 |---|---|---|
-| OS | Debian 13 Trixie; GNOME optional | Headless operation supported |
-| Packaging | `homeserver-nexus` meta package, `nexus-core`, `nexus-web`, `nexus-desktop` and optional feature packages | Signed APT repo later; first build installs local DEBs |
+| OS | Debian 13.8 Trixie initial ISO baseline; GNOME optional outside the installer | Headless Debian installations supported by DEB path |
+| Packaging | Modular Debian DEBs and a new live-build/Calamares GNOME ISO composition project | Initial ISO stages `nexus-recovery` and `nexus-welcome`; signed APT repo later |
 | Backend | ASP.NET Core service + isolated privileged operations helper | Revisit based on prototype tests |
 | Frontend | React/TypeScript Glass Console | Accessibility, keyboard navigation, mobile layouts |
 | Local state | SQLite for configuration and inventory | Never store raw backup payloads here |
@@ -44,6 +44,7 @@ Recreate the best of the original Windows Home Server (WHS): unattended computer
 
 ### Deliverables
 - Repository conventions, CI and reproducible build instructions.
+- [Initial Debian 13.8 Installer](../installer/README.md): live-build + Calamares alpha, staging recovery/welcome packages; real ISO/VM boot validation is pending.
 - `nexus-core` service with systemd unit, structured logs, health endpoint and minimal API.
 - `nexus-web` bundled assets with responsive Classic Glass UI; dark/light modes.
 - Authentication and initial admin provisioning, secure sessions, TLS strategy, CSRF and brute-force throttling.
