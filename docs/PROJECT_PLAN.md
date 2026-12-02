@@ -30,7 +30,8 @@ Recreate the best of the original Windows Home Server (WHS): unattended computer
 | Frontend | React/TypeScript Glass Console | Accessibility, keyboard navigation, mobile layouts |
 | Local state | SQLite for configuration and inventory | Never store raw backup payloads here |
 | Backups | UrBackup for supported clients | Windows images and Linux capability matrix needed |
-| Linux recovery | Relax-and-Recover (ReaR) | Only validated test profiles advertised |
+| Linux recovery | Relax-and-Recover (ReaR), including PXE outputs for verified profiles | Only validated test profiles advertised |
+| Network recovery | Optional netboot.xyz + iPXE custom menu with TFTP/HTTP LAN boot | No automatic DHCP change; wired Ethernet; Windows PXE experimental until tested |
 | VM backup | libvirt/QEMU integration first | PBS is an optional future integration, not a native guaranteed libvirt drop-in |
 | Fileshares | Samba | ACL/access controls explicitly tested |
 | Storage | read-only inventory first; ZFS later; mergerfs/SnapRAID evaluated separately | Replication, parity and duplication mean different things |
@@ -81,6 +82,11 @@ Recreate the best of the original Windows Home Server (WHS): unattended computer
 
 ## 5. Recovery — Nexus 0.3
 
+- Provide optional `nexus-recovery` feature package with **netboot.xyz + iPXE** boot menus and a Glass Console network-recovery wizard.
+- Keep the existing router's DHCP authoritative; configure boot filename/next-server with explicit admin consent. Optional proxyDHCP is advanced and isolated.
+- Publish Linux ReaR `OUTPUT=PXE` rescue assets and validated client-specific recovery profiles; Debian/Ubuntu first.
+- Investigate version-specific UrBackup Restore Stick network boot for Windows but keep experimental until BIOS/UEFI/driver/image restore has passed.
+- Provide Secure Boot compatibility status, Ethernet requirement, tamper-resistant images, and no embedded recovery secrets.
 - Test Windows recovery media with blank target disk, UEFI/GPT and a supported Windows image profile.
 - Generate and test ReaR-based Linux recovery on documented Debian and Ubuntu ext4/LVM/UEFI profiles first.
 - Expand supported matrix to other filesystems/encryption only with completed restore evidence.
@@ -147,7 +153,7 @@ Directory names are **proposed**, not existing code.
 | Security | Auth + privilege boundary | Security review, negative tests |
 | Monitoring | Real hardware API | No simulated production status |
 | Backups | UrBackup + macOS Time Machine adapter | Windows, macOS, Debian/Ubuntu, Arch and Fedora file restores |
-| Recovery | Rescue media integration | Bare-metal boot test |
+| Recovery | netboot.xyz/iPXE network boot + ReaR and UrBackup rescue integration | Verified network boot and blank-disk restore |
 | Storage | Inventory, SMART, Samba | Non-destructive defaults |
 | Applications | Docker integration | Container isolation and upgrades |
 | Virtualisation | libvirt adapter | Successful create/stop/recover |
