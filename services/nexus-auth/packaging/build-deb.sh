@@ -1,11 +1,11 @@
 #!/bin/sh
-# B006: self-contained, local HTTPS owner-account service. No automatic start.
+# B007: HTTPS owner gateway with optional locally served Glass Console. No automatic start.
 set -eu
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 REPO=$(CDPATH='' cd -- "$ROOT/../.." && pwd)
 DEST=${1:-"$ROOT/dist"}
 . "$REPO/installer/packaging/versions.env"
-VERSION=${NEXUS_AUTH_VERSION:-0.1.0-1}
+VERSION=${NEXUS_AUTH_VERSION:-0.1.0-2}
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$NEXUS_BUILD_EPOCH}
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM

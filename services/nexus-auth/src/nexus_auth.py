@@ -44,6 +44,10 @@ CONFIG = {'bind_host': '127.0.0.1', 'bind_port': 8768}
 LOG = logging.getLogger('nexus-auth')
 # No user-supplied executable, URL, command or service target is accepted.
 CORE_HOST, CORE_PORT = '127.0.0.1', 8767
+# B007: Optional, root-owned, prebuilt React assets. Never accept a client path on disk.
+WEB_ROOT = Path('/usr/share/nexus-web')
+WEB_MAX_BYTES = 4 * 1024 * 1024
+WEB_ASSET = re.compile(r'^[A-Za-z0-9_-]+\.(?:js|css)$')
 
 
 class AuthError(ValueError):
@@ -428,6 +432,54 @@ def make_server(config, store, *, tls_context):
             if not head:
                 self.wfile.write(body)
 
+        def serve_console(self, path, *, head=False):
+            """Serve ONLY the compiled, public login shell. All data remains API gated.
+
+            The index/assets are not private: account data is never compiled into JS.
+            Package paths are fixed and root owned, with no directory traversal.
+            """
+            if path in ('/console/', '/console/index.html'):
+                target = WEB_ROOT / 'index.html'
+                content_type = 'text/html; charset=utf-8'
+            elif path.startswith('/console/assets/'):
+                leaf = path[len('/console/assets/'):]
+                if not WEB_ASSET.fullmatch(leaf):
+                    return self.respond(404, {'error': 'not_found'}, head=head)
+                target = WEB_ROOT / 'assets' / leaf
+                content_type = ('text/javascript; charset=utf-8' if leaf.endswith('.js')
+                                else 'text/css; charset=utf-8')
+            else:
+                return self.respond(404, {'error': 'not_found'}, head=head)
+            try:
+                if WEB_ROOT.is_symlink() or target.parent.is_symlink():
+                    raise OSError('symlinked asset directory')
+                flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)
+                fd = os.open(target, flags)
+                with os.fdopen(fd, 'rb') as content:
+                    metadata = os.fstat(content.fileno())
+                    if not stat.S_ISREG(metadata.st_mode) or metadata.st_size > WEB_MAX_BYTES:
+                        raise OSError('invalid asset')
+                    data = content.read(WEB_MAX_BYTES + 1)
+                    if len(data) > WEB_MAX_BYTES:
+                        raise OSError('asset too large')
+            except (OSError, ValueError):
+                return self.respond(404, {'error': 'console_not_installed'}, head=head)
+            self.send_response(200)
+            self.send_header('Content-Type', content_type)
+            self.send_header('Content-Length', str(len(data)))
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('X-Frame-Options', 'DENY')
+            self.send_header('Referrer-Policy', 'no-referrer')
+            self.send_header('Strict-Transport-Security', 'max-age=3600')
+            self.send_header('Content-Security-Policy',
+                "default-src 'none'; script-src 'self'; style-src 'self'; "
+                "img-src 'self' data:; connect-src 'self'; font-src 'self'; "
+                "base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'self'")
+            self.end_headers()
+            if not head:
+                self.wfile.write(data)
+
         def session(self):
             raw = self.headers.get('Cookie', '')
             if len(raw) > 4096:
@@ -532,6 +584,9 @@ def make_server(config, store, *, tls_context):
             if location.query or location.fragment or '%2f' in self.path.lower() or '%5c' in self.path.lower():
                 return self.respond(400, {'error': 'invalid_route'}, head=head)
             path = location.path
+            # Public static HTML/JS is a login shell; API state stays session-protected.
+            if method in ('GET', 'HEAD') and path.startswith('/console/'):
+                return self.serve_console(path, head=head)
             if method in ('GET', 'HEAD'):
                 if path == '/healthz':
                     return self.respond(200, {'status': 'alive'}, head=head)

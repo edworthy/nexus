@@ -16,6 +16,7 @@ ETC_ALLOWED = {
     'nexus-core': {'etc/nexus-core/config.json'},
     'nexus-helper': {'etc/nexus-helper/config.json'},
     'nexus-auth': {'etc/nexus-auth/config.json'},
+    'nexus-web': set(),
 }
 
 
@@ -93,31 +94,45 @@ def audit_package(path):
         if settings.get('admin_host') != '127.0.0.1' or settings.get('boot_host') != '127.0.0.1':
             raise ValueError('Recovery listeners must remain loopback-only by default')
     if name == 'nexus-auth':
-        required_files = ('lib/systemd/system/nexus-auth.service',
-                          'usr/lib/nexus-auth/nexus_auth.py', 'usr/bin/nexus-auth-setup')
-        if any(p not in data for p in required_files):
-            raise ValueError('Missing B006 HTTPS authentication files')
+        required = ('lib/systemd/system/nexus-auth.service', 'usr/lib/nexus-auth/nexus_auth.py',
+                    'usr/bin/nexus-auth-setup')
+        if any(path not in data for path in required):
+            raise ValueError('Missing Auth service files')
         config = json.loads(data['etc/nexus-auth/config.json'][1])
         if config != {'bind_host': '127.0.0.1', 'bind_port': 8768}:
-            raise ValueError('B006 authentication must be loopback-only')
+            raise ValueError('Auth must bind to loopback HTTPS')
         unit = data['lib/systemd/system/nexus-auth.service'][1].decode()
-        for requirement in ('DynamicUser=yes', 'StateDirectory=nexus-auth',
-                            'StateDirectoryMode=0700', 'ProtectSystem=strict',
-                            'NoNewPrivileges=yes', 'UMask=0077'):
-            if requirement not in unit:
-                raise ValueError('Missing B006 security boundary: ' + requirement)
+        for required_setting in ('DynamicUser=yes', 'StateDirectory=nexus-auth',
+                                 'StateDirectoryMode=0700', 'ProtectSystem=strict',
+                                 'NoNewPrivileges=yes', 'UMask=0077'):
+            if required_setting not in unit:
+                raise ValueError('Auth systemd hardening missing: ' + required_setting)
         for member_path in data:
-            if member_path.startswith('var/lib/nexus-auth') or member_path.endswith(('bootstrap.token', 'https.key', 'auth.sqlite3')):
-                raise ValueError('Secrets must not ship inside Nexus Auth package')
+            if member_path.startswith('var/lib/nexus-auth') or member_path.endswith(('bootstrap.token','https.key','auth.sqlite3')):
+                raise ValueError('Secrets must not ship in package')
         for script in ('postinst', 'prerm', 'postrm'):
             if script not in control:
-                raise ValueError('Missing B006 maintainer script ' + script)
+                raise ValueError('Auth maintainer script missing: ' + script)
             body = control[script][1].decode()
-            if any(term in body for term in ('deb-systemd-invoke start', 'deb-systemd-helper enable',
-                                            'systemctl enable --now', 'mkfs.', 'wipefs', 'parted ', 'rm -rf')):
-                raise ValueError('B006 must not autostart or mutate disks on package install')
+            if any(x in body for x in ('deb-systemd-invoke start', 'deb-systemd-helper enable',
+                                      'systemctl enable --now', 'mkfs.', 'wipefs', 'parted ', 'rm -rf')):
+                raise ValueError('Auth must not auto-start or modify disks')
         if 'deb-systemd-invoke try-restart' not in control['postinst'][1].decode():
-            raise ValueError('B006 upgrade may only try-restart an existing service')
+            raise ValueError('Auth upgrade may only try-restart')
+    if name == 'nexus-web':
+        if control.get('postinst') or control.get('prerm') or control.get('postrm'):
+            raise ValueError('Web assets must not carry maintainer hooks')
+        if 'usr/share/nexus-web/index.html' not in data:
+            raise ValueError('Compiled Web index missing')
+        html = data['usr/share/nexus-web/index.html'][1].decode('utf-8')
+        if '/console/assets/' not in html or '<script>' in html or '/src/' in html:
+            raise ValueError('Web bundle must use CSP-compatible local modules')
+        static_files = [p for p, (member, _) in data.items() if p.startswith('usr/share/nexus-web/') and member.isfile() and p != 'usr/share/nexus-web/index.html']
+        if not static_files or not any(p.endswith('.js') for p in static_files) or not any(p.endswith('.css') for p in static_files):
+            raise ValueError('Web bundle JS or CSS missing')
+        import re
+        if any(not re.fullmatch(r'usr/share/nexus-web/assets/[A-Za-z0-9_-]+\.(js|css)', p) for p in static_files):
+            raise ValueError('Web bundle has unapproved asset')
     if name == 'nexus-helper':
         if 'lib/systemd/system/nexus-helper.service' not in data:
             raise ValueError('Missing helper systemd unit')

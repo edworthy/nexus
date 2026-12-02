@@ -1,6 +1,10 @@
+## B007 integration update (source, installed-VM QA pending)
+
+The B007 Glass Console is now a **separate compiled** `nexus-web` Debian package, served only from this gateway's HTTPS origin at `/console/`. B007-compatible `nexus-auth_0.1.0-2_all.deb` adds a strict whitelist for compiled `index.html` and `assets/*.js|css` only; it does **not** relax protected API session controls, expose the root Helper, or add a LAN listener. Account database, certificate and original first-owner console setup are unchanged. The UI is not bundled into Auth; missing `nexus-web` yields 404 without displaying files from the host. B007 source: [web/nexus-web](../../web/nexus-web/README.md). GitHub build and Debian VM validation remain required.
+
 # Nexus Auth - B006 local-first HTTPS and owner login (pre-alpha)
 
-**Scope:** installed, modular Debian 13.8 package for owner enrolment, local HTTPS, password sessions, CSRF protection and owner/viewer roles. **Not:** public remote administration, privileged filesystem changes, Glass Console frontend, permission broker for B005, production identity provider or full ISO-installed VM acceptance.
+**Scope:** installed, modular Debian 13.8 package for owner enrolment, local HTTPS, password sessions, CSRF protection and owner/viewer roles. **Not:** public remote administration, privileged filesystem changes, public LAN Glass Console frontend, permission broker for B005, production identity provider or full ISO-installed VM acceptance.
 
 Nexus Auth is **a separate unprivileged HTTPS authentication gateway** on `https://127.0.0.1:8768`. This deliberately leaves the existing **B004 Core** read-only on `127.0.0.1:8767`, and **B005 Helper** root-only on its private AF_UNIX socket. B006 never contacts the privileged helper and will not launch, mount, format, change DHCP, or modify backup files. B007 will connect the actual Glass interface to this gateway. The package does not automatically start or enable the service.
 

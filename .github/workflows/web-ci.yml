@@ -1,0 +1,62 @@
+name: Nexus B007 Connected Glass UI
+on:
+  push:
+    paths:
+      - 'web/nexus-web/**'
+      - 'services/nexus-auth/**'
+      - 'installer/packaging/versions.env'
+      - 'installer/qa/package_audit.py'
+      - '.github/workflows/web-ci.yml'
+  pull_request:
+    paths:
+      - 'web/nexus-web/**'
+      - 'services/nexus-auth/**'
+      - 'installer/packaging/versions.env'
+      - 'installer/qa/package_audit.py'
+      - '.github/workflows/web-ci.yml'
+permissions:
+  contents: read
+jobs:
+  build-web-and-auth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned frontend dependencies and write lock for release review
+        working-directory: web/nexus-web
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm ci --no-audit --no-fund
+      - name: Validate React/TypeScript and browser interactions
+        working-directory: web/nexus-web
+        run: |
+          npm run typecheck
+          npm test
+          npm run build
+      - name: Verify API static routing, protected sessions and package lifecycle
+        run: |
+          python3 -m unittest discover -s services/nexus-auth/tests -v
+          python3 -m unittest discover -s web/nexus-web/tests -p 'test_*.py' -v
+          python3 -m py_compile services/nexus-auth/src/nexus_auth.py
+      - name: Build, audit and reproducibility-check the Debian packages
+        run: |
+          mkdir -p "$RUNNER_TEMP/nexus-b007-debs" "$RUNNER_TEMP/nexus-b007-repeated"
+          services/nexus-auth/packaging/build-deb.sh "$RUNNER_TEMP/nexus-b007-debs"
+          web/nexus-web/packaging/build-deb.sh "$RUNNER_TEMP/nexus-b007-debs"
+          services/nexus-auth/packaging/build-deb.sh "$RUNNER_TEMP/nexus-b007-repeated"
+          web/nexus-web/packaging/build-deb.sh "$RUNNER_TEMP/nexus-b007-repeated"
+          cmp "$RUNNER_TEMP/nexus-b007-debs/nexus-auth_0.1.0-2_all.deb" "$RUNNER_TEMP/nexus-b007-repeated/nexus-auth_0.1.0-2_all.deb"
+          cmp "$RUNNER_TEMP/nexus-b007-debs/nexus-web_0.1.0-1_all.deb" "$RUNNER_TEMP/nexus-b007-repeated/nexus-web_0.1.0-1_all.deb"
+          python3 installer/qa/package_audit.py "$RUNNER_TEMP/nexus-b007-debs/nexus-auth_0.1.0-2_all.deb" "$RUNNER_TEMP/nexus-b007-debs/nexus-web_0.1.0-1_all.deb"
+      - name: Upload compiled Console and Debian DEBs
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-B007-glass-console-prealpha
+          path: |
+            ${{ runner.temp }}/nexus-b007-debs/*.deb
+            web/nexus-web/dist/**
+            web/nexus-web/package-lock.json
+          if-no-files-found: error
