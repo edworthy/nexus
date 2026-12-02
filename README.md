@@ -68,6 +68,24 @@ The prototype is a **self-contained, interactive design demo**: navigate the tab
 
 > **Historical prototype:** The original artwork and some legacy sample wording still reflect the earlier **HomeServer NX** concept. The interactive console is being migrated to **Project: Nexus** branding and a **Debian 13** host, native Docker, and KVM/libvirt. Its example data does not imply that those integrations are complete.
 
+### Nexus Guardian — per-folder protection and Survival Lab (0.7)
+
+**[Open the interactive Guardian preview](https://raw.githack.com/edworthy/nexus/main/docs/prototype/index.html#storage)** · **[Read the Guardian architecture](docs/GUARDIAN_PROTECTION.md)** · **[Tested Python planner](services/nexus-storage/README.md)**
+
+The **Storage** and **Shared Folders** sections now let you choose 1x, 2x or 3x desired copies for individual ordinary shares. The new **Survival Lab** provides selectable disk-loss scenarios, sample new disks from 2–20 TB, and a report estimating which folders need additional independent physical replicas.
+
+A read-only Python planning component accepts an example inventory, prioritises critical folders, checks independent physical disk IDs, reserves potential copy space and reports **unmet policies**. Run it on Debian 13 or Ubuntu 26.04:
+
+```bash
+python3 -m unittest discover -s services/nexus-storage/tests -v
+python3 services/nexus-storage/policy_engine.py services/nexus-storage/sample-inventory.json --fail-drive drive-4tb
+python3 services/nexus-storage/policy_engine.py services/nexus-storage/sample-inventory.json --add-gib 8192
+```
+
+**Safety:** Both the CLI and Glass Console are dry-run only. None of the requested copies has been created or verified by Nexus. Future Guardian smart recommendations will combine actual replica checks, disk-health signals, and independent/offsite backup status. The real replication worker, SMART integration, self-healing and disk migration remain unimplemented.
+
+See [Guardian issue #15](https://github.com/edworthy/nexus/issues/15). The initial Debian 13.8 installer does not yet include a working storage pool or replication service.
+
 ### Drive Extender — expandable mixed-size disks and balancing
 
 **[Open the interactive Drive Extender demo](https://raw.githack.com/edworthy/nexus/main/docs/prototype/index.html#storage)** · **[Architecture & test plan](docs/DRIVE_EXTENDER.md)** · **[Implementation issue #14](https://github.com/edworthy/nexus/issues/14)**
