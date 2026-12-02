@@ -4,7 +4,22 @@
 
 Project: Nexus is an in-development, Debian-based home-server management platform inspired by the clarity and convenience of the original Windows Home Server Console. Nexus aims to make **automatic computer backups, reliable recovery, shared storage, Docker applications and optional virtual machines** accessible through one polished, browser-based interface.
 
-> **Project status: Planning / pre-alpha.** The architecture, roadmap and integrations in this repository describe intended work, not functionality already implemented. Do not store your only backup in an untested Nexus build.
+> **Project status: Pre-alpha.** The installer source and initial Recovery service are runnable components, while most integrated home-server features remain planned. Do not store your only backup in an untested Nexus build.
+
+## Debian 13.8 GNOME installer — initial builder (0.1.0-alpha1)
+
+**[Installer source and instructions](installer/README.md)** · **[ISO builder script](installer/build-iso.sh)** · **[Installer unit tests](installer/tests/test_installer.py)** · **[CI](.github/workflows/installer-ci.yml)**
+
+The new `installer/` project is a buildable **Debian 13.8 (Trixie) GNOME live ISO pipeline**, using upstream Debian **live-build** and **Calamares** for interactive disk selection, user creation and OS setup. It stages the existing `nexus-recovery` DEB plus the new `nexus-welcome` first-login GNOME package. Nexus remains modular and continues using Debian APT packages.
+
+```bash
+./installer/build-iso.sh --prepare         # Works offline: builds DEBs and stages ISO inputs
+python3 -m unittest discover -s installer/tests -v
+sudo ./installer/build-iso.sh --build      # Needs connected Debian 13 + live-build
+```
+
+**Current evidence:** 14 installer and 7 recovery checks passed locally, and both DEB packages were built. **No bootable ISO was produced** in the current environment because Debian mirror/DNS access and `live-build` are unavailable. UEFI/BIOS/Calamares installation is **not yet verified**. The finished ISO is expected only after `--build` completes successfully on a connected Debian 13 builder. Avoid installing on any disk holding irreplaceable data.
+
 
 ## First runnable build — Nexus Recovery 0.1.0 (pre-alpha)
 
@@ -78,7 +93,7 @@ The interactive preview link is served through **RawGitHack**, a third-party sta
 ## Product direction
 
 - **Host OS:** Debian 13 (Trixie), with GNOME supported for desktop installations; headless Debian installations should also work.
-- **Distribution:** signed, modular Debian `.deb` packages installed with APT; **not** a forked distribution or custom ISO.
+- **Distribution:** modular Debian `.deb` packages with an **optional Debian 13.8 GNOME/Calamares installation ISO** built using Debian live-build; not a forked distribution. Signed APT distribution is a future release goal.
 - **Experience:** the classic blue, glass-inspired HomeServer console reimagined as an accessible responsive web UI.
 - **Backup:** integrate UrBackup for Windows, macOS, Debian/Ubuntu, Arch Linux and Fedora clients, plus optional macOS Time Machine shares and ReaR for verified Linux recovery.
 - **Networking:** live host bandwidth and history, with opt-in whole-network source/destination flow insights through compatible routers and collectors.
