@@ -21,6 +21,22 @@ sudo ./installer/build-iso.sh --build      # Needs connected Debian 13 + live-bu
 **Current evidence:** 15 installer and 7 recovery checks passed locally, and both DEB packages were built. **No bootable ISO was produced** in the current environment because Debian mirror/DNS access and `live-build` are unavailable. UEFI/BIOS/Calamares installation is **not yet verified**. The finished ISO is expected only after `--build` completes successfully on a connected Debian 13 builder. Avoid installing on any disk holding irreplaceable data.
 
 
+## Ubuntu 26.04 ISO builder
+
+Nexus can now be built **on Ubuntu 26.04 (Resolute)** while producing a **Debian 13.8 / Trixie GNOME + Calamares installation ISO**. The existing `installer/build-iso.sh --build` detects Ubuntu and invokes a disposable Debian 13 Docker builder to avoid Ubuntu's older live-build toolchain.
+
+```bash
+sudo apt update
+sudo apt install git docker.io ca-certificates python3
+sudo systemctl enable --now docker
+git clone https://github.com/edworthy/nexus.git
+cd nexus
+./installer/build-iso.sh --doctor
+sudo ./installer/build-iso.sh --build
+```
+
+Output after a **successful** ISO build: `out/nexus-installer/dist/nexus-13.8.0-gnome-amd64-0.1.0-alpha1.iso` plus `.sha256`. The Docker builder uses privileged mounts (root-equivalent host access); use only on a trusted development machine. This path has been **unit/mock tested**, but the full ISO and installed-VM validation are still outstanding. See [Ubuntu build guide](installer/README.md).
+
 ## First runnable build — Nexus Recovery 0.1.0 (pre-alpha)
 
 **[Source code](services/nexus-recovery/)** · **[Installation and build instructions](services/nexus-recovery/BUILDING.md)** · **[Automated tests](services/nexus-recovery/tests/test_recovery.py)** · **[CI workflow](.github/workflows/recovery-ci.yml)**

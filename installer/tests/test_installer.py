@@ -138,6 +138,75 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse(list((self.work / "dist").glob("*.iso")))
         self.assertIn("ISO is not built", (self.work / "BUILD-INFO.txt").read_text())
 
+    def test_ubuntu_2604_uses_debian_container(self):
+        """No daemon needed: verify argument safety and auto-dispatch with mock Docker."""
+        import stat
+        with tempfile.TemporaryDirectory(prefix="nexus-ubuntu-dispatch-") as tmp:
+            base = pathlib.Path(tmp)
+            osv = base / "os-release"
+            osv.write_text("ID=ubuntu\nVERSION_CODENAME=resolute\n")
+            bindir = base / "bin"
+            bindir.mkdir()
+            log = base / "docker-calls.log"
+            docker = bindir / "docker"
+            docker.write_text("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$NEXUS_TEST_DOCKER_LOG\"\nexit 0\n")
+            docker.chmod(docker.stat().st_mode | stat.S_IXUSR)
+            workspace = base / "workspace with spaces"
+            env = dict(os.environ,
+                       NEXUS_OS_RELEASE_FILE=str(osv),
+                       NEXUS_TEST_DOCKER_LOG=str(log),
+                       NEXUS_WORKDIR=str(workspace),
+                       PATH=str(bindir) + os.pathsep + os.environ["PATH"])
+            run = subprocess.run([str(BUILDER), "--build"], env=env,
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            calls = log.read_text().splitlines()
+            self.assertEqual(len(calls), 3, calls)
+            self.assertTrue(calls[0].startswith("info"), calls)
+            self.assertTrue(calls[1].startswith("build"), calls)
+            self.assertTrue(calls[2].startswith("run"), calls)
+            self.assertIn("--privileged", calls[2])
+            self.assertIn("target=/nexus-src,readonly", calls[2])
+            self.assertIn("target=/nexus-work", calls[2])
+            self.assertIn("--build-native", calls[2])
+            self.assertIn(str(workspace), calls[2])
+            self.assertIn("local/nexus-iso-builder:trixie", calls[2])
+            self.assertIn("Debian 13 Docker", run.stdout)
+
+    def test_ubuntu_doctor_and_container_recipe(self):
+        with tempfile.TemporaryDirectory(prefix="nexus-ubuntu-doctor-") as tmp:
+            osv = pathlib.Path(tmp) / "os-release"
+            osv.write_text("ID=ubuntu\nVERSION_CODENAME=resolute\n")
+            env = dict(os.environ, NEXUS_OS_RELEASE_FILE=str(osv))
+            run = subprocess.run([str(BUILDER), "--doctor"], env=env,
+                                 capture_output=True, text=True, check=True)
+            self.assertIn("Host: ubuntu:resolute", run.stdout)
+            self.assertIn("Docker running Debian 13", run.stdout)
+            dockerfile = (ROOT / "installer/container/Dockerfile").read_text()
+            self.assertIn("FROM debian:trixie", dockerfile)
+            self.assertIn("live-build debootstrap", dockerfile)
+            self.assertIn("grub-efi-amd64-bin", dockerfile)
+            self.assertIn("isolinux", dockerfile)
+            self.assertIn("--build-native", BUILDER.read_text())
+
+    def test_ubuntu_missing_docker_fails_helpfully(self):
+        with tempfile.TemporaryDirectory(prefix="nexus-ubuntu-no-docker-") as tmp:
+            base = pathlib.Path(tmp)
+            osv = base / "os-release"
+            osv.write_text("ID=ubuntu\nVERSION_CODENAME=resolute\n")
+            env = dict(os.environ, NEXUS_OS_RELEASE_FILE=str(osv),
+                       PATH="/usr/bin:/bin")
+            # Portable: if Docker exists on the test machine this still fails
+            # gracefully if the daemon is unavailable; skip if it is running.
+            if subprocess.run(["sh", "-c", "command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1"],
+                              capture_output=True).returncode == 0:
+                self.skipTest("Host already has a working Docker daemon")
+            run = subprocess.run([str(BUILDER), "--build"], env=env,
+                                 capture_output=True, text=True)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertTrue("Missing build tool: docker" in run.stderr or
+                            "Docker is unavailable" in run.stderr)
+
     def test_shell_syntax(self):
         scripts = [BUILDER, ROOT / "installer/packages/nexus-welcome/build-deb.sh", ROOT / "installer/hooks/0950-nexus-enable.hook.chroot"]
         for script in scripts:

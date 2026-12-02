@@ -9,18 +9,46 @@ This is the **first buildable installer source**, not a tested or released ISO. 
 
 Nexus Core/UrBackup/ZFS/Docker/KVM are **planned optional components** and not present in this first image. Only the **official Debian installer** handles disk partitioning and user creation. Nexus scripts perform no unattended disk writes and no DHCP/network changes.
 
-## Builder machine
+## Builder machine — Ubuntu 26.04 or Debian 13
 
-Use **Debian 13 (Trixie), amd64**, with adequate scratch space (at least 20 GiB recommended), RAM, and a working network connection to Debian APT mirrors.
+### Ubuntu 26.04 LTS (Resolute) — recommended development host
 
-```sh
+Run the Nexus builder on **Ubuntu 26.04**; it assembles a **Debian 13.8 / Trixie** ISO inside a temporary Debian build container. Ubuntu itself stays untouched apart from the normal Docker installation. This avoids Ubuntu's significantly older `live-build` package, which is not the same version shipped in Debian Trixie.
+
+For a first build, allow 40 GiB of free disk space, 8 GiB RAM if possible, and a working connection to Debian package mirrors. Install the prerequisites once:
+
+```bash
+sudo apt update
+sudo apt install git docker.io ca-certificates python3
+sudo systemctl enable --now docker
+```
+
+Clone Nexus and build:
+
+```bash
+git clone https://github.com/edworthy/nexus.git
+cd nexus
+./installer/build-iso.sh --doctor
+sudo ./installer/build-iso.sh --build
+```
+
+The script automatically detects Ubuntu 26.04 and builds a **Debian 13 Trixie Docker builder** from [`installer/container/Dockerfile`](container/Dockerfile). Docker downloads and installs Debian's modern `live-build`/`debootstrap` and BIOS/UEFI image tools. A privileged **temporary build container** then runs the original Debian ISO assembly in a separate workspace. It is removed after building; all ISO and log outputs remain under `out/nexus-installer/`. There is no need to install Debian in a VM or install the Ubuntu `live-build` package.
+
+You may omit `sudo` before `./installer/build-iso.sh --build` when your account already has Docker access. **Docker access is effectively root-level host access**; this builder uses `--privileged` for live-build mount operations. Only run this project on a trusted workstation, and inspect the Dockerfile and scripts before using it. Docker creates output files as root; to regain ownership of the generated output workspace, run `sudo chown -R "$USER:$USER" out/nexus-installer` *after* the build (only for this project workspace).
+
+If you prefer an isolated development VM instead of a privileged container, build natively on Debian 13 as described below.
+
+### Debian 13 (Trixie) — native alternative
+
+```bash
 sudo apt update
 sudo apt install live-build debootstrap xorriso squashfs-tools \
   syslinux-common syslinux-utils isolinux grub-pc-bin grub-efi-amd64-bin \
   mtools dosfstools dpkg-dev ca-certificates
+sudo ./installer/build-iso.sh --build
 ```
 
-The exact tool dependencies may change with Debian live-build; inspect any missing tool error and install the corresponding package through Debian APT.
+The exact tool dependencies may change with Debian live-build; inspect missing-tool output and install corresponding packages through Debian APT. For either host, **13.8** identifies the initial baseline, but the build uses the maintained `trixie` repositories, not a pinned snapshot.
 
 ## Step 1: prepare and test offline
 
@@ -35,9 +63,11 @@ python3 -m unittest discover -s services/nexus-recovery/tests -v
 
 Staging lives in `out/nexus-installer/` by default, including both testable `.deb` packages and generated files under `live/config/`. No ISO or disk installer is run by `--prepare`.
 
-## Step 2: build the complete ISO (connected Debian 13 machine)
+## Step 2: build the complete ISO (Ubuntu 26.04 or Debian 13)
 
-```sh
+```bash
+# Ubuntu 26.04: automatic Debian 13 Docker builder
+# Debian 13: native live-build
 sudo ./installer/build-iso.sh --build
 ```
 
@@ -99,12 +129,22 @@ Calamares copies the installed live system into the target; a build-time hook en
 
 Later versions can incorporate a signed Nexus APT repository for modular upgrades. **Installing two local DEBs does not, by itself, make those packages automatically update**; future signed package/repository integration is required.
 
+## Troubleshooting the Ubuntu builder
+
+- **`Missing build tool: docker`:** run `sudo apt install docker.io` on Ubuntu 26.04, then `sudo systemctl enable --now docker`.
+- **Docker daemon permission error:** use `sudo ./installer/build-iso.sh --build` rather than granting broad Docker group access.
+- **`apt-get update` fails inside Docker:** check DNS, proxy settings, Docker network access and Debian mirror reachability. No package mirror access means no full ISO build.
+- **`No ISO produced` / `lb build failed`:** inspect `out/nexus-installer/lb-config.log` and `lb-build.log`. An ISO is not considered created until the final SHA-256 file exists.
+- **Rebuilding after a failed live-build run:** a stale `out/nexus-installer/live/` build workspace can interfere with retries. Inspect logs, then clear *only the generated Nexus workspace* and restart (do not erase your source tree or any backup disks).
+- **Root-owned `out/`:** optionally restore file ownership with `sudo chown -R "$USER:$USER" out/nexus-installer`.
+
 ## Support status
 
 | Component | Stage |
 |---|---|
 | Debian 13.8 release baseline | Confirmed |
 | ISO build scripts / package staging | Implemented and unit-testable offline |
+| Ubuntu 26.04 host / Docker build route | Implemented and mock-tested; actual ISO build pending |
 | Nexus desktop welcome DEB | Implemented and package-testable |
 | Recovery service DEB | Existing 0.1.0 alpha module |
 | Live ISO built and booted | **Not yet verified** |

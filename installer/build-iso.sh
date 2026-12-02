@@ -6,6 +6,11 @@ set -euo pipefail
 HERE=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(CDPATH='' cd -- "$HERE/.." && pwd)
 WORKDIR=${NEXUS_WORKDIR:-"$REPO/out/nexus-installer"}
+# Docker volume mounts require absolute paths. Keep custom workspaces supported.
+case "$WORKDIR" in
+  /*) ;;
+  *) WORKDIR="$PWD/$WORKDIR" ;;
+esac
 LIVE="$WORKDIR/live"
 DIST="$WORKDIR/dist"
 VERSION=0.1.0-alpha1
@@ -17,21 +22,34 @@ usage() {
 Project Nexus ISO builder (Debian 13.8 / trixie)
 
 Usage:
-  ./installer/build-iso.sh --prepare   Build Nexus DEBs and stage ISO config offline
-  sudo ./installer/build-iso.sh --build Build a bootable Debian GNOME/Calamares ISO
-  ./installer/build-iso.sh --check     Validate files and local dependencies
+  ./installer/build-iso.sh --check            Check local source and packaging tools
+  ./installer/build-iso.sh --prepare          Build Nexus DEBs and stage ISO inputs offline
+  ./installer/build-iso.sh --doctor           Check operating system and build backend
+  ./installer/build-iso.sh --build            Auto: Ubuntu 26.04 Docker / Debian 13 native
+  ./installer/build-iso.sh --build-container  Force isolated Debian 13 Docker builder
+  sudo ./installer/build-iso.sh --build-native  Native Debian 13 only (advanced)
 
 Environment:
-  NEXUS_WORKDIR=/path/to/output      Build workspace, default ./out/nexus-installer
+  NEXUS_WORKDIR=/path/to/workspace  Output (default ./out/nexus-installer)
+  NEXUS_DOCKER_TAG=local/nexus-iso-builder:trixie   Docker image tag
 
---build requires a Debian 13 Trixie host, root, live-build/debootstrap/xorriso
-and access to the Debian APT mirrors. It can consume multiple GiB of downloads.
+Ubuntu 26.04: install docker.io, start Docker and run --build. The script builds
+its tool image from installer/container/Dockerfile (Debian 13 Trixie with modern
+live-build) then runs the ISO builder inside a disposable privileged container.
+No Debian OS installation, VM or host live-build package is needed.
 
-IMPORTANT: No script partitions disks, configures DHCP, or fetches/executes
-unverified third-party installers. The actual installation is interactive
-through Debian's official Calamares installer inside the live image.
+CAUTION: Building a live ISO needs privileged mounts inside Docker. Only run
+this source on a trusted machine. The Docker daemon and privileged builder
+have root-equivalent access on the host. The image does not modify DHCP or
+partition disks; Calamares performs interactive installation later.
+
+--build needs Debian mirror connectivity and significant free disk space.
+ISO output: out/nexus-installer/dist/nexus-13.8.0-gnome-amd64-0.1.0-alpha1.iso
+The 13.8.0 tag identifies the initial target baseline, not pinned package
+versions; Trixie security and subsequent point-release updates may be present.
 EOF
 }
+
 require_cmd() { command -v "$1" >/dev/null 2>&1 || { echo "Missing build tool: $1" >&2; exit 2; }; }
 
 check() {
@@ -80,14 +98,90 @@ EOF
   (cd "$DIST" && sha256sum ./*.deb > SHA256SUMS)
   printf '\nPrepared offline installer inputs at %s\n' "$WORKDIR"
   printf 'Nexus packages:\n'; ls -lh "$DIST/"*.deb
-  printf 'To create ISO on connected Debian 13: sudo %s --build\n' "$0"
+  printf 'To create ISO on Ubuntu 26.04: %s --build (Docker required)\n' "$0"
+  printf 'To create ISO on Debian 13: sudo %s --build\n' "$0"
+}
+
+# The native branch is deliberately restricted to Debian 13. It must never
+# inadvertently use Ubuntu's much older live-build 3.0 package series.
+host_os() {
+  local osfile="${NEXUS_OS_RELEASE_FILE:-/etc/os-release}"
+  [ -f "$osfile" ] || { echo "Cannot read OS release: $osfile" >&2; exit 3; }
+  # Subshell avoids importing the OS-release variables into builder state.
+  ( . "$osfile"; printf '%s:%s\n' "${ID:-unknown}" "${VERSION_CODENAME:-unknown}" )
+}
+
+# Optional on Ubuntu. Uses the exact same Debian Trixie package set as native.
+container_build() {
+  require_cmd docker
+  [ -f "$HERE/container/Dockerfile" ] || { echo 'Missing Nexus builder Dockerfile' >&2; exit 2; }
+  if ! docker info >/dev/null 2>&1; then
+    echo 'Docker is unavailable. On Ubuntu 26.04 install/start docker.io and check permissions:' >&2
+    echo '  sudo apt install docker.io && sudo systemctl enable --now docker' >&2
+    echo '  sudo ./installer/build-iso.sh --build' >&2
+    echo 'Alternatively configure your account for Docker access (root-equivalent privilege).' >&2
+    exit 3
+  fi
+  mkdir -p "$WORKDIR"
+  local work_abs repo_abs img
+  work_abs=$(cd "$WORKDIR" && pwd -P)
+  repo_abs=$(cd "$REPO" && pwd -P)
+  img=${NEXUS_DOCKER_TAG:-local/nexus-iso-builder:trixie}
+  printf 'Building Nexus ISO from Ubuntu using Debian 13 Docker environment.\n'
+  printf 'Source: %s\nWorkspace: %s\nImage: %s\n' "$repo_abs" "$work_abs" "$img"
+  # Package download cache is in Docker layers for fast incremental builds.
+  docker build --tag "$img" --file "$HERE/container/Dockerfile" "$HERE/container"
+  # Privileged mounts are required for live-build chroots. Do not use host
+  # networking, and never mount the Docker socket inside this container.
+  docker run --rm --privileged --init \
+    --mount "type=bind,source=$repo_abs,target=/nexus-src,readonly" \
+    --mount "type=bind,source=$work_abs,target=/nexus-work" \
+    --env NEXUS_WORKDIR=/nexus-work \
+    --env DEBIAN_FRONTEND=noninteractive \
+    --workdir /nexus-src \
+    "$img" /nexus-src/installer/build-iso.sh --build-native
+  printf '\nISO output: %s/dist/%s\n' "$work_abs" "$ISO_NAME"
+  printf 'Docker runs as root: output files may need ownership adjustment.\n'
+}
+
+doctor() {
+  printf 'Host: %s\n' "$(host_os)"
+  case "$(host_os)" in
+    ubuntu:resolute)
+      printf 'Backend: Docker running Debian 13 / Trixie\n'
+      if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+        printf 'Docker: available\n'
+      else
+        printf 'Docker: missing or inaccessible\n'
+        printf 'Install on Ubuntu: sudo apt install docker.io && sudo systemctl enable --now docker\n'
+      fi
+      ;;
+    debian:trixie)
+      printf 'Backend: native Debian 13 live-build\n'
+      for tool in lb debootstrap xorriso mksquashfs; do
+        command -v "$tool" >/dev/null 2>&1 || printf 'Missing tool: %s\n' "$tool"
+      done
+      ;;
+    *) printf 'Unsupported direct build OS; use --build-container with Docker.\n' ;;
+  esac
+}
+
+build_auto() {
+  case "$(host_os)" in
+    ubuntu:resolute) container_build ;;
+    debian:trixie) build_iso ;;
+    *)
+      echo "Unsupported host $(host_os). Use Ubuntu 26.04 or Debian 13, or --build-container." >&2
+      exit 3
+      ;;
+  esac
 }
 
 build_iso() {
-  # No package installation on the build host. Prerequisites are explicit.
-  if [ "$(id -u)" -ne 0 ]; then echo 'ISO build requires root (sudo).' >&2; exit 3; fi
-  if ! grep -q '^VERSION_CODENAME=trixie$' /etc/os-release; then
-    echo 'Build the Debian 13.8 installer on Debian 13 Trixie (VM recommended).' >&2
+  # No package installation on the native host. Prerequisites are explicit.
+  if [ "$(id -u)" -ne 0 ]; then echo 'Native ISO build requires root (sudo).' >&2; exit 3; fi
+  if [ "$(host_os)" != 'debian:trixie' ]; then
+    echo 'Native ISO assembly needs Debian 13 Trixie. On Ubuntu use --build (Docker).' >&2
     exit 3
   fi
   for cmd in lb debootstrap xorriso mksquashfs; do require_cmd "$cmd"; done
@@ -129,7 +223,10 @@ build_iso() {
 case "${1:-}" in
   --check) check ;;
   --prepare) prepare ;;
-  --build) build_iso ;;
+  --doctor) doctor ;;
+  --build) build_auto ;;
+  --build-container) container_build ;;
+  --build-native) build_iso ;;
   --help|-h) usage ;;
   *) usage; exit 2 ;;
 esac
