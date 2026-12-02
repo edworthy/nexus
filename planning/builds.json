@@ -1,0 +1,663 @@
+{
+  "schema_version": 1,
+  "project": "Project: Nexus",
+  "baseline_date": "2026-12-02",
+  "workflow": "serial-builds-with-gated-optional-parallel-lanes",
+  "note": "All numbered builds are planned at baseline. Existing pre-alpha components are partial, not acceptance-gate completion.",
+  "next_build": "B001",
+  "statuses": [
+    "planned",
+    "in_progress",
+    "implemented_unverified",
+    "qa_passed",
+    "done",
+    "blocked"
+  ],
+  "releases": [
+    {
+      "train": "0.1 Genesis",
+      "goal": "Get a usable Debian installation with secure Core, local administration, real telemetry and a safe backup destination. No irreversible storage actions on install."
+    },
+    {
+      "train": "0.2 Protection",
+      "goal": "Deliver client-enrolled, file-restorable backups across Windows, Debian/Ubuntu, Arch, Fedora and macOS; validate Windows image restore separately."
+    },
+    {
+      "train": "0.3 Recovery",
+      "goal": "Deliver honest network rescue and proven blank-disk restoration; unverified Windows PXE remains an experimental option with USB fallback."
+    },
+    {
+      "train": "0.4 Drive Extender",
+      "goal": "Deliver the WHS-inspired mixed-capacity pool with safe drive lifecycle, balancing and verified folder replicas, plus optional parity/protected volume models."
+    },
+    {
+      "train": "0.5 Applications",
+      "goal": "Optional, permission-aware Docker engine and curated apps; no Docker dependency for Core."
+    },
+    {
+      "train": "0.6 Virtualisation",
+      "goal": "Optional KVM/libvirt guest lifecycle and tested VM restore, without public VM consoles."
+    },
+    {
+      "train": "0.7 Connected",
+      "goal": "Optional privacy-aware gateway insights, offsite recovery, UPS notifications and secure opt-in remote management."
+    },
+    {
+      "train": "1.0 Stable",
+      "goal": "Signed deliverables, migration support and full acceptance matrix for only the capabilities actually verified."
+    }
+  ],
+  "builds": [
+    {
+      "id": "B001",
+      "train": "0.1 Genesis",
+      "title": "Full Debian 13.8 ISO and boot proof",
+      "depends_on": [],
+      "deliverable": "Build hybrid ISO from Ubuntu 26.04/Debian 13; generate hashes, boot UEFI and BIOS VMs, perform Calamares clean install.",
+      "acceptance_gate": "Boot+install+reboot succeed on blank qcow2 in both firmware modes; no modifications to host disks.",
+      "tracking_issue": 13,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B002",
+      "train": "0.1 Genesis",
+      "title": "Desktop and headless install profiles",
+      "depends_on": [
+        "B001"
+      ],
+      "deliverable": "GNOME welcome and browser launch; add supported headless installer/package path without pulling a desktop.",
+      "acceptance_gate": "Both profiles reboot into services and owner-onboarding entry; headless dependency audit clean.",
+      "tracking_issue": 13,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B003",
+      "train": "0.1 Genesis",
+      "title": "Safe DEB lifecycle and reproducible build chain",
+      "depends_on": [
+        "B001"
+      ],
+      "deliverable": "Unify versioned package staging, systemd maintainer scripts, config preservation, migrations and upgrade/uninstall tests.",
+      "acceptance_gate": "Fresh install/upgrade/remove in VM preserves user data; no service start in image chroot, no unintended disk changes.",
+      "tracking_issue": 3,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B004",
+      "train": "0.1 Genesis",
+      "title": "Nexus Core technology decision and API skeleton",
+      "depends_on": [
+        "B003"
+      ],
+      "deliverable": "Resolve ASP.NET Core vs Python ADR; implement versioned API, SQLite migrations, capability discovery and systemd health.",
+      "acceptance_gate": "API contract/schema tests, cold start/reboot, missing modules gracefully reported.",
+      "tracking_issue": 2,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B005",
+      "train": "0.1 Genesis",
+      "title": "Narrow privileged helper and audited actions",
+      "depends_on": [
+        "B004"
+      ],
+      "deliverable": "Allowlisted operations over authenticated local socket, typed dry-run plans, consent tokens and immutable audit entries.",
+      "acceptance_gate": "Negative tests reject arbitrary commands, symlink/UUID substitutions and unauthorised writes.",
+      "tracking_issue": 2,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B006",
+      "train": "0.1 Genesis",
+      "title": "First-run owner, authentication and HTTPS",
+      "depends_on": [
+        "B004",
+        "B005"
+      ],
+      "deliverable": "Initial admin enrolment, local certificate setup, protected sessions, RBAC, CSRF/rate limits and logout.",
+      "acceptance_gate": "Unauthenticated protected calls denied; no default password or public listener.",
+      "tracking_issue": 5,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B007",
+      "train": "0.1 Genesis",
+      "title": "Connected Classic Glass web application",
+      "depends_on": [
+        "B004",
+        "B006"
+      ],
+      "deliverable": "Port existing standalone UI into React/TypeScript modules and connect versioned API, login and first-run setup.",
+      "acceptance_gate": "No fake green statuses in production; missing modules and API errors visible; light/dark and mobile smoke tests.",
+      "tracking_issue": 4,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B008",
+      "train": "0.1 Genesis",
+      "title": "Real host telemetry and diagnostics",
+      "depends_on": [
+        "B004",
+        "B007"
+      ],
+      "deliverable": "CPU/RAM/uptime, temperatures, service state, OS/filesystem inventory and download-redacted support bundle.",
+      "acceptance_gate": "Actual host API values match reference counters; permissions and stale/error states tested.",
+      "tracking_issue": 4,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B009",
+      "train": "0.1 Genesis",
+      "title": "Live and historic host network traffic",
+      "depends_on": [
+        "B008"
+      ],
+      "deliverable": "Per-interface RX/TX Mbps, restart-safe persisted 24h/7d buckets, WAN vs LAN role and bridge de-duplication.",
+      "acceptance_gate": "Known iperf3 load yields correct units; history survives restart and timezone changes; host-only scope explicit.",
+      "tracking_issue": 11,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B010",
+      "train": "0.1 Genesis",
+      "title": "Read-only disk and SMART inventory",
+      "depends_on": [
+        "B005",
+        "B008"
+      ],
+      "deliverable": "WWN/serial/UUID inventory, SMART health, temperatures, filesystems, partitions and unassigned-device detection.",
+      "acceptance_gate": "Real device IDs remain stable across reorder; no mount, format or file writes by inventory.",
+      "tracking_issue": 8,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B011",
+      "train": "0.1 Genesis",
+      "title": "Safe backup destination and basic SMB shares",
+      "depends_on": [
+        "B006",
+        "B010"
+      ],
+      "deliverable": "Select already-mounted data target, bootstrap Samba with limited-share ACL and define a backup repository outside active OS data.",
+      "acceptance_gate": "Windows/Linux access checks pass; no silent formatter; permission and capacity failures are actionable.",
+      "tracking_issue": 8,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B012",
+      "train": "0.2 Protection",
+      "title": "Official UrBackup server adapter and updates",
+      "depends_on": [
+        "B011"
+      ],
+      "deliverable": "Install/detect vendor Debian 13 server package; secure first admin setup, version/status adapter, backup DB/config before update.",
+      "acceptance_gate": "Server starts after reboot, adapter reads live status, approved update and rollback plan tested; no private DB edits.",
+      "tracking_issue": 6,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B013",
+      "train": "0.2 Protection",
+      "title": "Windows client enrolment and file backup",
+      "depends_on": [
+        "B012"
+      ],
+      "deliverable": "Windows 11 client install/approval, policy, progress, server-managed updates and file backup.",
+      "acceptance_gate": "Windows backup and metadata-preserving file restore pass; client disconnect and full-repository errors shown.",
+      "tracking_issue": 6,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B014",
+      "train": "0.2 Protection",
+      "title": "Debian/Ubuntu/Arch/Fedora Linux clients",
+      "depends_on": [
+        "B012"
+      ],
+      "deliverable": "Official portable Linux agent onboarding, Arch update alternative, Fedora Btrfs/SELinux checks and client versions.",
+      "acceptance_gate": "Fresh file backup+restore on four OS families; auto-updater tested where promised; limitations recorded.",
+      "tracking_issue": 6,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B015",
+      "train": "0.2 Protection",
+      "title": "macOS client and optional Time Machine",
+      "depends_on": [
+        "B012",
+        "B011"
+      ],
+      "deliverable": "Native UrBackup PKG for Intel/Apple Silicon, Full Disk Access onboarding, independent Samba Time Machine share.",
+      "acceptance_gate": "File restores on both architectures; Time Machine backup/restore validated separately; no generic image claim.",
+      "tracking_issue": 6,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B016",
+      "train": "0.2 Protection",
+      "title": "Scheduling, retention, quotas and file restores",
+      "depends_on": [
+        "B013",
+        "B014",
+        "B015"
+      ],
+      "deliverable": "Unified client backups page, schedules, exclusions, retention, audit, verified file browser/restore and warning states.",
+      "acceptance_gate": "Backup freshness and successful restores accurate after reboot and DST; full repo errors/permissions tested.",
+      "tracking_issue": 6,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B017",
+      "train": "0.2 Protection",
+      "title": "Windows image and USB bare-metal recovery",
+      "depends_on": [
+        "B013",
+        "B016"
+      ],
+      "deliverable": "Test current UrBackup Windows image and official Restore Stick on clean UEFI/GPT/BitLocker-aware VM.",
+      "acceptance_gate": "Blank-disk image restore boots Windows and recovers files; version/profile limitations published.",
+      "tracking_issue": 7,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B018",
+      "train": "0.3 Recovery",
+      "title": "LAN netboot.xyz/iPXE boot infrastructure",
+      "depends_on": [
+        "B005",
+        "B007"
+      ],
+      "deliverable": "Optional TFTP/bootstrap, pinned iPXE/netboot.xyz assets, custom menu, existing-DHCP setup guidance and USB bootstrap.",
+      "acceptance_gate": "Isolated BIOS/UEFI clients reach signed/hashed menu; installer never changes router DHCP automatically.",
+      "tracking_issue": 12,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B019",
+      "train": "0.3 Recovery",
+      "title": "Linux ReaR network rescue and recovery",
+      "depends_on": [
+        "B014",
+        "B018"
+      ],
+      "deliverable": "ReaR OUTPUT=PXE for validated Debian/Ubuntu ext4/LVM/UEFI clients; serve client-scoped rescue images.",
+      "acceptance_gate": "Wired PXE boot -> authorised blank-disk restore -> reboot and checksum/data checks pass.",
+      "tracking_issue": 7,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B020",
+      "train": "0.3 Recovery",
+      "title": "Windows iPXE restore proof or clear fallback",
+      "depends_on": [
+        "B017",
+        "B018"
+      ],
+      "deliverable": "Evaluate exact current UrBackup Restore Stick via iPXE, UEFI/network drivers, secure credentials and restore flow.",
+      "acceptance_gate": "If full network restore passes, enable named test profile; otherwise keep PXE choice disabled and documented USB path.",
+      "tracking_issue": 7,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B021",
+      "train": "0.3 Recovery",
+      "title": "Recovery Centre and restore rehearsal records",
+      "depends_on": [
+        "B017",
+        "B019",
+        "B020"
+      ],
+      "deliverable": "Connect Glass Recovery Centre to real rescue-image inventory, boot logs, success evidence, client capability matrix.",
+      "acceptance_gate": "Unsupported/unverified modes stay disabled; destructive restore requires on-target disk serial and explicit consent.",
+      "tracking_issue": 7,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B022",
+      "train": "0.4 Drive Extender",
+      "title": "Mergerfs mixed-drive pool foundation",
+      "depends_on": [
+        "B010",
+        "B005"
+      ],
+      "deliverable": "Optional nexus-storage package, per-disk ext4/XFS, stable UUID mounts, mergerfs namespace and pfrd/mfs test fixtures.",
+      "acceptance_gate": "Disposable 4/8/12 GiB drives combine as one path; files remain individually readable on underlying disks.",
+      "tracking_issue": 14,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B023",
+      "train": "0.4 Drive Extender",
+      "title": "Drive-add wizard with safe format option",
+      "depends_on": [
+        "B022"
+      ],
+      "deliverable": "Detect spare disk, inspect SMART/serial, import preformatted disk or request an explicitly consented format/mount.",
+      "acceptance_gate": "Adding 8 GiB increases pool capacity without moving old files; wrong device/write attempts blocked.",
+      "tracking_issue": 14,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B024",
+      "train": "0.4 Drive Extender",
+      "title": "Balancing, evacuation and safe drive removal",
+      "depends_on": [
+        "B022",
+        "B023"
+      ],
+      "deliverable": "Capacity-plan dry run, controlled existing-file balance, checksum verify, pause/resume and whole-disk evacuation.",
+      "acceptance_gate": "Interrupted jobs resume safely; no detach while files/copies remain or target is too full.",
+      "tracking_issue": 14,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B025",
+      "train": "0.4 Drive Extender",
+      "title": "Full Samba shares, permissions and quotas",
+      "depends_on": [
+        "B011",
+        "B022"
+      ],
+      "deliverable": "Create/edit/delete shares over pool, Windows/POSIX ACL mapping, quotas and access audit.",
+      "acceptance_gate": "Windows/Linux ACL tests pass, no unauthorized read/write, pooled path ownership survives remount.",
+      "tracking_issue": 8,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B026",
+      "train": "0.4 Drive Extender",
+      "title": "Guardian live inventory and folder policy contracts",
+      "depends_on": [
+        "B022",
+        "B025"
+      ],
+      "deliverable": "Connect tested sample planner to read-only real inventory/copy catalogue; 1x/2x/3x desired policies; Survival Lab.",
+      "acceptance_gate": "No green 'protected' for unverified copies; physically identical partitions counted once; no writes yet.",
+      "tracking_issue": 15,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B027",
+      "train": "0.4 Drive Extender",
+      "title": "Decide/validate actual folder-duplication engine",
+      "depends_on": [
+        "B026"
+      ],
+      "deliverable": "Compare Greyhole SMB-backed copies against a constrained Nexus worker; prototype chosen backend with failure/crash tests.",
+      "acceptance_gate": "ADR with maintainability and deletion/rename/ACL results accepted before production writes.",
+      "tracking_issue": 15,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B028",
+      "train": "0.4 Drive Extender",
+      "title": "Verified 2x/3x replication worker",
+      "depends_on": [
+        "B027",
+        "B024"
+      ],
+      "deliverable": "Transactional copy queue, physical-drive separation, checksum+metadata validation, atomic publish and replay-safe bookkeeping.",
+      "acceptance_gate": "Drive fail/kill/reboot/corrupt-file tests retain required verified copies; 'Protected' requires observed proof.",
+      "tracking_issue": 15,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B029",
+      "train": "0.4 Drive Extender",
+      "title": "Guardian repair and SMART-aware recommendations",
+      "depends_on": [
+        "B028",
+        "B010"
+      ],
+      "deliverable": "Degraded/repairing states, verified repair queue, capacity pressure alerts and opt-in preemptive evacuation recommendations.",
+      "acceptance_gate": "Simulated disk loss triggers accurate degraded status; repair restores requested independent copies with approval.",
+      "tracking_issue": 15,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B030",
+      "train": "0.4 Drive Extender",
+      "title": "Optional SnapRAID parity for archive shares",
+      "depends_on": [
+        "B022",
+        "B024"
+      ],
+      "deliverable": "Scheduled parity sync/scrub, dedicated parity drive capacity checks and exclude active backups/VM/DB.",
+      "acceptance_gate": "Delete/change and disk-failure recoveries tested; stale parity never shown as current or an independent backup.",
+      "tracking_issue": 14,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B031",
+      "train": "0.4 Drive Extender",
+      "title": "Protected live-data volume alternative",
+      "depends_on": [
+        "B010",
+        "B025"
+      ],
+      "deliverable": "Optional ZFS mirrored or tested Btrfs RAID1 managed volume for VMs, databases and backup repositories.",
+      "acceptance_gate": "Failure and member-replacement drills pass; no silently mixing parity and Drive Extender guarantees.",
+      "tracking_issue": 14,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B032",
+      "train": "0.5 Applications",
+      "title": "Docker/Compose service module",
+      "depends_on": [
+        "B005",
+        "B025"
+      ],
+      "deliverable": "Optional Docker runtime detection/install, isolated adapter, Compose lifecycle, volumes, ports and resource monitoring.",
+      "acceptance_gate": "Create/update/restart/remove sample containers without privileged web socket exposure or data loss.",
+      "tracking_issue": 9,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B033",
+      "train": "0.5 Applications",
+      "title": "Reviewed applications catalogue",
+      "depends_on": [
+        "B032"
+      ],
+      "deliverable": "Curated Jellyfin, Home Assistant, Immich and Nextcloud templates with permissions, upgrades and restore docs.",
+      "acceptance_gate": "Each app install/update/rollback and persistent-data restore tested in VM.",
+      "tracking_issue": 9,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B034",
+      "train": "0.6 Virtualisation",
+      "title": "KVM/libvirt VM management",
+      "depends_on": [
+        "B005",
+        "B031"
+      ],
+      "deliverable": "Optional KVM/QEMU/libvirt host check, VM create/start/stop, disk/network choices and guarded console.",
+      "acceptance_gate": "Windows/Linux guests boot; console not publicly accessible, resource limits enforceable.",
+      "tracking_issue": 10,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B035",
+      "train": "0.6 Virtualisation",
+      "title": "VM snapshots, backup and recovery",
+      "depends_on": [
+        "B034",
+        "B016"
+      ],
+      "deliverable": "VM-specific backup schedules, guest-aware snapshots and restore workflows distinct from client UrBackup.",
+      "acceptance_gate": "Restore stopped and supported live guest to fresh VM, boot successful with metadata intact.",
+      "tracking_issue": 10,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B036",
+      "train": "0.7 Connected",
+      "title": "Optional whole-LAN traffic and web destinations",
+      "depends_on": [
+        "B009",
+        "B006"
+      ],
+      "deliverable": "Opt-in gateway NetFlow/IPFIX/sFlow or validated router adapter; client/IP attribution and optional DNS enrichment.",
+      "acceptance_gate": "Compare with known gateway flows; no invented URLs, duplicate interface counts or silent traffic capture.",
+      "tracking_issue": 11,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B037",
+      "train": "0.7 Connected",
+      "title": "Notifications, UPS and operational alerts",
+      "depends_on": [
+        "B008",
+        "B016",
+        "B029"
+      ],
+      "deliverable": "Event rules for backup/storage/network failure, mail/webhooks, UPS/power-loss states, quiet hours and audit logs.",
+      "acceptance_gate": "Inject power/SMART/backup failures; alerts de-duplicate and correct shutdown path verified.",
+      "tracking_issue": 16,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B038",
+      "train": "0.7 Connected",
+      "title": "Offsite recovery, restore drills and config export",
+      "depends_on": [
+        "B016",
+        "B021",
+        "B028"
+      ],
+      "deliverable": "Offsite encrypted copy workflow, tested disaster recovery, Nexus config export/import and 3-2-1 Guardian hints.",
+      "acceptance_gate": "Restore on fresh server without original pool; keys/tokens protected and recovery evidence recorded.",
+      "tracking_issue": 16,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B039",
+      "train": "0.7 Connected",
+      "title": "VPN remote management and optional stronger login",
+      "depends_on": [
+        "B006",
+        "B037"
+      ],
+      "deliverable": "Opt-in VPN-only remote administration, device trust review, optional second-factor feasibility and secure access logs.",
+      "acceptance_gate": "No default WAN ports/UPnP; remote access requires authorized VPN; auth downgrade tests pass.",
+      "tracking_issue": 16,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B040",
+      "train": "1.0 Stable",
+      "title": "Signed updates, migrations and supply-chain audits",
+      "depends_on": [
+        "B003",
+        "B038"
+      ],
+      "deliverable": "Signed APT release channel, SBOM/licenses, state backups/migrations, rollback playbooks and supported upgrade policy.",
+      "acceptance_gate": "Clean update on older test images, failed migration recovery, package signatures and third-party license audit pass.",
+      "tracking_issue": 16,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    },
+    {
+      "id": "B041",
+      "train": "1.0 Stable",
+      "title": "End-to-end release and hardware compatibility gate",
+      "depends_on": [
+        "B001",
+        "B016",
+        "B021",
+        "B028",
+        "B033",
+        "B035",
+        "B039",
+        "B040"
+      ],
+      "deliverable": "Cross-platform installer/backup/restore/storage/security/accessibility matrix, docs, known limitations and candidate release.",
+      "acceptance_gate": "All claimed platform workflows demonstrated; no unsupported green badges, data-loss regressions or unreviewed high severity security findings.",
+      "tracking_issue": 16,
+      "status": "planned",
+      "evidence_url": null,
+      "artifact_url": null
+    }
+  ]
+}
