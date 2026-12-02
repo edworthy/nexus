@@ -494,6 +494,105 @@ function applications(){
   return panel('Applications','docker',link('Open app centre','docker'),`<div class="panel-body"><div class="app-grid">${apps.map(a=>`<button class="app-card" data-action="app:${esc(a.name)}" aria-label="Manage ${esc(a.name)}: ${a.running?'running':'stopped'}"><span class="app-icon" style="--app:${a.colour}">${icon(a.icon,19)}</span><span><span class="app-name">${esc(a.name)}</span><span class="app-status ${a.running?'':'stopped'}"><span class="dot" aria-hidden="true"></span>${a.running?'Running':'Stopped'}</span></span></button>`).join('')}</div></div>`);
 }
 
+
+/* Nexus network demo: deterministic sample data, not live packet collection. */
+const nxWebSources=[
+ {name:'Desktop-PC',detail:'192.168.1.21 · Windows',gb:92.4},
+ {name:'StarFighter',detail:'192.168.1.33 · Ubuntu',gb:61.2},
+ {name:'MacBook Air',detail:'192.168.1.44 · macOS',gb:47.6},
+ {name:'Fedora-Workstation',detail:'192.168.1.52 · Fedora',gb:24.3},
+ {name:'Other devices',detail:'Other LAN clients',gb:22}
+];
+const nxWebDestinations=[
+ {name:'Cloudflare',detail:'External DNS/CDN traffic · example',gb:58.9},
+ {name:'Docker Hub',detail:'Container image downloads · example',gb:43.6},
+ {name:'GitHub',detail:'Code and package downloads · example',gb:33.7},
+ {name:'OS update mirrors',detail:'Package repositories · example',gb:27.8},
+ {name:'Other sites',detail:'Unclassified remote IPs/domains',gb:83.5}
+];
+function nxFmtRate(x){return x>=1000?(x/1000).toFixed(2)+' Gbps':x.toFixed(1)+' Mbps'}
+function nxFmtGB(x){return x>=1000?(x/1000).toFixed(2)+' TB':x.toFixed(1)+' GB'}
+function nxLiveTile(){
+ return '<div class="stat nx-live-card"><div class="stat-top">'+icon('network',15)+' Live network traffic <span class="nx-live-mark">DEMO</span></div>'+
+ '<div style="display:flex;align-items:center;gap:4px;justify-content:space-between"><div class="nx-live-metrics">'+
+ '<div><strong class="nx-inbound">↓ <span id="nx-live-down">'+nxCurrentDown.toFixed(1)+'</span><small> Mbps</small></strong><label>Inbound</label></div>'+
+ '<div><strong class="nx-outbound">↑ <span id="nx-live-up">'+nxCurrentUp.toFixed(1)+'</span><small> Mbps</small></strong><label>Outbound</label></div>'+
+ '</div><svg class="nx-live-spark" viewBox="0 0 100 45" aria-hidden="true"><path d="M1 33 8 27 15 31 22 14 29 18 36 22 43 11 50 17 57 15 64 8 71 19 78 14 85 6 92 15 99 10" fill="none" stroke="#2aa779" stroke-width="2"/><path d="M1 40 8 39 15 40 22 36 29 38 36 36 43 38 50 34 57 36 64 34 71 32 78 35 85 31 92 33 99 30" fill="none" stroke="#2c91db" stroke-width="2"/></svg></div>'+
+ '<div class="stat-bottom" style="white-space:normal">'+icon('activity',12)+' Simulated · refreshes every 3.2 s</div></div>';
+}
+function nxTrafficTick(){
+ if(nxTrafficPaused||document.hidden||!(page==='overview'||page==='health'))return;
+ nxTrafficStep++;
+ nxCurrentDown=Math.max(7,185.2+36*Math.sin(nxTrafficStep*.67)+17*Math.sin(nxTrafficStep*1.31));
+ nxCurrentUp=Math.max(2,24.7+8.7*Math.sin(nxTrafficStep*.83)+4*Math.cos(nxTrafficStep*1.27));
+ const down=$('nx-live-down'),up=$('nx-live-up');
+ if(down)down.textContent=nxCurrentDown.toFixed(1);
+ if(up)up.textContent=nxCurrentUp.toFixed(1);
+}
+function nxTrafficData(){
+ const week=nxTrafficWindow==='7d',n=week?169:97,lan=[],wan=[];
+ for(let i=0;i<n;i++){
+  const t=i/(n-1),bump=Math.exp(-Math.pow((t-.40)/.105,2)),bump2=Math.exp(-Math.pow((t-.77)/.09,2));
+  const day=Math.pow(Math.sin(Math.PI*(week?7:1)*t),2),noise=Math.abs(Math.sin(i*2.17)*Math.cos(i*.65));
+  lan.push(Math.min(1150,week?205+270*day+270*bump+100*noise:185+440*bump+170*bump2+130*day+110*noise));
+  wan.push(Math.min(400,week?35+75*day+120*bump+28*noise:45+78*bump+60*bump2+48*day+35*noise));
+ }
+ return {lan,wan};
+}
+function nxPath(values,left=61,top=12,w=548,h=178){
+ return values.map((v,i)=>(i?'L':'M')+(left+i*w/(values.length-1)).toFixed(2)+' '+(top+h*(1-v/1200)).toFixed(2)).join(' ');
+}
+function nxTrafficChart(){
+ const {lan,wan}=nxTrafficData(),L=61,T=12,W=548,H=178,B=T+H;
+ const grid=[0,300,600,900,1200].map(v=>{const y=T+H*(1-v/1200);
+  return '<line x1="'+L+'" x2="'+(L+W)+'" y1="'+y+'" y2="'+y+'" stroke="var(--line)"/><text x="'+(L-8)+'" y="'+(y+3)+'" text-anchor="end">'+(v===1200?'1.2 Gbps':v? v+' Mbps':'0 bps')+'</text>';
+ }).join('');
+ const labels=nxTrafficWindow==='24h'?['12:00','15:00','18:00','21:00','00:00','03:00','06:00','09:00','12:00']:['Wed','Thu','Fri','Sat','Sun','Mon','Tue','Wed'];
+ const ticks=labels.map((t,i)=>{const x=L+W*i/(labels.length-1);return '<line x1="'+x+'" x2="'+x+'" y1="'+T+'" y2="'+B+'" stroke="var(--line)" stroke-width=".6"/><text x="'+x+'" y="'+(B+20)+'" text-anchor="middle">'+t+'</text>';}).join('');
+ const a=nxPath(lan),b=nxPath(wan),end=' L'+(L+W)+' '+B+' L'+L+' '+B+' Z';
+ return '<svg class="nx-traffic-chart" viewBox="0 0 625 228" role="img" aria-label="Simulated '+(nxTrafficWindow==='24h'?'24-hour':'7-day')+' traffic. Green is LAN client traffic, blue is Internet web traffic.">'+
+ '<defs><linearGradient id="nx-lan-area" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#2baa79" stop-opacity=".24"/><stop offset="1" stop-color="#2baa79" stop-opacity=".02"/></linearGradient>'+
+ '<linearGradient id="nx-wan-area" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#2c8fdf" stop-opacity=".20"/><stop offset="1" stop-color="#2c8fdf" stop-opacity=".02"/></linearGradient></defs>'+
+ grid+ticks+'<path d="'+a+end+'" fill="url(#nx-lan-area)"/><path d="'+b+end+'" fill="url(#nx-wan-area)"/>'+
+ '<path d="'+a+'" fill="none" stroke="#269f74" stroke-width="2.5"/><path d="'+b+'" fill="none" stroke="#2b90db" stroke-width="2.3"/></svg>';
+}
+function nxTrafficHistory(){
+ const {lan,wan}=nxTrafficData(),avg=xs=>xs.reduce((a,b)=>a+b,0)/xs.length;
+ const bt=(v,label)=>'<button type="button" class="nx-time-btn" data-action="nx-range:'+v+'" aria-pressed="'+(nxTrafficWindow===v)+'">'+label+'</button>';
+ return panel('Historic network traffic','activity','<div class="nx-panel-actions"><span class="nx-scope-badge">Demo gateway flows</span>'+bt('24h','24 hours')+bt('7d','7 days')+'</div>',
+ '<div class="nx-chart-body">'+nxTrafficChart()+'<ul class="nx-traffic-legend">'+
+ '<li><span class="nx-legend-dot lan"></span><strong>Client traffic (LAN)</strong> Avg '+nxFmtRate(avg(lan))+' · Peak '+nxFmtRate(Math.max(...lan))+'</li>'+
+ '<li><span class="nx-legend-dot wan"></span><strong>Web traffic (Internet)</strong> Avg '+nxFmtRate(avg(wan))+' · Peak '+nxFmtRate(Math.max(...wan))+'</li>'+
+ '</ul></div><div class="nx-traffic-hint">Illustrative history. LAN and Internet are separate categories, so traffic is not double-counted.</div>');
+}
+function nxFlowColumn(items,kind){
+ const total=items.reduce((a,b)=>a+b.gb,0),scale=nxTrafficWindow==='7d'?6.4:1,max=Math.max(...items.map(x=>x.gb));
+ return '<div class="'+(kind==='destination'?'nx-traffic-destination':'')+'"><div class="nx-breakdown-title">'+icon(kind==='source'?'monitor':'cloud',15)+(kind==='source'?'Top sources':'Top destinations')+'</div>'+
+ items.map(x=>'<button type="button" class="nx-traffic-entry" data-action="nx-'+kind+':'+esc(x.name)+'" title="'+esc(x.detail)+'"><span class="nx-entry-line"><span class="nx-entry-name">'+esc(x.name)+'</span><span class="nx-entry-size">'+nxFmtGB(x.gb*scale)+'<span class="nx-entry-pct">'+(100*x.gb/total).toFixed(1)+'%</span></span></span><span class="nx-entry-bar"><i style="width:'+(100*x.gb/max).toFixed(1)+'%"></i></span></button>').join('')+'</div>';
+}
+function nxTrafficBreakdown(){
+ return panel('Web traffic breakdown','network','<div class="nx-scope-controls"><span class="nx-scope-badge">Last '+(nxTrafficWindow==='7d'?'7 days':'24 hours')+'</span><button class="link-btn" data-action="nx-collector-info">Collection scope '+icon('chevron',13)+'</button></div>',
+ '<div class="nx-breakdown">'+nxFlowColumn(nxWebSources,'source')+nxFlowColumn(nxWebDestinations,'destination')+'</div>'+
+ '<div class="nx-scope-row">'+icon('info',16)+'Example LAN client sources and remote IP/domain/service destinations. Standard flow data cannot reveal full HTTPS URLs or page contents.</div>');
+}
+function nxTrafficAction(a){
+ if(a==='nx-range:24h'||a==='nx-range:7d'){nxTrafficWindow=a.slice(9);renderMain();return true}
+ if(a==='nx-collector-info'){
+  previewInfo('Network collection scope','network','A Debian host can measure its own interfaces and some local container/VM flows. To see all household clients and their destinations, Nexus needs an authorised gateway/router data source such as NetFlow, IPFIX, sFlow or router APIs. DNS data can label remote IPs; ordinary HTTPS flows cannot reveal browsing URLs. All results here are simulated.');
+  return true;
+ }
+ if(a.startsWith('nx-source:')||a.startsWith('nx-destination:')){
+  const source=a.startsWith('nx-source:');
+  const name=a.slice(source?10:15),item=(source?nxWebSources:nxWebDestinations).find(x=>x.name===name);
+  if(item)dialog(source?'Web traffic source':'Web traffic destination','network',
+   '<p><strong>'+esc(item.name)+'</strong></p><div class="bk-side-row"><span>Sample traffic</span><strong>'+nxFmtGB(item.gb*(nxTrafficWindow==='7d'?6.4:1))+'</strong></div>'+
+   '<div class="bk-side-row"><span>Classification</span><strong>'+esc(item.detail)+'</strong></div>'+
+   '<div class="bk-modal-note">Sample data, not a network capture. Production collection requires opt-in host or gateway telemetry.</div>');
+  return true;
+ }
+ return false;
+}
+
 function overview(){
   const h=healthState();
   return heading('Server overview','Everything at home. All in one place.')+
