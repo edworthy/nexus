@@ -13,6 +13,7 @@ mkdir -p "$DEST" "$WORK/DEBIAN" "$WORK/usr/lib/nexus-core" "$WORK/usr/bin" \
   "$WORK/lib/systemd/system" "$WORK/etc/nexus-core" "$WORK/usr/share/doc/nexus-core"
 install -m 0644 "$ROOT/src/nexus_core.py" "$WORK/usr/lib/nexus-core/nexus_core.py"
 install -m 0644 "$ROOT/src/nexus_telemetry.py" "$WORK/usr/lib/nexus-core/nexus_telemetry.py"
+install -m 0644 "$ROOT/src/nexus_network.py" "$WORK/usr/lib/nexus-core/nexus_network.py"
 cat > "$WORK/DEBIAN/control" <<EOF
 Package: nexus-core
 Version: $VERSION

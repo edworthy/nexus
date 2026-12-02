@@ -14,6 +14,18 @@ export type HostTelemetry = { api_version: 'v1'; source: 'linux_kernel_read_only
   sampled_at: string; data_simulated: false; system: { os: string; kernel: string; architecture: string }; cpu: HostReading; memory: HostReading; uptime: HostReading;
   root_filesystem: HostReading; temperatures: { status: 'available' | 'unavailable'; readings: { label: string; celsius: number; source: string }[] };
   services: Record<string, string>; unavailable: string[]; privileged_actions: false };
+export type TrafficInterface = {name:string;kind:'physical'|'wireless'|'bridge'|'vlan'|'bond'|'virtual';physical_total:boolean;
+  status:'available'|'warming_up'|'unavailable'|'stale';rx_mbps:number|null;tx_mbps:number|null};
+export type NetworkLive = {api_version:'v1';source:'linux_proc_net_dev';scope:'nexus_host_interfaces_only';data_simulated:false;
+  sampled_at:string;status:'available'|'warming_up'|'unavailable'|'stale';
+  physical_totals:{status:string;rx_mbps:number|null;tx_mbps:number|null};
+  interfaces:TrafficInterface[];history_recording:string;web_destinations:'not_collected';
+  client_attribution:'not_available_without_gateway'};
+export type NetworkBucket = {start_epoch:number;rx_bytes:number;tx_bytes:number;observed_seconds:number};
+export type NetworkHistory = {api_version:'v1';source:'linux_proc_net_dev';scope:'nexus_host_interfaces_only';data_simulated:false;
+  status:'available'|'collecting'|'unavailable';period:'24h'|'7d';sampled_at:string;resolution_seconds:number;
+  aggregate:'physical_nics_only';points:NetworkBucket[]};
+
 export type RedactedDiagnostics = { format: 'nexus-redacted-support-bundle-v1'; contains_secrets: false;
   contains_network_identifiers: false; telemetry: HostTelemetry; generated_at: string };
 
@@ -56,6 +68,8 @@ export const api = {
   capabilities: () => request<CapabilitiesReply>('private/capabilities'),
   metrics: () => request<HostTelemetry>('private/metrics'),
   diagnostics: () => request<RedactedDiagnostics>('private/diagnostics'),
+  networkLive: () => request<NetworkLive>('private/network/live'),
+  networkHistory: (period: '24h'|'7d') => request<NetworkHistory>(`private/network/history/${period}`),
   users: () => request<{ users: UserRecord[] }>('admin/users'),
   events: () => request<{ events: ActivityRecord[]; immutable: boolean }>('admin/audit'),
   createViewer: (csrf: string, username: string, password: string) => request<{ status: string }>('admin/users', 'POST', { username, password, role: 'viewer' }, csrf),

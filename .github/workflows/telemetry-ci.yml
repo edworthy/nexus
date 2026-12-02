@@ -50,7 +50,7 @@ jobs:
           services/nexus-core/packaging/build-deb.sh "$RUNNER_TEMP/nexus-b008-repeated"
           services/nexus-auth/packaging/build-deb.sh "$RUNNER_TEMP/nexus-b008-repeated"
           web/nexus-web/packaging/build-deb.sh "$RUNNER_TEMP/nexus-b008-repeated"
-          for name in nexus-core_0.1.0-2_all.deb nexus-auth_0.1.0-3_all.deb nexus-web_0.1.0-2_all.deb; do
+          for name in nexus-core_0.1.0-3_all.deb nexus-auth_0.1.0-4_all.deb nexus-web_0.1.0-3_all.deb; do
             cmp "$RUNNER_TEMP/nexus-b008/$name" "$RUNNER_TEMP/nexus-b008-repeated/$name"
           done
           python3 installer/qa/package_audit.py "$RUNNER_TEMP/nexus-b008"/*.deb

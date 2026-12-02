@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
   api, ApiError, confidence, capabilityLabel,
-  type ActivityRecord, type Capability, type Me, type UserRecord, type HostTelemetry
+  type ActivityRecord, type Capability, type Me, type UserRecord, type HostTelemetry, type NetworkLive, type NetworkHistory
 } from './api';
 
 type Page = 'overview' | 'backups' | 'recovery' | 'storage' | 'network' | 'apps' | 'virtualisation' | 'users' | 'settings';
@@ -139,9 +139,86 @@ function HostSnapshot({ metrics, message, owner, onDownload }: { metrics: HostTe
     </div>
   </Tile>;
 }
-function Overview({ modules, checked, error, telemetry, telemetryError, owner, onDownload, onNavigate }:
+function mbps(rate: number | null | undefined, state?: string): string {
+  if (state === 'warming_up') return 'Sampling…';
+  if (state !== 'available' || rate === null || rate === undefined || !Number.isFinite(rate) || rate < 0) return 'Unavailable';
+  return rate < 0.01 ? '<0.01 Mb/s' : `${rate.toFixed(rate >= 10 ? 1 : 2)} Mb/s`;
+}
+function networkAvailable(data: NetworkLive | null): boolean {
+  return data?.source === 'linux_proc_net_dev' && data.scope === 'nexus_host_interfaces_only' &&
+    data.data_simulated === false && Array.isArray(data.interfaces);
+}
+function TrafficSummary({live, error, compact=false, onOpen}: {live:NetworkLive|null;error:string|null;compact?:boolean;onOpen?:()=>void}) {
+  const valid = networkAvailable(live);
+  const state = valid ? live!.physical_totals.status : 'unavailable';
+  return <Tile className="network-summary"><div className="tile-title"><span><Icon name="network"/> Live host network traffic</span><span className="tag">B009 · Physical NICs only</span></div>
+    {error && <ErrorMessage message={error}/>}
+    <div className="net-live-grid"><div className="net-live-rate"><span className="net-direction">↓ Received</span><strong>{mbps(valid ? live?.physical_totals.rx_mbps : null,state)}</strong></div>
+      <div className="net-live-rate"><span className="net-direction">↑ Sent</span><strong>{mbps(valid ? live?.physical_totals.tx_mbps : null,state)}</strong></div></div>
+    <div className="network-scope">{valid ? `Host-only network counters · ${live!.sampled_at}` : 'No verified host network sample'} · No client attribution or destination URLs</div>
+    {compact && onOpen && <button type="button" className="text-action" onClick={onOpen}>View live and historic traffic <Icon name="arrow" size={16}/></button>}
+  </Tile>;
+}
+function trafficVolume(bytes:number):string {
+  if (!Number.isFinite(bytes) || bytes < 0) return 'Unavailable';
+  return bytes >= 1e9 ? (bytes/1e9).toFixed(2)+' GB' : bytes >= 1e6 ? (bytes/1e6).toFixed(1)+' MB' : (bytes/1000).toFixed(1)+' kB';
+}
+function HistoryBars({history}: {history:NetworkHistory|null}) {
+  const valid = history?.source === 'linux_proc_net_dev' && history.scope === 'nexus_host_interfaces_only' &&
+    history.data_simulated === false && history.status === 'available' && Array.isArray(history.points);
+  if (!valid || !history || history.points.length === 0) return <div className="net-empty" role="status">{history?.status === 'unavailable' ? 'History database unavailable.' : 'Collecting network history. No past traffic is being invented.'}</div>;
+  const bucket = history.period === '24h' ? 1800 : 21600;
+  const count = history.period === '24h' ? 48 : 28;
+  const timestamp = Date.parse(history.sampled_at);
+  const lastBucket = Number.isFinite(timestamp) ? Math.floor(timestamp/1000/bucket)*bucket : Math.max(...history.points.map(p=>p.start_epoch));
+  const grouped = new Map<number,{rx:number;tx:number;covered:number}>();
+  for (const p of history.points) {
+    if (!Number.isFinite(p.start_epoch) || !Number.isFinite(p.rx_bytes) || !Number.isFinite(p.tx_bytes) ||
+        p.rx_bytes < 0 || p.tx_bytes < 0 || p.start_epoch > lastBucket + bucket) continue;
+    const time = Math.floor(p.start_epoch/bucket)*bucket;
+    const r=grouped.get(time)||{rx:0,tx:0,covered:0};
+    r.rx+=p.rx_bytes;r.tx+=p.tx_bytes;r.covered+=p.observed_seconds;grouped.set(time,r);
+  }
+  const rows=Array.from({length:count},(_,i)=>{
+    const t=lastBucket-(count-1-i)*bucket;
+    return {t,volume:grouped.get(t)};
+  });
+  const max=Math.max(1,...rows.flatMap(x=>[x.volume?.rx||0,x.volume?.tx||0]));
+  const sum=rows.reduce((x,v)=>({rx:x.rx+(v.volume?.rx||0),tx:x.tx+(v.volume?.tx||0)}),{rx:0,tx:0});
+  return <><div className="net-history-totals"><span>Received <strong>{trafficVolume(sum.rx)}</strong></span><span>Sent <strong>{trafficVolume(sum.tx)}</strong></span></div>
+    <div className="net-chart" role="img" aria-label={`${history.period} host physical network traffic, received ${trafficVolume(sum.rx)}, sent ${trafficVolume(sum.tx)}`}>
+      {rows.map(({t,volume})=><div className="net-bar-group" key={t} title={`${new Date(t*1000).toLocaleString('en-GB')}: ${volume ? trafficVolume(volume.rx)+' received, '+trafficVolume(volume.tx)+' sent' : 'No measured data'}`}>
+        <span className="net-bar net-bar-rx" style={{height:volume ? `${Math.max(1,volume.rx/max*100)}%`:'0%'}}/><span className="net-bar net-bar-tx" style={{height:volume ? `${Math.max(1,volume.tx/max*100)}%`:'0%'}}/>
+      </div>)}</div>
+    <div className="net-chart-scale"><span>{history.period === '24h' ? '24 hours ago' : '7 days ago'}</span><span>Now</span></div>
+    <div className="net-legend"><span className="net-legend-rx"/> Received <span className="net-legend-tx"/> Sent <span>· Measured bytes per display interval, not destination traffic</span></div>
+  </>;
+}
+function NetworkPage({live,history,period,onPeriod,error,checked}:{live:NetworkLive|null;history:NetworkHistory|null;period:'24h'|'7d';onPeriod:(p:'24h'|'7d')=>void;error:string|null;checked:Date|null}){
+  const valid=networkAvailable(live);
+  return <div className="content-stack"><div className="section-top"><div><span className="eyebrow">SERVER / NETWORK</span><h2>Traffic insights</h2></div><span className="last-checked">Last checked {timeLabel(checked)}</span></div>
+    <TrafficSummary live={live} error={error}/>
+    <Tile><div className="tile-title"><span><Icon name="clock"/> Historic host traffic</span><div className="net-periods" role="group" aria-label="History timeframe">
+      <button type="button" aria-pressed={period==='24h'} onClick={()=>onPeriod('24h')}>24 hours</button><button type="button" aria-pressed={period==='7d'} onClick={()=>onPeriod('7d')}>7 days</button></div></div>
+      <HistoryBars history={history?.period===period?history:null}/>
+      <p className="small-muted">Persistent on-device SQLite history; 5-minute samples for 24h and hourly samples for 7d. Display bars aggregate measured volumes into 30-minute / six-hour intervals. Gaps mean not measured, not zero traffic.</p>
+    </Tile>
+    <Tile><div className="tile-title"><span><Icon name="network"/> Network interfaces</span><span className="tag">Read-only, live sample</span></div>
+      <div className="net-interface-table"><div className="net-interface-head"><span>Interface</span><span>Received</span><span>Sent</span><span>Accounting</span></div>
+        {valid && live!.interfaces.length ? live!.interfaces.map(iface=><div className="net-interface-row" key={iface.name}>
+          <div><strong>{iface.name}</strong><small>{iface.kind}</small></div><span>{mbps(iface.rx_mbps,iface.status)}</span><span>{mbps(iface.tx_mbps,iface.status)}</span>
+          <span>{iface.physical_total?'Counted once':'Shown separately'}</span></div>) : <div className="net-empty">No network interfaces currently reported.</div>}
+      </div><p className="small-muted">Physical-NIC totals exclude bridge/VLAN/bond/virtual overlays to avoid double-counting. Virtual-only traffic is not included in physical totals; interface names are read from the host only.</p></Tile>
+    <Tile><div className="tile-title"><span><Icon name="shield"/> Web traffic and client breakdown</span><span className="tag">B036 · Not connected</span></div>
+      <p className="small-muted">This server cannot determine whole-LAN client traffic, websites or source/destination pairs from its own NIC counters. A separately configured router/gateway flow exporter and privacy controls will be needed; no capture is enabled by Nexus.</p>
+    </Tile>
+  </div>;
+}
+
+function Overview({ modules, checked, error, telemetry, telemetryError, network, networkError, owner, onDownload, onNavigate }:
  { modules: Capability[] | null; checked: Date | null; error: string | null; telemetry: HostTelemetry | null;
-   telemetryError: string | null; owner: boolean; onDownload: () => void; onNavigate: (p: Page)=>void }) {
+   telemetryError: string | null; network:NetworkLive|null; networkError:string|null;
+   owner: boolean; onDownload: () => void; onNavigate: (p: Page)=>void }) {
   const get = (id: string) => modules?.find(x=>x.id===id);
   const highlights: { id: string; icon: IconName; title: string; desc: string; page: Page }[] = [
     { id: 'core', icon: 'server', title: 'Nexus Core', desc: 'Local configuration & capability service', page: 'overview' },
@@ -154,7 +231,7 @@ function Overview({ modules, checked, error, telemetry, telemetryError, owner, o
     <HostSnapshot metrics={telemetry} message={telemetryError} owner={owner} onDownload={onDownload}/>
     <div className="section-top"><div><span className="eyebrow">SERVER SNAPSHOT</span><h3>Platform health</h3></div><span className="last-checked"><Icon name="clock" size={16}/> Last checked {timeLabel(checked)}</span></div>
     <div className="stat-grid">{highlights.map(item => <button type="button" className="stat-card tile" key={item.id} onClick={()=>onNavigate(item.page)}><div className="stat-icon"><Icon name={item.icon} size={22}/></div><div className="stat-name">{item.title}</div><div className="stat-desc">{item.desc}</div><div className="stat-bottom"><Status cap={get(item.id)}/><Icon name="arrow" size={17}/></div></button>)}</div>
-    <div className="lower-grid"><Tile><div className="tile-title"><span><Icon name="network"/> Live network traffic</span><span className="tag">B009</span></div><div className="pending-visual" aria-hidden="true"><span/><span/><span/><span/><span/><span/><span/><span/><span/><span/><span/></div><p className="small-muted">Real RX/TX samples and historical charts are not yet connected. No sample throughput is presented as live traffic.</p><button className="text-action" onClick={()=>onNavigate('network')}>View network roadmap <Icon name="arrow" size={16}/></button></Tile>
+    <div className="lower-grid"><TrafficSummary live={network} error={networkError} compact onOpen={()=>onNavigate('network')}/>
       <Tile><div className="tile-title"><span><Icon name="shield"/> Guardian protection</span><span className="tag">B026–B029</span></div><div className="guardian-bubble"><Icon name="shield" size={28}/><div><strong>Folder protection not verified</strong><small>Guardian's policy planner exists, but no replica-worker data is connected.</small></div></div><div className="divider-line"/><p className="small-muted">Requested 2× / 3× copies are never labelled protected until independent replicas are actually checked.</p><button className="text-action" onClick={()=>onNavigate('storage')}>View storage roadmap <Icon name="arrow" size={16}/></button></Tile></div>
     <Tile><div className="tile-title"><span><Icon name="grid"/> All Nexus capabilities</span><span className="tag">From Core API</span></div><div className="capability-rows">{modules?.length ? modules.map(cap=><div className="capability-row" key={cap.id}><div><strong>{cap.name}</strong><small>{cap.description}</small></div><Status cap={cap}/></div>) : <div className="empty-state">No verified Core capabilities available. Check the local service and refresh.</div>}</div></Tile>
   </div>;
@@ -195,6 +272,10 @@ export default function App(){
   const [modules,setModules]=useState<Capability[]|null>(null);
   const [telemetry,setTelemetry]=useState<HostTelemetry|null>(null);
   const [telemetryError,setTelemetryError]=useState<string|null>(null);
+  const [network,setNetwork]=useState<NetworkLive|null>(null);
+  const [history,setHistory]=useState<NetworkHistory|null>(null);
+  const [networkError,setNetworkError]=useState<string|null>(null);
+  const [networkPeriod,setNetworkPeriod]=useState<'24h'|'7d'>('24h');
   const [checked,setChecked]=useState<Date|null>(null);
   const [apiError,setApiError]=useState<string|null>(null);
   const [refreshing,setRefreshing]=useState(false);
@@ -206,7 +287,7 @@ export default function App(){
   const refresh=useCallback(async()=>{
     setRefreshing(true);
     try {
-      const [caps, metrics] = await Promise.allSettled([api.capabilities(), api.metrics()]);
+      const [caps, metrics, net, historic] = await Promise.allSettled([api.capabilities(), api.metrics(), api.networkLive(), api.networkHistory(networkPeriod)]);
       if (caps.status === 'fulfilled' && Array.isArray(caps.value.data)) {
         setModules(caps.value.data); setChecked(new Date()); setApiError(null);
       } else {
@@ -218,12 +299,21 @@ export default function App(){
       } else {
         setTelemetry(null);setTelemetryError('Host telemetry unavailable — no readings are being inferred.');
       }
+      if (net.status === 'fulfilled' && networkAvailable(net.value)) {
+        setNetwork(net.value);setNetworkError(null);
+      } else {setNetwork(null);setNetworkError('Network counters unavailable — no sample traffic shown.');}
+      if (historic.status === 'fulfilled' && historic.value?.source === 'linux_proc_net_dev' &&
+          historic.value.scope === 'nexus_host_interfaces_only' && historic.value.data_simulated === false) {
+        setHistory(historic.value);
+      } else {setHistory(null);}
       if ((caps.status === 'rejected' && caps.reason instanceof ApiError && caps.reason.status === 401) ||
-          (metrics.status === 'rejected' && metrics.reason instanceof ApiError && metrics.reason.status === 401)) {
-        setSession(null);setPhase('login');setTelemetry(null);setModules(null);
+          (metrics.status === 'rejected' && metrics.reason instanceof ApiError && metrics.reason.status === 401) ||
+          (net.status === 'rejected' && net.reason instanceof ApiError && net.reason.status === 401) ||
+          (historic.status === 'rejected' && historic.reason instanceof ApiError && historic.reason.status === 401)) {
+        setSession(null);setPhase('login');setTelemetry(null);setModules(null);setNetwork(null);setHistory(null);
       }
     } finally { setRefreshing(false); }
-  },[]);
+  },[networkPeriod]);
   useEffect(()=>{if(phase!=='ready')return;void refresh();const timer=window.setInterval(()=>void refresh(),30000);return()=>window.clearInterval(timer);},[phase,refresh]);
   async function login(user:string,password:string){await api.login(user,password);const me=await api.me();setSession(me);setPhase('ready');setPage('overview');}
   async function downloadSupport(){
@@ -241,7 +331,7 @@ export default function App(){
       window.setTimeout(()=>URL.revokeObjectURL(url),1000);
     } catch { setTelemetryError('Could not download the redacted support report. Nexus Core may be unavailable.'); }
   }
-  async function logout(){if(session){try{await api.logout(session.csrf);}catch{/* Local session still cleared in UI; server cookie expires independently. */}}setSession(null);setModules(null);setTelemetry(null);setChecked(null);setPhase('login');}
+  async function logout(){if(session){try{await api.logout(session.csrf);}catch{/* Local session still cleared in UI; server cookie expires independently. */}}setSession(null);setModules(null);setTelemetry(null);setNetwork(null);setHistory(null);setChecked(null);setPhase('login');}
   if(phase==='loading')return <Loading/>;
   if(phase==='setup')return <Setup/>;
   if(phase==='offline')return <Offline message={startupError}/>;
@@ -258,8 +348,8 @@ export default function App(){
     </aside>
     <div className="workspace"><header className="topbar"><div className="topbar-text"><span className="eyebrow">NEXUS / {current.group}</span><h1>{current.name}</h1></div><div className="topbar-actions"><span className="secure-indicator"><Icon name="lock" size={15}/> LOCAL HTTPS</span><button className="icon-button" onClick={()=>setDark(x=>!x)} aria-label={dark?'Switch to light theme':'Switch to dark theme'}><Icon name={dark?'sun':'moon'}/></button><button className="btn btn-light" disabled={refreshing} onClick={()=>void refresh()}><Icon name="refresh" size={17}/><span>{refreshing?'Checking…':'Refresh'}</span></button></div></header>
       <main id="main-content" tabIndex={-1} className="main-content">
-        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='users'?<UserAdmin me={session}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap}/></>}
-      </main><footer className="footer"><span><Icon name="shield" size={15}/> Project Nexus · Local console · No sample data presented as live</span><span>Build B008 · Connection {checked?'checked':'unverified'}</span></footer>
+        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap}/></>}
+      </main><footer className="footer"><span><Icon name="shield" size={15}/> Project Nexus · Local console · No sample data presented as live</span><span>Build B009 · Connection {checked?'checked':'unverified'}</span></footer>
     </div>
   </div>;
 }

@@ -34,6 +34,14 @@ _telemetry_module = module_from_spec(_telemetry_spec)
 _telemetry_spec.loader.exec_module(_telemetry_module)
 LinuxTelemetry = _telemetry_module.LinuxTelemetry
 support_bundle = _telemetry_module.support_bundle
+_network_path = Path(__file__).with_name('nexus_network.py')
+_network_spec = spec_from_file_location('_nexus_network', _network_path)
+if _network_spec is None or _network_spec.loader is None:
+    raise RuntimeError('Nexus network module missing')
+_network_module = module_from_spec(_network_spec)
+_network_spec.loader.exec_module(_network_module)
+NetworkMonitor = _network_module.NetworkMonitor
+DisabledNetworkMonitor = _network_module.DisabledNetworkMonitor
 
 VERSION = '0.1.0-alpha.1'
 API_VERSION = 'v1'
@@ -216,12 +224,20 @@ def discover_capabilities(recovery_probe=None) -> list[dict]:
     return items
 
 
-def make_server(config: dict, recovery_probe=None, telemetry=None) -> ThreadingHTTPServer:
+def make_server(config: dict, recovery_probe=None, telemetry=None, network=None) -> ThreadingHTTPServer:
     if config['bind_host'] != '127.0.0.1':
         raise ValueError('Nexus Core API is loopback-only until B006')
     db = config['database_path']
     port = config['bind_port']
     collector = telemetry if telemetry is not None else LinuxTelemetry()
+    if network is not None:
+        network_monitor = network
+    else:
+        try:
+            network_monitor = NetworkMonitor(Path(db).with_name('network-history.sqlite3'))
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            LOG.warning('Network history unavailable; Core remains read-only and available: %s', exc)
+            network_monitor = DisabledNetworkMonitor()
 
     class Handler(BaseHTTPRequestHandler):
         server_version = 'NexusCore/' + VERSION
@@ -286,6 +302,16 @@ def make_server(config: dict, recovery_probe=None, telemetry=None) -> ThreadingH
                 except (OSError, ValueError, RuntimeError):
                     return self.json_result(503, {'error': 'telemetry_unavailable'}, head=head)
                 return self.json_result(200, metrics if url.path.endswith('/metrics') else support_bundle(metrics), head=head)
+            if url.path in ('/api/v1/network/live', '/api/v1/network/history/24h',
+                            '/api/v1/network/history/7d'):
+                if not database_status(db):
+                    return self.json_result(503, {'error': 'database_unavailable'}, head=head)
+                try:
+                    result = (network_monitor.live() if url.path.endswith('/live') else
+                              network_monitor.history(url.path.rsplit('/', 1)[-1]))
+                except (OSError, ValueError, RuntimeError, sqlite3.Error):
+                    return self.json_result(503, {'error': 'network_unavailable'}, head=head)
+                return self.json_result(200, result, head=head)
             if url.path == '/api/v1/capabilities':
                 if not database_status(db):
                     return self.json_result(503, {'error': 'database_unavailable'}, head=head)
@@ -302,6 +328,7 @@ def make_server(config: dict, recovery_probe=None, telemetry=None) -> ThreadingH
 
     server = ThreadingHTTPServer((config['bind_host'], port), Handler)
     server.daemon_threads = True
+    server.network_monitor = network_monitor
     return server
 
 
@@ -326,6 +353,7 @@ def main(argv=None) -> int:
 
         signal.signal(signal.SIGINT, shutdown)
         signal.signal(signal.SIGTERM, shutdown)
+        server.network_monitor.start()
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -333,6 +361,7 @@ def main(argv=None) -> int:
         finally:
             server.shutdown()
             server.server_close()
+            server.network_monitor.stop()
             thread.join(timeout=2)
         return 0
     except (OSError, ValueError, sqlite3.Error) as exc:

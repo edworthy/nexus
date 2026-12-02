@@ -428,6 +428,37 @@ def core_telemetry(path):
         connection.close()
 
 
+def core_network(path):
+    """Fixed-loopback network collector proxy; never accepts external endpoints."""
+    routes = ('/api/v1/network/live', '/api/v1/network/history/24h',
+              '/api/v1/network/history/7d')
+    if path not in routes:
+        raise ValueError('Network route is not allowlisted')
+    connection = http.client.HTTPConnection(CORE_HOST, CORE_PORT, timeout=1.5)
+    try:
+        connection.request('GET', path, headers={'Host':'127.0.0.1:8767'})
+        response = connection.getresponse()
+        body = response.read(65537)
+        if response.status != 200 or len(body) > 65536 or not response.getheader('Content-Type', '').startswith('application/json'):
+            raise OSError('Core network unavailable')
+        result = json.loads(body)
+        if not isinstance(result, dict) or result.get('api_version') != 'v1':
+            raise ValueError('Untrusted network contract')
+        if (result.get('source') != 'linux_proc_net_dev' or
+            result.get('scope') != 'nexus_host_interfaces_only' or
+            result.get('data_simulated') is not False):
+            raise ValueError('Network source is not verified kernel counters')
+        if path.endswith('/live') and not isinstance(result.get('interfaces'), list):
+            raise ValueError('Network interface list invalid')
+        if not path.endswith('/live') and not isinstance(result.get('points'), list):
+            raise ValueError('Network history invalid')
+        return result
+    except (OSError, TimeoutError, ValueError, ConnectionError, json.JSONDecodeError):
+        return None
+    finally:
+        connection.close()
+
+
 def make_server(config, store, *, tls_context):
     if config['bind_host'] != '127.0.0.1' or tls_context is None:
         raise AuthError('Nexus Auth requires localhost HTTPS')
@@ -637,6 +668,12 @@ def make_server(config, store, *, tls_context):
                 if path == '/api/v1/private/capabilities':
                     capabilities = core_capabilities()
                     return self.respond(200, capabilities, head=head) if capabilities is not None else self.respond(503, {'error': 'core_unavailable'}, head=head)
+                if path in ('/api/v1/private/network/live',
+                            '/api/v1/private/network/history/24h',
+                            '/api/v1/private/network/history/7d'):
+                    target = '/api/v1/network/' + path.split('/private/network/', 1)[1]
+                    report = core_network(target)
+                    return self.respond(200, report, head=head) if report is not None else self.respond(503, {'error':'network_unavailable'}, head=head)
                 if path == '/api/v1/private/metrics':
                     metrics = core_telemetry('/api/v1/metrics')
                     return self.respond(200, metrics, head=head) if metrics is not None else self.respond(503, {'error': 'metrics_unavailable'}, head=head)

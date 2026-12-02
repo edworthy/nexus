@@ -1,0 +1,66 @@
+name: Nexus B009 live and historical network traffic
+on:
+  push:
+    paths:
+      - 'services/nexus-core/**'
+      - 'services/nexus-auth/**'
+      - 'web/nexus-web/**'
+      - 'installer/qa/package_audit.py'
+      - 'installer/packaging/versions.env'
+      - '.github/workflows/network-ci.yml'
+  pull_request:
+    paths:
+      - 'services/nexus-core/**'
+      - 'services/nexus-auth/**'
+      - 'web/nexus-web/**'
+      - 'installer/qa/package_audit.py'
+      - 'installer/packaging/versions.env'
+      - '.github/workflows/network-ci.yml'
+permissions:
+  contents: read
+jobs:
+  live-history-and-glass:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/nexus-web/package-lock.json
+      - name: Test isolated Python collector and fixed read-only routes
+        run: |
+          python3 -m py_compile services/nexus-core/src/nexus_core.py services/nexus-core/src/nexus_network.py services/nexus-core/src/nexus_telemetry.py services/nexus-auth/src/nexus_auth.py
+          python3 -m unittest discover -s services/nexus-core/tests -v
+          python3 -m unittest discover -s services/nexus-auth/tests -v
+      - name: Check React browser interactions and compile real Glass assets
+        working-directory: web/nexus-web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npm run build
+      - name: Rebuild identical Core Auth and Web DEBs, audit archives
+        run: |
+          mkdir -p "$RUNNER_TEMP/b009-1" "$RUNNER_TEMP/b009-2"
+          for dir in "$RUNNER_TEMP/b009-1" "$RUNNER_TEMP/b009-2"; do
+            services/nexus-core/packaging/build-deb.sh "$dir"
+            services/nexus-auth/packaging/build-deb.sh "$dir"
+            web/nexus-web/packaging/build-deb.sh "$dir"
+          done
+          for name in nexus-core_0.1.0-3_all.deb nexus-auth_0.1.0-4_all.deb nexus-web_0.1.0-3_all.deb; do
+            cmp "$RUNNER_TEMP/b009-1/$name" "$RUNNER_TEMP/b009-2/$name"
+          done
+          python3 installer/qa/package_audit.py "$RUNNER_TEMP/b009-1"/*.deb
+          python3 -m unittest discover -s web/nexus-web/tests -p 'test_*.py' -v
+          (cd "$RUNNER_TEMP/b009-1" && sha256sum *.deb > SHA256SUMS.txt)
+      - name: Upload reproducible B009 DEBs and compiled Console
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-B009-network-traffic-prealpha
+          path: |
+            ${{ runner.temp }}/b009-1/*.deb
+            ${{ runner.temp }}/b009-1/SHA256SUMS.txt
+            web/nexus-web/dist/**
+          if-no-files-found: error

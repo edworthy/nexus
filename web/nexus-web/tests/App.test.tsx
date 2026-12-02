@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, cleanup } from '@testing-library/react';
 import App from '../src/App';
-import { api, ApiError, type Me, type HostTelemetry } from '../src/api';
+import { api, ApiError, type Me, type HostTelemetry, type NetworkLive, type NetworkHistory } from '../src/api';
 
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 const owner:Me={username:'TestOwner',role:'owner',csrf:'test-csrf',expires:1796220000};
@@ -14,10 +14,23 @@ const hostSample:HostTelemetry={
   temperatures:{status:'available',readings:[{label:'CPU Package',celsius:48.5,source:'hwmon'}]},
   services:{'nexus-core':'active','nexus-auth':'active','nexus-helper':'inactive'},unavailable:[]
 };
+const networkSample:NetworkLive={
+  api_version:'v1',source:'linux_proc_net_dev',scope:'nexus_host_interfaces_only',data_simulated:false,
+  sampled_at:'2026-12-02T20:30:00+00:00',status:'available',
+  physical_totals:{status:'available',rx_mbps:8,tx_mbps:4},
+  interfaces:[{name:'eth0',kind:'physical',physical_total:true,status:'available',rx_mbps:8,tx_mbps:4},
+    {name:'br0',kind:'bridge',physical_total:false,status:'available',rx_mbps:8,tx_mbps:4}],
+  history_recording:'persistent_5m_and_1h',web_destinations:'not_collected',client_attribution:'not_available_without_gateway'
+};
+const historySample:NetworkHistory={api_version:'v1',source:'linux_proc_net_dev',scope:'nexus_host_interfaces_only',data_simulated:false,
+  status:'available',period:'24h',sampled_at:'2026-12-02T20:30:00+00:00',resolution_seconds:300,
+  aggregate:'physical_nics_only',points:[{start_epoch:1796243400,rx_bytes:10000000,tx_bytes:5000000,observed_seconds:10}]};
 function loggedIn(me:Me=owner){
   vi.spyOn(api,'status').mockResolvedValue({setup_required:false,https:true,remote_access:false});
   vi.spyOn(api,'me').mockResolvedValue(me);
   vi.spyOn(api,'metrics').mockResolvedValue(hostSample);
+  vi.spyOn(api,'networkLive').mockResolvedValue(networkSample);
+  vi.spyOn(api,'networkHistory').mockResolvedValue(historySample);
   vi.spyOn(api,'capabilities').mockResolvedValue({api_version:'v1',data:[
     {id:'core',name:'Nexus Core',state:'ready_local_api',description:'Test core',actions_enabled:false,data_verified:true},
     {id:'recovery',name:'Network Recovery',state:'detected_unverified',description:'Not proven',actions_enabled:false,data_verified:false},
@@ -46,7 +59,7 @@ describe('connected Glass Console',()=>{
     await waitFor(()=>expect(screen.getAllByText('Not integrated').length).toBeGreaterThan(0));
     expect(screen.getAllByText('Detected · not recovery-tested').length).toBeGreaterThan(0);
     expect(screen.queryByText('Last backup succeeded')).toBeNull();
-    expect(screen.getByText('No sample throughput is presented as live traffic.',{exact:false})).toBeTruthy();
+    expect(screen.getByText('No client attribution or destination URLs',{exact:false})).toBeTruthy();
   });
   it('restricts owner management to owner accounts',async()=>{
     loggedIn({...owner,role:'viewer'});render(<App/>);
@@ -67,7 +80,7 @@ describe('connected Glass Console',()=>{
     expect(await screen.findByText('18.3%')).toBeTruthy();
     expect(screen.getByText('62.5%')).toBeTruthy();
     expect(screen.getByText('CPU Package:',{exact:false})).toBeTruthy();
-    expect(screen.getByText('No sample throughput is presented as live traffic.',{exact:false})).toBeTruthy();
+    expect(screen.getByText('No client attribution or destination URLs',{exact:false})).toBeTruthy();
   });
   it('leaves failed sensors visibly unavailable, never prints zero degrees',async()=>{
     loggedIn();vi.spyOn(api,'metrics').mockResolvedValue({...hostSample,temperatures:{status:'unavailable',readings:[]},cpu:{status:'warming_up',usage_percent:null}});
@@ -83,6 +96,45 @@ describe('connected Glass Console',()=>{
     expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
     expect(await screen.findByText('Host telemetry unavailable — no readings are being inferred.')).toBeTruthy();
     expect(screen.getAllByText('Local API responding').length).toBeGreaterThan(0);
+  });
+  it('shows actual physical NIC rates and explicitly excludes virtual overlays',async()=>{
+    loggedIn();render(<App/>);
+    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
+    expect(await screen.findByText('8.00 Mb/s')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:/Network insights/}));
+    expect(await screen.findByText('Traffic insights')).toBeTruthy();
+    expect(screen.getByText('eth0')).toBeTruthy();
+    expect(screen.getByText('br0')).toBeTruthy();
+    expect(screen.getByText('Web traffic and client breakdown')).toBeTruthy();
+    expect(screen.getByText('Not connected',{exact:false})).toBeTruthy();
+  });
+  it('shows true 24h history and offers a 7d selector without fake bytes',async()=>{
+    loggedIn();render(<App/>);
+    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:/Network insights/}));
+    expect(await screen.findByText('Historic host traffic')).toBeTruthy();
+    expect(screen.getByRole('button',{name:'24 hours'}).getAttribute('aria-pressed')).toBe('true');
+    const source=screen.getByRole('img',{name:/24h host physical network traffic/});
+    expect(source).toBeTruthy();
+    vi.mocked(api.networkHistory).mockResolvedValue({...historySample,period:'7d',resolution_seconds:3600});
+    fireEvent.click(screen.getByRole('button',{name:'7 days'}));
+    expect(await screen.findByRole('img',{name:/7d host physical network traffic/})).toBeTruthy();
+  });
+  it('does not show invented zero throughput when Core returns no network data',async()=>{
+    loggedIn();vi.spyOn(api,'networkLive').mockRejectedValue(new ApiError(503,'network_unavailable'));
+    vi.spyOn(api,'networkHistory').mockRejectedValue(new ApiError(503,'network_unavailable'));
+    render(<App/>);
+    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
+    expect(await screen.findByText('Network counters unavailable — no sample traffic shown.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:/Network insights/}));
+    expect(screen.getByText('Collecting network history.',{exact:false})).toBeTruthy();
+    expect(screen.queryByText('0 Mb/s')).toBeNull();
+  });
+  it('shows warming-up counters as sampling rather than fabricated rate',async()=>{
+    loggedIn();vi.spyOn(api,'networkLive').mockResolvedValue({...networkSample,status:'warming_up',physical_totals:{status:'warming_up',rx_mbps:null,tx_mbps:null}});
+    render(<App/>);
+    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
+    expect((await screen.findAllByText('Sampling…')).length).toBeGreaterThan(0);
   });
   it('hides the diagnostics download from viewer accounts',async()=>{
     loggedIn({...owner,role:'viewer'});render(<App/>);

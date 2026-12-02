@@ -60,3 +60,9 @@ For UI development only, Vite serves at `http://127.0.0.1:5173/console/`; its de
 The Overview page now fetches `private/metrics` in the same authenticated HTTPS session as module status. It displays actual CPU delta percentage (initial sample displays **Sampling…**), `/proc` RAM and uptime, root-filesystem usage, OS/kernel, Nexus service states, and temperature sensors when Linux exposes them. An unavailable metric never becomes `0` or a healthy badge. The network traffic visualization and Guardian protections remain **planned** and separate.
 
 Owners can download a redacted JSON support report from the fixed `private/diagnostics` route; viewers cannot. No passwords, user names, IP/MAC, serials, logs or sensor identifiers are included in the report. App assets still have no root backend, remote listener, third-party tracker or privileged API. See [B008 QA](../../docs/B008_QA.md). Run `npm ci`, `npm run typecheck`, `npm test`, `npm run build` before building the updated Debian `nexus-web_0.1.0-2_all.deb`.
+
+## B009 physical host network traffic and history
+
+`nexus-web_0.1.0-3_all.deb` adds actual host RX/TX rates to the server overview and a `Network insights` page with 24h/7d history charts and per-interface physical/bridge/VLAN/virtual rates. It uses only authenticated same-origin `nexus-auth` GET routes, and never loads fabricated traffic fixtures in production.
+
+Physical totals count only physical/wireless NICs; virtual overlay interfaces remain independently shown. Graphs reflect observed bytes; an unobserved interval is blank and an unavailable Core API does not show zero Mb/s. **Web traffic, per-client sources/destinations and URL analysis are not supported by host counters**; B036 will consider an opt-in, privacy-aware router flow exporter. [QA](../../docs/B009_QA.md).

@@ -72,3 +72,11 @@ curl -fsS http://127.0.0.1:8767/api/v1/diagnostics
 ```
 
 Real kernel CPU deltas (first sample *warming_up*), memory, uptime, root filesystem, optional hwmon/thermal sensors, OS/kernel, and fixed Nexus systemd active states are returned as **read-only local** JSON. `diagnostics` excludes raw logs/identifiers and redacts raw sensor names. No IP/MAC, personal files or disk SMART are collected; B010 handles physical disk inventory, B009 traffic history. Calls are intended for the B006/B008 same-origin Auth gateway, not public reverse proxy. The **VM upgrade and browser acceptance tests remain outstanding**.
+
+## B009 host-only live and historic network traffic (pre-alpha)
+
+`nexus-core_0.1.0-3_all.deb` adds the **read-only** `nexus_network.py` sampler; it uses `/proc/net/dev` cumulative RX/TX bytes and `/sys/class/net` to separate physical NICs from bridge, VLAN, bond and virtual overlays. The systemd Core process remains unprivileged, binds to **localhost only**, and samples every ten seconds. **First samples are warming up**, counter resets and unobserved downtime create gaps instead of invented rates.
+
+Nexus stores only measured interface byte deltas and observed sample durations in `network-history.sqlite3` under `StateDirectory=nexus-core` (mode `0600`). Five-minute history covers 24h; hourly history covers seven days; data retention is bounded. Database schema corruption/future versions cause **network monitoring to become unavailable**, not a wipe or a Core outage. No IPs, MACs, DNS, destinations, or packet content is read.
+
+Core routes: `/api/v1/network/live`, `/api/v1/network/history/24h`, `/api/v1/network/history/7d`. These unauthenticated **loopback-only** read endpoints must not be made public; the B009 Auth HTTPS gateway routes implement the protected browser boundary. [Build tests](../../docs/B009_QA.md).
