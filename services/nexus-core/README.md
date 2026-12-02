@@ -48,7 +48,7 @@ All POST/PUT/PATCH/DELETE requests are refused with `405`; no CORS/credentials/d
 
 The B004 capability catalogue covers Core, Recovery, UrBackup, Drive Extender, Guardian, network flows, applications and VMs. The Recovery adapter reads **only** the existing local Recovery status JSON. If reachable, it is labelled **`detected_unverified`**—not "PXE configured" or "bare-metal recovery tested". Guardian's existing policy planner remains a separate **dry-run** tool, not a replication daemon. Missing optional packages cannot stop Core from starting.
 
-Next: B005 audited, allowlisted privileged helper; B006 first owner login, HTTPS and authenticated sessions; B007 connected Glass interface. This unprivileged Core is an API foundation, **not** a complete secure management server.
+B005's audited, allowlisted root Helper and B006's local HTTPS owner/session gateway now exist as separate optional services; neither permits HTTP root actions, and this B004 Core remains read-only. Next is B007's connected Glass login interface. This unprivileged Core is an API foundation, **not** a complete secure management server.
 
 ## Validation checklist
 

@@ -2,16 +2,23 @@
 
 **Status:** B004 Python Core implementation available; integrated secure production architecture remains in development.
 
-**Build integration note:** [Feature inventory](FEATURE_INVENTORY.md), [granular build execution](BUILD_BY_BUILD.md) and [release quality gates](RELEASE_GATES.md) track the accepted implementation sequence. **B004 accepted a Python 3 standard-library Core API (ADR-005)**, with SQLite schema tracking and read-only module detection. This replaces the earlier proposed ASP.NET Core runtime. Authentication, HTTPS and privileged operations remain B005/B006, and the diagrams below depict the **target** end state rather than functionality already shipped.
+**Build integration note:** [Feature inventory](FEATURE_INVENTORY.md), [granular build execution](BUILD_BY_BUILD.md) and [release quality gates](RELEASE_GATES.md) track the accepted implementation sequence. **B004 accepted a Python 3 standard-library Core API (ADR-005)**, with SQLite schema tracking and read-only module detection. This replaces the earlier proposed ASP.NET Core runtime. B005 has an isolated root-only Helper and B006 now adds a separate local HTTPS authentication gateway; **an authenticated privilege broker is not yet shipped**. The diagrams below depict the **target** end state rather than functionality already shipped.
 
 ### Implemented B005 privilege boundary (pre-alpha)
 
 - Unprivileged, read-only B004 `nexus-core` continues at `127.0.0.1:8767` and **does not** have permission to connect to the B005 privileged helper.
-- B005 `nexus-helper` is a separate, **opt-in** root service with a private `AF_UNIX` socket. `SO_PEERCRED` allows **root UID 0 only** until an authenticated broker is built in B006.
+- B005 `nexus-helper` is a separate, **opt-in** root service with a private `AF_UNIX` socket. `SO_PEERCRED` allows **root UID 0 only** until a separately reviewed authenticated broker is built after B006.
 - Strict fixed-action protocol: plan → exact operator consent + single-use expiring token → one `systemctl try-restart nexus-recovery.service`; no user-controlled executable, flags, disk target, file path or DNS target.
 - Fsynced append-only **hash-chain audit log** detects accidental/malicious alteration, but is not immutable against a compromised root account; independent signed/WORM audit is future work.
 - No new HTTP/remote management, no automatic DNS/DHCP changes, no filesystem formatting, mounting or replication.
 - See [B005 design and package](../services/nexus-helper/README.md) and [security acceptance matrix](B005_QA.md). Full installed-VM validation remains outstanding.
+
+### Actual pre-alpha service topology (B004/B005/B006)
+
+- `nexus-core` (B004): unauthenticated **read-only** API on `http://127.0.0.1:8767`, not LAN exposed.
+- `nexus-auth` (B006): separate local-only **HTTPS** gateway at `https://127.0.0.1:8768` with first-owner bootstrap, cookies, CSRF, RBAC and fixed-Core capabilities proxy. No remote/WAN binding and no graphical login yet.
+- `nexus-helper` (B005): **root-only Unix socket**; Auth/Core do not connect to it; still requires a reviewed owner-to-privilege broker.
+- The following system overview describes a **future connected** implementation, not the working topology. See [B006 QA](B006_QA.md) and [ADR-017](DECISIONS.md).
 
 ## Overview
 
@@ -47,7 +54,7 @@ The UX must remain usable if Docker, GNOME, UrBackup or KVM is not installed. Se
 - Python 3 standard-library read-only HTTP API on `127.0.0.1:8767`, Debian `nexus-core` DEB and sandboxed systemd unit with DynamicUser and private StateDirectory.
 - SQLite migrations v1/v2 with checksum ledger and local upgrade snapshots. No remote user data, backup payloads or credentials stored yet.
 - Read-only fixed-localhost Recovery adapter and a capability catalogue that never reports unverified Guardian replicas as protected.
-- **Future** B005/B006 add authenticated privileged-helper boundary, audited operations, sessions/HTTPS and owner enrolment. Do not expose the unauthenticated B004 API on the LAN.
+- **Now:** B005 root-only Helper and separate B006 HTTPS Auth gateway exist. No trusted bridge between Auth and Helper is implemented; B004's read-only HTTP API remains loopback only. Do not expose Core on the LAN.
 - Resource APIs read Linux system interfaces and invoke narrow subsystem adapters.
 - Systemd watchdog/health endpoint and structured, redactable diagnostic export.
 - Versioned APIs; authenticate management actions and restrict remote exposure by default.

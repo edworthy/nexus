@@ -1,6 +1,6 @@
 # Nexus Secure Operations — B005 (pre-alpha)
 
-**Implemented:** a narrowly scoped **root-only** Linux Unix socket helper, the manual `nexus-helperctl` operator client, a two-phase consent protocol, and a hash-chained append-only audit log. **Not implemented:** B006 authentication, web-to-helper proxy, general privileged storage management, remote operation, or enterprise-grade immutable/WORM audit storage.
+**Implemented:** a narrowly scoped **root-only** Linux Unix socket helper, the manual `nexus-helperctl` operator client, a two-phase consent protocol, and a hash-chained append-only audit log. **Not implemented here:** any web-to-helper proxy, general privileged storage management, remote operation, or enterprise-grade immutable/WORM audit storage. B006 authentication exists as a separate local HTTPS gateway but is **not** connected to this root helper.
 
 This package is deliberately **not installed or enabled automatically** by the Debian 13.8 ISO or by `nexus-core`. The Core HTTP API is still an unprivileged, unauthenticated **read-only localhost** service and cannot access this private root-only socket.
 
@@ -61,6 +61,6 @@ The package intentionally **preserves the audit log** on remove or purge; no gen
 
 ## Next security milestones
 
-B006 must implement authenticated owners, session CSRF/TLS and an allowlisted, **audited broker** between unprivileged Nexus Core and this socket. The existing B005 helper never grants HTTP callers privileged access. B010/B022/B023 later add **separately reviewed** device inventory/provisioning plans with stable WWN/UUID and explicit user approval; adding a disk action to B005 before those tests is out of scope.
+B006 has implemented independent owner accounts, sessions, CSRF and local TLS. A separate, **reviewed and audited broker** between authenticated owner actions and this root-only socket is still not implemented. The existing B005 helper never grants HTTP callers privileged access. B010/B022/B023 later add **separately reviewed** device inventory/provisioning plans with stable WWN/UUID and explicit user approval; adding a disk action to B005 before those tests is out of scope.
 
 [QA checklist](../../docs/B005_QA.md) · [B005 plan](../../docs/BUILD_BY_BUILD.md) · [Core and security issue](https://github.com/edworthy/nexus/issues/2)

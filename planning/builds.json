@@ -132,9 +132,10 @@
       "deliverable": "Initial admin enrolment, local certificate setup, protected sessions, RBAC, CSRF/rate limits and logout.",
       "acceptance_gate": "Unauthenticated protected calls denied; no default password or public listener.",
       "tracking_issue": 5,
-      "status": "planned",
-      "evidence_url": null,
-      "artifact_url": null
+      "status": "implemented_unverified",
+      "evidence_url": "https://github.com/edworthy/nexus/blob/main/docs/B006_QA.md",
+      "artifact_url": null,
+      "implementation_note": "Local-only opt-in Nexus Auth HTTPS gateway and root-console one-time owner enrolment, salted 600k PBKDF2, CSRF, owner/viewer roles, sessions, private event audit. 51 local tests pass; real Debian 13 installed VM, cert trust/expiry and browser acceptance outstanding. No privileged Helper broker; B004 Core remains a separate read-only localhost API."
     },
     {
       "id": "B007",

@@ -110,10 +110,20 @@ See [NETWORK_RECOVERY.md](NETWORK_RECOVERY.md).
 
 ## ADR-016 — Root-only consented operations boundary (Accepted at B005, pre-alpha)
 
-**Decision:** isolate privileged actions in an independent, opt-in `nexus-helper` Python service accessed over a `0600` Unix-domain socket inside a `0700` root-owned runtime directory. Authenticate callers using kernel `SO_PEERCRED`; **UID 0 only** until B006 establishes an explicitly authorised Core-side broker. No general-purpose shell command endpoint, configurable service targets or directory/disk actions. Only an exact, manually consented `systemctl try-restart nexus-recovery.service` action is available.
+**Decision:** isolate privileged actions in an independent, opt-in `nexus-helper` Python service accessed over a `0600` Unix-domain socket inside a `0700` root-owned runtime directory. Authenticate callers using kernel `SO_PEERCRED`; **UID 0 only** until a separately threat-reviewed, authenticated privilege broker is implemented after B006; B006 itself deliberately does not bridge the helper. No general-purpose shell command endpoint, configurable service targets or directory/disk actions. Only an exact, manually consented `systemctl try-restart nexus-recovery.service` action is available.
 
 **Safety:** a plan is a dry run; application requires a short-lived, random, single-use token and exact typed consent, verified before execution and recorded in an fsynced hash-chain log. The log is tamper-evident but **not immutable against root**; an externally signed/WORM audit destination remains a future requirement. B005's installer does **not** auto-enable its root daemon.
 
 **Reason:** avoids connecting the unauthenticated B004 Core API to privileged shell or disk operations, while permitting a reviewable, testable capability boundary before B006 authentication and later storage actions.
 
 **Remaining gates:** installed Debian 13 systemd permissions, service control, audit failure drills, package lifecycle and security review on disposable VMs. [Source](../services/nexus-helper/README.md) · [B005 QA](B005_QA.md) · [Issue #18](https://github.com/edworthy/nexus/issues/18).
+
+## ADR-017 — Separate authenticated HTTPS gateway for Genesis (Accepted at B006, pre-alpha)
+
+**Decision:** ship `nexus-auth` as an independent unprivileged Python 3 HTTPS account/session gateway on `127.0.0.1:8768`. Continue operating B004 `nexus-core` as a **separate** read-only loopback HTTP service on 8767. Enrol the first owner only with a short-lived, local-console/root-readable bootstrap token and pinned-certificate setup CLI. Secure same-site cookies, session-hash storage, CSRF and origin validation, rate limiting, and owner/viewer RBAC protect Auth endpoints. The initial certificate is **self-signed and localhost only**, with no automatic public CA trust or renewal.
+
+**Privilege separation:** the B005 root `nexus-helper` socket remains **inaccessible** from both Core and this gateway. Authentication does **not** imply authority to issue root operations; a separately designed, audited broker must be reviewed before introducing privileged web actions. No CORS or WAN listeners are enabled.
+
+**Why a separate service:** avoids widening the unauthenticated B004 Core API or granting its DynamicUser access to the root-only Helper. B007 can build the visible Glass login experience against a single secure localhost gateway without reusing plaintext credentials.
+
+**Boundaries:** only one initial owner, owners can create/revoke viewer accounts (not additional owners); no MFA/password recovery/FQDN remote access today; account events are ordinary SQLite records and **not immutable**. [B006 source](../services/nexus-auth/README.md) · [QA](B006_QA.md) · [Issue #5](https://github.com/edworthy/nexus/issues/5). Debian installed-VM/security review pending.

@@ -15,13 +15,21 @@ Nexus is divided into **41 individually test-gated builds** across the existing 
 
 An early **read-only disk inventory and safe backup destination** is scheduled before UrBackup; advanced mixed-drive mergerfs balancing and real Guardian duplication remain in Storage 0.4. All versions remain planned milestones without promised dates.
 
+## B006 — Owner authentication and local HTTPS (implemented; VM QA pending)
+
+**[Auth source and setup guide](services/nexus-auth/README.md)** · **[B006 QA matrix](docs/B006_QA.md)** · **[Authentication CI](https://github.com/edworthy/nexus/actions/workflows/auth-ci.yml)** · **[Owner-login issue #5](https://github.com/edworthy/nexus/issues/5)**
+
+The optional `nexus-auth_0.1.0-1_all.deb` is a **separate local HTTPS gateway** on **`https://127.0.0.1:8768`**. On the server's local console, the operator explicitly starts it and runs `sudo nexus-auth-setup`: a 15-minute, root-readable one-time setup token and certificate-verified interactive prompt create the first owner with **no default password**. It supports **owner/viewer roles**, salted PBKDF2 passwords, 8-hour HttpOnly/Secure/SameSite sessions, CSRF checks, password rotation, login throttling, viewer creation/revocation and a private account-event log. TLS uses a generated localhost **self-signed certificate**, not a public/automatically renewable identity.
+
+**Local evidence:** **51 B006 tests pass** across live HTTPS requests, enrolment, roles, sessions, CSRF, TLS, private state and repeatable DEB packaging. The service is **disabled by default**, keeps its database and private key under systemd's StateDirectory and never opens a WAN listener. B004 Core remains read-only at `127.0.0.1:8767`; B005 root Helper remains **inaccessible from the browser or Core**. B006 has no graphical login page (B007) and no privileged-action broker. It is **implemented/unverified**, pending real Debian 13 GNOME/headless VM install, startup, certificate and browser checks.
+
 ## B005 — Secure Operations helper (implemented; VM QA pending)
 
 **[Source and usage](services/nexus-helper/README.md)** · **[B005 security test checklist](docs/B005_QA.md)** · **[Helper CI](https://github.com/edworthy/nexus/actions/workflows/helper-ci.yml)** · **[Issue #18](https://github.com/edworthy/nexus/issues/18)**
 
 The next modular Debian component, `nexus-helper_0.1.0-1_all.deb`, adds a **root-only, local Unix-domain socket** with peer UID authentication, a strictly allowlisted two-step dry-run/approval protocol, and a hash-chained **tamper-evident** audit trail. The *only permitted system change* in B005 is an explicitly approved `systemctl try-restart nexus-recovery.service`. No raw commands, disks, filesystem paths, mount/format/copy operations, DHCP changes or TCP listeners are accepted.
 
-The package **does not enable or start its root service automatically**. B004 Core remains an unprivileged read-only HTTP service and **cannot access** the root-only socket; B006 must introduce authenticated owner authorization and a carefully reviewed broker before any web action may be privileged. The audit is application-append-only and detects tampering, **not root-immutable/WORM storage**. Local verification: **31 helper tests + 30 Core regressions passed**, package audit passed, and two helper DEB builds were byte-identical. A real Debian 13 systemd/permission/restart test is still required; B005 is **implemented/unverified**, not released as trusted production infrastructure.
+The package **does not enable or start its root service automatically**. B004 Core remains an unprivileged read-only HTTP service and **cannot access** the root-only socket; B006 now supplies a separate authenticated HTTPS gateway, but a separately reviewed authorization broker is still required before any web action may be privileged. The audit is application-append-only and detects tampering, **not root-immutable/WORM storage**. Local verification: **31 helper tests + 30 Core regressions passed**, package audit passed, and two helper DEB builds were byte-identical. A real Debian 13 systemd/permission/restart test is still required; B005 is **implemented/unverified**, not released as trusted production infrastructure.
 
 ## B004 — Nexus Core API and database (implemented; Debian VM QA pending)
 

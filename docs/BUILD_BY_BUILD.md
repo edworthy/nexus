@@ -126,11 +126,15 @@ Get a usable Debian installation with secure Core, local administration, real te
 
 #### B006 — First-run owner, authentication and HTTPS
 
-**Depends on:** B004,B005 · **Tracking:** [#5](https://github.com/edworthy/nexus/issues/5) · **Status:** Planned
+**Depends on:** B004,B005 · **Tracking:** [#5](https://github.com/edworthy/nexus/issues/5) · **Status:** Implemented / unverified (Debian VM gates pending)
+
+**Implemented:** A separate, unprivileged `nexus-auth` HTTPS gateway on loopback-only port 8768, local root-readable 15-minute bootstrap token, certificate-verified console owner setup, no preset password, hashed credentials, secure sessions, CSRF, login throttling, owner/viewer role permissions and account activity records. Authenticated gateway reads fixed-loopback Core capabilities only. **It cannot reach the root Helper**; no privileged web actions, WAN listener or graphical login UI are provided. 51 local HTTPS, SQLite and package tests pass.
 
 **Deliver:** Initial admin enrolment, local certificate setup, protected sessions, RBAC, CSRF/rate limits and logout.
 
-**Pass gate:** Unauthenticated protected calls denied; no default password or public listener.
+**Pass gate:** Unauthenticated protected calls denied; no default password or public listener **on real Debian 13 installed VMs**, with first-run, reboot, browser/SSH tunnel, key permissions, account persistence, expired token and package lifecycle checks. Offline tests are not sufficient.
+
+[Full B006 security acceptance checklist](B006_QA.md).
 
 #### B007 — Connected Classic Glass web application
 

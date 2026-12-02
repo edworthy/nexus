@@ -20,6 +20,20 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 ## Version 0.1 checklist
 
+### B006 owner onboarding, local HTTPS, sessions and roles — pre-alpha
+
+- [x] Optional `nexus-auth` Debian package and unprivileged local HTTPS listener on `127.0.0.1:8768`; not auto-enabled or started.
+- [x] No default owner/password. Root-readable 15-minute bootstrap secret and pinned-certificate local-console `nexus-auth-setup` create exactly one initial owner.
+- [x] Self-signed localhost/IP SAN TLS identity with private 0600 key, explicit renewal limitation, origin/host validation and no LAN bind.
+- [x] Private SQLite account/session DB, salted PBKDF2-HMAC-SHA256 hashes, 8-hour secure cookies, CSRF headers, login throttle and session revocation.
+- [x] Explicit owner/viewer roles: viewers read only; owner manages viewers and can inspect password-free local account events.
+- [x] Authenticated fixed-loopback read-only Core capabilities; no proxy to privileged B005 Helper, disks, Docker, backup or router.
+- [x] **51 local B006 tests passed** including real HTTPS API and package reproducibility; `nexus-auth` added to read-only Debian package audit and CI.
+- [ ] Verify account creation, package lifecycle, stable TLS/certificate, logout and real web browser on disposable Debian 13 GNOME/headless VMs.
+- [ ] Complete B001–B005 VM acceptance before marking B006 Done; B007 adds the Glass login UI and future broker/security work remains separate.
+
+[Auth instructions](../services/nexus-auth/README.md) · [B006 QA](B006_QA.md) · [Issue #5](https://github.com/edworthy/nexus/issues/5).
+
 ### B005 Secure Operations helper — pre-alpha
 
 - [x] Separate opt-in root-owned systemd package with private AF_UNIX socket; no HTTP access or Core write endpoint.

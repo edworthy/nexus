@@ -47,9 +47,9 @@
 | F012 | Capability discovery for missing optional modules | B004 | Core | Static typed catalogue + fixed localhost Recovery probe implemented; integrated live adapters later |
 | F013 | Privileged helper using narrow allowlisted actions | B005 | Core | Root-only allowlisted helper DEB and protocol tested; Debian VM integration pending |
 | F014 | Immutable audit and dry-run/consent tokens | B005 | Core | Single-use plans and append-only hash audit implemented; true root-immutable external audit still outstanding |
-| F015 | First-run local owner creation | B006 | Core | Planned |
-| F016 | Secure sessions, CSRF/rate limiting, roles and permissions | B006 | Core | Planned |
-| F017 | Local HTTPS/certificate onboarding | B006 | Core | Planned |
+| F015 | First-run local owner creation | B006 | Core | Root-console one-time HTTPS owner enrolment implemented; VM acceptance pending |
+| F016 | Secure sessions, CSRF/rate limiting, roles and permissions | B006 | Core | 8-hour cookies, CSRF, throttle, owner/viewer roles and account events tested locally; no Helper broker |
+| F017 | Local HTTPS/certificate onboarding | B006 | Core | Self-signed localhost TLS and pinned console setup CLI; production trust/renewal and VM tests pending |
 | F018 | Optional strong second factor / passkeys feasibility | B039 | Enhancement | Design decision/test needed |
 | F019 | Server API security and least-privilege test suite | B005,B041 | Core | 31 helper tests and 30 Core regressions pass locally; Debian VM security review pending |
 
@@ -59,7 +59,7 @@
 |---|---|---|---|---|
 | F020 | React/TypeScript connected Classic Glass interface | B007 | Core | Standalone interactive HTML prototype exists |
 | F021 | Responsive GNOME/browser/mobile layouts and dark/light | B007,B041 | Core | Prototype exists |
-| F022 | First-run onboarding and feature setup cards | B006,B007 | Core | Planned |
+| F022 | First-run onboarding and feature setup cards | B006,B007 | Core | B006 console owner bootstrap exists; graphical onboarding/cards require B007 |
 | F023 | True status with age/unknown/unsupported/error badges | B007,B008 | Core | Planned; preview uses samples |
 | F024 | Accessibility, contrast, keyboard/screen reader support | B007,B041 | Core | Unverified |
 | F025 | Action approvals, non-destructive previews and audit history | B005,B007 | Core | Root-only plan/approval/audit protocol implemented; authenticated Glass integration B006/B007 pending |
