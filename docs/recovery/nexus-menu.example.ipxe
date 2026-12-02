@@ -1,0 +1,44 @@
+#!ipxe
+# Project: Nexus -- EXAMPLE custom menu for locally hosted netboot.xyz
+# WARNING: Demonstration template. Not production-ready; not validated for any rescue image.
+# Replace REPLACE_WITH_NEXUS_IP, publish a tested ReaR per-client chain script,
+# and ensure you have configured a trusted, isolated LAN with correct DHCP settings.
+# No administrator credentials or backup decryption secrets belong in this file.
+# This menu never writes to a disk. Windows PXE boot is intentionally disabled.
+
+set nexus_base http://REPLACE_WITH_NEXUS_IP/recovery
+
+:nexus_menu
+menu Project Nexus - Network Recovery (EXAMPLE)
+item --gap -- Boot options
+item rear ReaR Linux rescue - ONLY after lab validation
+item windows UrBackup Windows restore - NOT VALIDATED
+item --gap -- Tools
+item status Show network status
+item exit Back to netboot.xyz / exit
+choose --default exit --timeout 20000 selected || goto exit
+goto ${selected} || goto failed
+
+:rear
+echo Launching the configured, tested ReaR rescue chain script...
+echo This URL must be replaced by the Nexus recovery publisher.
+chain ${nexus_base}/rear-validated.ipxe || goto failed
+
+:windows
+echo Windows UrBackup PXE restore is not yet validated.
+echo Use official UrBackup Restore Stick USB/ISO instead.
+sleep 4
+goto nexus_menu
+
+:status
+ifstat
+sleep 5
+goto nexus_menu
+
+:failed
+echo Boot menu or rescue image could not be loaded.
+sleep 5
+goto nexus_menu
+
+:exit
+exit
