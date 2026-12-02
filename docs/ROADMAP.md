@@ -22,7 +22,7 @@ These are **feature gates, not promised release dates**. All phases begin unimpl
 - [x] Calamares and Debian d-i live-mode package configuration staged.
 - [x] Build `nexus-recovery` and `nexus-welcome` DEBs offline and stage in ISO root filesystem.
 - [x] GNOME first-login launcher and local recovery console link.
-- [x] 14 installer and 7 recovery local tests passed.
+- [x] 15 installer and 7 recovery local tests passed.
 - [ ] **Build ISO** on connected Debian 13 host; inspect live-build logs and checksums.
 - [ ] **Boot** on disposable x86_64 UEFI and BIOS VMs and validate Calamares installation.
 - [ ] After install verify first-login welcome, service startup, local-only access and APT upgrades.
