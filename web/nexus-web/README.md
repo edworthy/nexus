@@ -18,7 +18,6 @@ Node.js **22**, npm and Python 3 are needed for building. The frontend is compil
 
 ```bash
 cd web/nexus-web
-npm install --package-lock-only --ignore-scripts --no-audit --no-fund
 npm ci --no-audit --no-fund
 npm run typecheck
 npm test
@@ -51,7 +50,7 @@ For UI development only, Vite serves at `http://127.0.0.1:5173/console/`; its de
 
 - The Auth/HTTP route security tests run locally. GitHub Actions builds and tests React/TypeScript + DEBs and uploads the artifacts.
 - Complete packaged Debian GNOME/headless VM install/reboot/browser checks are **not** yet proven. The B001–B006 acceptance gates remain open.
-- The first GitHub workflow resolves pinned top-level npm dependencies and uploads `package-lock.json`. Before any stable release, **commit and review a full transitive lockfile and license/SBOM audit**. Do not advertise reproducible frontend dependencies until then.
+- The **full transitive `package-lock.json` from the passing CI build is committed**; `npm ci` installs the exact locked dependency graph. A formal dependency SBOM, vulnerability and third-party license audit remain release gates.
 - No CORS, unprotected Core proxy, unauthenticated module data, root-helper broker, disk management, or simulated live performance metrics.
 
 [QA checklist](../../docs/B007_QA.md) · [Build plan](../../docs/BUILD_BY_BUILD.md) · [UI issue #4](https://github.com/edworthy/nexus/issues/4) · [B006 Auth](../../services/nexus-auth/README.md)
