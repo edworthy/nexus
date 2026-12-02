@@ -129,6 +129,10 @@ Avoid untrusted arbitrary file URLs, uncontrolled TFTP roots, unauthenticated pr
 - [ ] Rescue media can access a recovery server on a separate subnet only where routed DHCP relay/flow is deliberately configured and tested.
 - [ ] Graceful offline/missing-DHCP boot failure and documented USB fallback.
 
+## Reference iPXE menu
+
+The repository includes a conservative, **non-production** [Nexus custom iPXE menu example](recovery/nexus-menu.example.ipxe). It requires administrator configuration of the local recovery URL and an actual, verified ReaR rescue chain script before it can launch Linux recovery. Its Windows entry deliberately does not boot an image until current UrBackup media is validated.
+
 ## Official references
 
 - [netboot.xyz Quick Start](https://netboot.xyz/docs/quick-start/)
