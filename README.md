@@ -10,11 +10,21 @@ Project: Nexus is an in-development, Debian-based home-server management platfor
 
 [![Illustrated preview of the Classic Glass console](docs/prototype/preview.svg)](https://raw.githack.com/edworthy/nexus/main/docs/prototype/index.html)
 
-**[Open the interactive prototype](https://raw.githack.com/edworthy/nexus/main/docs/prototype/index.html)** · **[Browse or download the standalone HTML](docs/prototype/index.html)**
+**[Open the interactive prototype](https://raw.githack.com/edworthy/nexus/main/docs/prototype/index.html)** · **[Recovery Centre](https://raw.githack.com/edworthy/nexus/main/docs/prototype/index.html#recovery)** · **[Browse or download the standalone HTML](docs/prototype/index.html)**
 
 The prototype is a **self-contained, interactive design demo**: navigate the tabs, switch light/dark themes, explore the account dialogs and test sample application controls. The updated backup console can be opened directly with the `#backups` link below. All device information, server metrics and actions are **simulated**; it does **not** manage a real server. The SVG above is an illustrated preview of the layout rather than a captured screenshot.
 
 > **Historical prototype:** The original artwork and some legacy sample wording still reflect the earlier **HomeServer NX** concept. The interactive console is being migrated to **Project: Nexus** branding and a **Debian 13** host, native Docker, and KVM/libvirt. Its example data does not imply that those integrations are complete.
+
+### Bare-metal network recovery — Classic Glass v0.5
+
+**[Launch the interactive Nexus Recovery Centre](https://raw.githack.com/edworthy/nexus/main/docs/prototype/index.html#recovery)** · **[Read the network recovery architecture](docs/NETWORK_RECOVERY.md)**
+
+The prototype now features a **netboot.xyz + iPXE Recovery** navigation tab and shortcut from **Computers & Backup**. Its selectable boot menu previews Debian/Ubuntu ReaR rescue, Windows UrBackup restore, Arch/Fedora profiles and netboot.xyz utilities. A non-destructive setup dialog previews DHCP integration choices (existing router, USB iPXE bootstrap and opt-in lab proxyDHCP) and BIOS/UEFI boot filenames.
+
+**All recovery and network setup controls are simulated.** The prototype does **not** start a PXE service, change DHCP settings, create recovery images, boot an operating system or restore disks. Windows PXE boot remains experimental until the current UrBackup Restore Stick is tested. macOS uses native Apple recovery and optional Time Machine rather than generic PC PXE.
+
+See [Recovery milestone issue #7](https://github.com/edworthy/nexus/issues/7), [netboot.xyz/iPXE service issue #12](https://github.com/edworthy/nexus/issues/12), and the [example custom iPXE menu](docs/recovery/nexus-menu.example.ipxe) (non-production template).
 
 ### Network monitoring — Classic Glass v0.4
 
