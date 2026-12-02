@@ -15,13 +15,15 @@ Nexus is divided into **41 individually test-gated builds** across the existing 
 
 An early **read-only disk inventory and safe backup destination** is scheduled before UrBackup; advanced mixed-drive mergerfs balancing and real Guardian duplication remain in Storage 0.4. All versions remain planned milestones without promised dates.
 
-## B010 — Read-only disk inventory (source implemented; QA pending)
+## B010 — Disk, filesystem and optional SMART inventory (implemented; VM QA pending)
 
-**[B010 QA checklist](docs/B010_QA.md)** · [Storage issue #8](https://github.com/edworthy/nexus/issues/8)
+**[B010 QA and risk checklist](docs/B010_QA.md)** · **[Draft implementation PR #19](https://github.com/edworthy/nexus/pull/19)** · [Storage issue #8](https://github.com/edworthy/nexus/issues/8)
 
-Core now reads Linux sysfs block-device information and exposes a restricted disk inventory route through the authenticated gateway to the Glass Storage screen. It reports capacity, available serial/WWID, media type and partition nodes without opening block devices, running mount/format commands or modifying filesystems. **SMART health/temperatures, filesystem UUIDs, verified stable IDs and genuinely unassigned disk detection are NOT implemented**; each is shown as unknown/unavailable. This is not an approval to add disks to a pool or run backups.
+The unprivileged Linux **Core disk API** reports observed host block disks, partition sizes, candidate filesystem types/UUIDs from the OS udev cache, and mount locations visible in Core's own mount namespace. Duplicate WWIDs or serials are flagged and **never** treated as unique identities. Devices with no visible use are never labelled safe to format or added to Drive Extender; `eligible_for_pool` is always false.
 
-This is a **partial B010 foundation**, with real Debian 13.8 VM QA and complete B010 acceptance outstanding. Source package revisions: Core 0.1.0-4, Auth 0.1.0-5, Web 0.1.0-4.
+A separate optional **SMART sampler** uses fixed read-only `smartctl` arguments against only kernel-name and major:minor-verified real device nodes, with limited runtime and no SMART self-tests. It writes recent health/temperature observations to a root-owned runtime cache; the Core process has **no device access** and refuses stale, untrusted or mismatched snapshots. The timer is **disabled by default**, and smartmontools/bridge limitations are explicitly shown rather than inventing healthy states.
+
+The connected Glass Storage view displays disk identity confidence, observed temperatures, SMART pass/fail/unknown, partition metadata and mount scope. Core package **0.1.0-4**, Auth **0.1.0-5**, Web **0.1.0-4**. Fixture regressions and GitHub Actions are part of the PR; **real Debian 13.8 UEFI/headless VM, actual SMART hardware and systemd sandbox QA are not signed off**. This root probe is deliberately opt-in and subject to security review. No storage writes, backups or replication are implemented in B010.
 
 ## B009 — Live and historical network traffic (CI passed; Debian VM QA pending)
 
