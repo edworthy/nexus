@@ -6,7 +6,7 @@ These are **feature gates, not promised release dates**. All phases begin unimpl
 |---|---|---|---|
 | 0.0 | Foundation | Plan, CI, package design, API contract, threat model | Docs and architecture review complete |
 | 0.1 | Genesis | Installable Debian core and real Glass Console metrics | Clean GNOME/headless Debian install, auth, reboot, upgrade |
-| 0.2 | Protection | UrBackup-based Windows/Linux managed backups | File restores tested on both; Windows image test |
+| 0.2 | Protection | UrBackup managed clients: Windows, macOS, Debian/Ubuntu, Arch and Fedora; optional Time Machine | File restores tested per OS; Windows image test, macOS Time Machine validation |
 | 0.3 | Recovery | Recovery USB/ISO workflow and ReaR Linux paths | Blank-disk restores boot on advertised profiles |
 | 0.4 | Storage | SMART, shares and validated pool tools | Zero default disk writes; negative-test destructive flow |
 | 0.5 | Applications | Optional Docker and Compose app catalogue | Create/update/stop/restore data test |
@@ -32,6 +32,11 @@ These are **feature gates, not promised release dates**. All phases begin unimpl
 - [ ] Define client enrolment and trust model.
 - [ ] Show backed-up clients and age of last successful backup.
 - [ ] Manage scheduled file backups and supported Windows images.
+- [ ] Support official macOS UrBackup client enrolment on Intel and Apple Silicon with Full Disk Access guidance.
+- [ ] Offer optional separate Samba Time Machine backup share with tested recovery instructions.
+- [ ] Enrol Arch Linux portable client (record rolling-release snapshot and AUR differences).
+- [ ] Enrol Fedora portable client (SELinux enforcing and Btrfs-default test fixture).
+- [ ] Publish [client support matrix](BACKUP_CLIENTS.md) with distinct file, image and bare-metal recovery statuses.
 - [ ] Browse/restore individual files in disposable test clients.
 - [ ] Define disk space/retention and alert behavior.
 
