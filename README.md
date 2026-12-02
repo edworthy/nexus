@@ -15,6 +15,14 @@ Nexus is divided into **41 individually test-gated builds** across the existing 
 
 An early **read-only disk inventory and safe backup destination** is scheduled before UrBackup; advanced mixed-drive mergerfs balancing and real Guardian duplication remain in Storage 0.4. All versions remain planned milestones without promised dates.
 
+## B001 — Real Debian ISO build and VM acceptance (in progress)
+
+**[B001 ISO build and test guide](installer/B001_QA.md)** · **[Ubuntu 26.04 full ISO workflow](https://github.com/edworthy/nexus/actions/workflows/installer-iso.yml)** · **[Build status and dependencies](planning/builds.json)**
+
+The B001 installer now includes fail-closed **ISO structural verification**: BIOS and UEFI El Torito boot records, Debian live squashfs/kernel/initrd, an actual generated ISO and SHA-256 evidence. The Ubuntu 26.04 workflow can build and upload the ISO and captures disposable QEMU firmware screenshots. **The workflow has not yet produced a verified ISO, and no Calamares disk installation has passed.** A boot-screen screenshot is only preliminary, not an installed-system result.
+
+To run the full workflow, select **Actions → Nexus B001 full Debian 13 ISO build → Run workflow (main)** in GitHub; or build locally with `sudo ./installer/build-iso.sh --build` on Ubuntu 26.04 after installing Docker. On success, the ISO, `.sha256` and `.qa.json` live under `out/nexus-installer/dist/`. Use blank VM disks for the mandatory UEFI and BIOS installation tests.
+
 ## Debian 13.8 GNOME installer — initial builder (0.1.0-alpha1)
 
 **[Installer source and instructions](installer/README.md)** · **[ISO builder script](installer/build-iso.sh)** · **[Installer unit tests](installer/tests/test_installer.py)** · **[CI](.github/workflows/installer-ci.yml)**
