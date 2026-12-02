@@ -102,6 +102,28 @@ class ProfileTests(unittest.TestCase):
         subprocess.run(['sh', '-n'], input=hint, text=True, check=True)
         compile(cli, 'nexus-status', 'exec')
 
+    def test_status_command_reads_actual_recovery_host_object(self):
+        import contextlib
+        from unittest import mock
+        pkg = str(self.workspace / 'dist/nexus-headless_0.1.0-1_all.deb')
+        data = subprocess.check_output(['dpkg-deb', '--fsys-tarfile', pkg])
+        with tarfile.open(fileobj=io.BytesIO(data), mode='r:') as archive:
+            cli = archive.extractfile('./usr/bin/nexus-status').read().decode()
+        ns = {'__name__': 'nexus_status_test'}
+        exec(compile(cli, 'nexus-status', 'exec'), ns)
+        payload = json.dumps({'host': {'hostname': 'debian-13-test',
+                                       'uptime_seconds': 105,
+                                       'memory_available_bytes': 2147483648},
+                              'recovery_tested': False}).encode()
+        capture = io.StringIO()
+        fake_url = mock.Mock(return_value=io.BytesIO(payload))
+        ns['urlopen'] = fake_url
+        with contextlib.redirect_stdout(capture):
+            self.assertEqual(ns['main'](), 0)
+        fake_url.assert_called_once_with('http://127.0.0.1:8765/api/v1/status', timeout=2)
+        self.assertIn('hostname: debian-13-test', capture.getvalue())
+        self.assertIn('Restore tested: NO', capture.getvalue())
+
     def test_invalid_profile_rejected_before_touching_disks(self):
         for extra in (['--profile', 'unsafe'], ['--profile'], ['--profile', 'gnome', 'extra']):
             proc = subprocess.run([str(BUILDER), '--prepare', *extra], env=self.env,
