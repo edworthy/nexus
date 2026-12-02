@@ -108,26 +108,29 @@ def probe_one(name: str, sysfs_dev: str, *,
 
 def sample(sys_root: Path = Path('/sys'), dev_root: Path = Path('/dev'),
            *, probe=probe_one) -> dict:
-    disks = []
+    devices = []
     deadline = time.monotonic() + TOTAL_BUDGET
-    try:
-        entries = sorted((Path(sys_root) / 'class/block').iterdir(), key=lambda p: p.name)
-    except OSError:
-        entries = []
-    for entry in entries:
-        if len(disks) >= MAX_DEVICES or time.monotonic() >= deadline:
+    # Use the same observed identifiers and collision check as Core, but never
+    # load an older SMART snapshot while creating a new one.
+    fresh = DISKS.inventory(Path(sys_root), smart_snapshot=Path('/run/nexus-disk-probe/.no-previous-snapshot'))
+    for disk in fresh['disks']:
+        if len(devices) >= MAX_DEVICES or time.monotonic() >= deadline:
             break
-        if not DISKS.NAME.fullmatch(entry.name) or (entry / 'partition').exists():
-            continue
-        dev = DISKS._dev_number(entry)
+        name = disk['name']
+        dev = disk['sysfs_dev']
+        stable = disk['stable_id']
         if dev is None:
             continue
-        reading = probe(entry.name, dev, dev_root=dev_root)
-        disks.append({'name': entry.name, 'sysfs_dev': dev, **reading})
+        if stable is None:
+            reading = {'status': 'unavailable', 'health': 'unknown',
+                       'temperature_c': None, 'reason': 'identity_not_validated'}
+        else:
+            reading = probe(name, dev, dev_root=dev_root)
+        devices.append({'name': name, 'sysfs_dev': dev, 'stable_id': stable, **reading})
     return {'schema_version': 1, 'source': 'smartctl_read_only',
             'generated_at_epoch': int(time.time()),
             'generated_at_utc': datetime.now(timezone.utc).isoformat(timespec='seconds'),
-            'devices': disks}
+            'devices': devices}
 
 
 def write_snapshot(payload: dict, output: Path = OUTPUT) -> None:
