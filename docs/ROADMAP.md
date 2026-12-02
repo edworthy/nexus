@@ -20,6 +20,22 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 ## Version 0.1 checklist
 
+### B003 safe DEB install, upgrade and config preservation
+
+- [x] Pin Recovery/Welcome/Headless versions and deterministic source timestamp in one manifest.
+- [x] Recovery DEB 0.1.0-3 uses Debian service helpers; initial install starts only under a running systemd instance and upgrade uses `try-restart` (not force-start).
+- [x] Preserve administrator-edited `/etc` files as declared conffiles, including GNOME autostart and headless login hint.
+- [x] Preserve operator-created rescue images on remove/purge; no unattended storage or DHCP actions.
+- [x] Read-only `dpkg-deb` policy auditor detects unsafe special files/privileges and untracked `/etc` configuration.
+- [x] 56 installer/packaging tests and 7 Recovery tests passed locally, including byte-identical repeated DEB builds.
+- [ ] Install the earlier Recovery DEB, edit configuration/create a dummy rescue file, then upgrade to 0.1.0-3 in a disposable Debian 13 VM.
+- [ ] Validate actual systemd service enable/disable, apt purge/reinstall, retained operator data and reboot.
+- [ ] Complete B001/B002 installed-VM prerequisites before B003 is marked Done.
+
+[Full B003 acceptance checklist](../installer/B003_QA.md) · [Packaging issue #3](https://github.com/edworthy/nexus/issues/3).
+
+
+
 ### Installer build 0.1.0-alpha1 (separate from Nexus Core)
 
 - [x] Source builder for Debian 13.8 GNOME ISO using upstream live-build.

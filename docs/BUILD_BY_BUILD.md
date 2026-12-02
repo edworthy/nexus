@@ -96,7 +96,9 @@ Get a usable Debian installation with secure Core, local administration, real te
 
 #### B003 — Safe DEB lifecycle and reproducible build chain
 
-**Depends on:** B001 · **Tracking:** [#3](https://github.com/edworthy/nexus/issues/3) · **Status:** Planned
+**Depends on:** B001 · **Tracking:** [#3](https://github.com/edworthy/nexus/issues/3) · **Status:** Implemented / unverified (B001/B002 VM gates outstanding)
+
+**Implemented:** Shared package versions and deterministic timestamps, Recovery v0.1.0-3 maintainer lifecycle scripts, conffile registration, offline archive audit, 56 installer/QA + 7 Recovery passing tests. **Missing:** real installed-VM apt upgrade and state-preservation evidence; database migrations will be scoped to B004/B040 as Core evolves.
 
 **Deliver:** Unify versioned package staging, systemd maintainer scripts, config preservation, migrations and upgrade/uninstall tests.
 

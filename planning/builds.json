@@ -86,9 +86,10 @@
       "deliverable": "Unify versioned package staging, systemd maintainer scripts, config preservation, migrations and upgrade/uninstall tests.",
       "acceptance_gate": "Fresh install/upgrade/remove in VM preserves user data; no service start in image chroot, no unintended disk changes.",
       "tracking_issue": 3,
-      "status": "planned",
-      "evidence_url": null,
-      "artifact_url": null
+      "status": "implemented_unverified",
+      "evidence_url": "https://github.com/edworthy/nexus/blob/main/installer/B003_QA.md",
+      "artifact_url": null,
+      "implementation_note": "Recovery 0.1.0-3, reproducible DEB version manifest, maintainer script lifecycle, conffile handling, package audit and 56 installer + 7 Recovery offline passing tests. Real Debian 13 VM apt install/upgrade/remove, config/data preservation and B001 acceptance remain outstanding."
     },
     {
       "id": "B004",

@@ -33,8 +33,8 @@
 | F003 | UEFI and BIOS hybrid-ISO boot and Calamares | B001 | Core | Pending VM validation |
 | F004 | GNOME desktop first-login welcome and launcher | B002 | Core | Welcome DEB exists; first-login not installed-VM verified |
 | F005 | Headless/no-desktop installation path | B002 | Core | Headless ISO profile and console helper built; actual installation unverified |
-| F006 | Modular Debian packages with safe service lifecycle | B003 | Core | Recovery DEB exists |
-| F007 | Installer and package upgrade/migration preservation | B003,B040 | Core | Planned full validation |
+| F006 | Modular Debian packages with safe service lifecycle | B003 | Core | Recovery 0.1.0-3 and other DEBs build/audit offline; install/upgrade VM tests pending |
+| F007 | Installer and package upgrade/migration preservation | B003,B040 | Core | Conffile preservation and lifecycle helper tests pass; real apt migration/upgrade pending |
 | F008 | Signed APT repository, checksums and release channels | B040 | Core | Planned |
 | F009 | Install/restore Nexus configuration independently of data | B039 | Core | Planned |
 

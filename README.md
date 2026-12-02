@@ -15,6 +15,14 @@ Nexus is divided into **41 individually test-gated builds** across the existing 
 
 An early **read-only disk inventory and safe backup destination** is scheduled before UrBackup; advanced mixed-drive mergerfs balancing and real Guardian duplication remain in Storage 0.4. All versions remain planned milestones without promised dates.
 
+## B003 — Safe Debian package lifecycle (implemented; VM QA pending)
+
+**[B003 QA and upgrade checklist](installer/B003_QA.md)** · **[Package auditor](installer/qa/package_audit.py)** · **[Pinned release versions](installer/packaging/versions.env)** · **[Packaging issue #3](https://github.com/edworthy/nexus/issues/3)**
+
+Nexus's three initial Debian packages now have a shared version manifest and pinned `SOURCE_DATE_EPOCH` for repeatable builds. The revised **nexus-recovery 0.1.0-3** package distinguishes initial installation from upgrades, uses Debian service helpers and avoids starting services inside the ISO build chroot. The GNOME welcome autostart file and headless login hint are explicit Debian conffiles; operator-created recovery images are never deleted by package scripts.
+
+**Verified offline:** 56 installer/package tests and 7 Recovery tests pass locally, including independent reproducible DEB builds and read-only archive policy auditing. No host packages, disks or running services were changed by the tests. **Not yet verified:** real apt install → upgrade → removal/purge on a booted Debian 13 VM with edited configuration and operator data. Signed Nexus APT updates remain a separate later build.
+
 ## B002 — GNOME and headless installer profiles (source built; VM QA pending)
 
 **[Build and QA guide](installer/B002_QA.md)** · **[Headless ISO workflow](https://github.com/edworthy/nexus/actions/workflows/installer-headless.yml)** · **[B002 issue #17](https://github.com/edworthy/nexus/issues/17)**
@@ -80,7 +88,7 @@ To build the package on Debian 13:
 cd services/nexus-recovery
 python3 -m unittest discover -s tests -v
 ./packaging/build-deb.sh
-sudo apt install ./dist/nexus-recovery_0.1.0-2_all.deb
+sudo apt install ./dist/nexus-recovery_0.1.0-3_all.deb
 ```
 
 **Security and limits:** Both HTTP listeners bind to loopback by default. The admin interface has no login yet and must remain localhost-only (use an SSH tunnel for remote viewing). The boot port can be deliberately bound to a LAN IP, but **Nexus does not install TFTP, alter DHCP, download recovery images or write to disks**. Recovery files are published only when locally approved and SHA-256 verified; no Windows or Linux bare-metal restore is claimed. See the full [build status and instructions](services/nexus-recovery/BUILDING.md).
