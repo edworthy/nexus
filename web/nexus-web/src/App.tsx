@@ -216,20 +216,51 @@ function NetworkPage({live,history,period,onPeriod,error,checked}:{live:NetworkL
 }
 
 function DiskInventoryPage({report,error}:{report:DiskInventory|null;error:string|null}) {
-  const size=(n:number|null)=>n===null?'Unknown':(n/1e12>=1?(n/1e12).toFixed(2)+' TB':(n/1e9).toFixed(1)+' GB');
+  const size=(n:number|null)=>n===null?'Unknown':n>=1e12?(n/1e12).toFixed(2)+' TB':(n/1e9).toFixed(1)+' GB';
+  const smartLabel=(d:DiskInventory['disks'][number])=>
+    d.smart.status==='standby'?'Sleeping · not probed':
+    d.smart.status!=='available'?'SMART unavailable':
+    d.smart.health==='passed'?'SMART reports passed':
+    d.smart.health==='failed'?'SMART reports failed':'SMART verdict unavailable';
+  const role=(assignment:string)=>assignment==='mounted'?'Mounted filesystem detected':
+    assignment==='partitioned_or_formatted'?'Partitioned / formatted':
+    assignment==='candidate_unassigned_unverified'?'Possibly unused · unverified':'Assignment unknown';
   return <div className="content-stack">
-    <div className="section-top"><div><span className="eyebrow">STORAGE / B010</span><h2>Disk inventory</h2></div><span className="tag">Read-only discovery</span></div>
-    <Tile><div className="tile-title"><span><Icon name="storage"/> Detected host devices</span><span className="tag">{report?.device_count ?? '—'} disks</span></div>
+    <div className="section-top"><div><span className="eyebrow">STORAGE / B010</span><h2>Disk inventory</h2></div><span className="tag">Read-only · no disk actions</span></div>
+    <Tile>
+      <div className="tile-title"><span><Icon name="storage"/> Host disk inventory</span><span className="tag">{report?.device_count ?? '—'} disks</span></div>
       <ErrorMessage message={error}/>
-      {report?.disks.map(d=><div className="net-interface-row" key={d.name}>
-        <div><strong>{d.model || d.name}</strong><small>{d.name} · {d.media.toUpperCase()} · {d.partitions.length} partitions</small></div>
-        <span>{size(d.capacity_bytes)}</span><span>SMART: Not monitored</span><span>{d.stable_id?'ID reported':'ID unavailable'}</span>
-      </div>)}
-      {report?.disks.length===0 && <p className="small-muted">No supported block disks were reported by the host.</p>}
-      <p className="small-muted">Live Linux sysfs only. Serial/WWID are informational and not validated as unique. SMART status, filesystem/mount ownership and unassigned-drive detection are not integrated yet. No drives can be added, formatted or protected from this screen.</p>
+      <p className="small-muted">Linux sysfs and udev metadata. SMART probe: <strong>{report?.smart_monitoring==='enabled'?'Recent observations':report?.smart_monitoring==='stale'?'Stale · not trusted':'Not available'}</strong>. Mount locations are only those visible inside the Nexus Core service namespace.</p>
+      {report?.status==='unavailable' && <p className="small-muted">The kernel block inventory is unavailable. No disks are being inferred.</p>}
+      <div className="disk-list">
+        {report?.disks.map(d=><article className="disk-item" key={d.name}>
+          <div className="disk-heading"><div><strong>{d.model || d.name}</strong><div className="small-muted">{d.name} · {d.media.toUpperCase()} · {size(d.capacity_bytes)} · {d.partitions.length} partitions</div></div>
+            <span className={d.smart.status==='available' && d.smart.health==='failed'?'disk-state disk-state-failed':
+              d.smart.status==='available' && d.smart.health==='passed'?'disk-state disk-state-passed':'disk-state'}>{smartLabel(d)}</span></div>
+          <div className="disk-facts">
+            <div><small>SMART temperature</small><strong>{d.smart.status==='available' && d.smart.temperature_c!==null?`${d.smart.temperature_c} °C`:'Unavailable'}</strong></div>
+            <div><small>Disk identity</small><strong>{d.identity_status==='unique_reported'?'Reported unique':d.identity_status==='duplicate_reported_id'?'Duplicate ID':'ID unavailable'}</strong></div>
+            <div><small>Storage use</small><strong>{role(d.assignment)}</strong></div>
+          </div>
+          <details className="disk-details"><summary>Disk and filesystem details</summary>
+            <div className="disk-detail-content">
+              <p><strong>Reported ID:</strong> <code>{d.stable_id || 'Not available'}</code> (informational only)</p>
+              <p><strong>SMART source:</strong> {d.smart.reason}; health is not a substitute for backup verification.</p>
+              <p><strong>Whole-disk filesystem:</strong> {d.filesystem} {d.filesystem_uuid ? `· UUID ${d.filesystem_uuid}` : '· UUID unavailable'}</p>
+              <p><strong>Mounts:</strong> {d.mountpoints.length ? d.mountpoints.join(', ') : d.mount_status==='unknown'?'Unknown':'None observed in this namespace'}</p>
+              {d.partitions.length===0?<p>No partition nodes observed; this does not prove the disk is blank.</p>:
+                <ul>{d.partitions.map(p=><li key={p.name}><strong>{p.name}</strong> · {size(p.size_bytes)} · {p.filesystem}
+                  {p.filesystem_uuid && <> · UUID <code>{p.filesystem_uuid}</code></>}
+                  {' · '}{p.mountpoints.length ? p.mountpoints.join(', ') : p.mount_status==='unknown'?'Mount state unknown':'Not mounted in this namespace'}</li>)}</ul>}
+            </div>
+          </details>
+        </article>)}
+      </div>
+      {report?.status==='available' && report.disks.length===0 && <p className="small-muted">No supported physical-looking block disks were reported by the host.</p>}
+      <p className="small-muted">A reported WWID or UUID can be missing, duplicated or stale. Possible unused drives are never automatically approved for Drive Extender or formatting. The optional SMART probe runs outside Core and does not perform self-tests.</p>
     </Tile>
     <Tile><div className="tile-title"><span><Icon name="shield"/> Drive Extender & Guardian</span><span className="tag">B022–B031 · Planned</span></div>
-      <p>Mixed-size drive pooling, balancing and independently verified per-folder protection will be added in later builds. Nothing shown here is a verified backup or SMART health result.</p></Tile>
+      <p>Mixed-size drive pooling, balancing, and independently verified per-folder protection remain future builds. No device is considered protected or safe to erase based on discovery alone.</p></Tile>
   </div>;
 }
 
@@ -332,8 +363,9 @@ export default function App(){
       if ((caps.status === 'rejected' && caps.reason instanceof ApiError && caps.reason.status === 401) ||
           (metrics.status === 'rejected' && metrics.reason instanceof ApiError && metrics.reason.status === 401) ||
           (net.status === 'rejected' && net.reason instanceof ApiError && net.reason.status === 401) ||
-          (historic.status === 'rejected' && historic.reason instanceof ApiError && historic.reason.status === 401)) {
-        setSession(null);setPhase('login');setTelemetry(null);setModules(null);setNetwork(null);setHistory(null);
+          (historic.status === 'rejected' && historic.reason instanceof ApiError && historic.reason.status === 401) ||
+          (diskResult.status === 'rejected' && diskResult.reason instanceof ApiError && diskResult.reason.status === 401)) {
+        setSession(null);setPhase('login');setTelemetry(null);setModules(null);setNetwork(null);setHistory(null);setDisks(null);
       }
     } finally { setRefreshing(false); }
   },[networkPeriod]);
@@ -354,7 +386,7 @@ export default function App(){
       window.setTimeout(()=>URL.revokeObjectURL(url),1000);
     } catch { setTelemetryError('Could not download the redacted support report. Nexus Core may be unavailable.'); }
   }
-  async function logout(){if(session){try{await api.logout(session.csrf);}catch{/* Local session still cleared in UI; server cookie expires independently. */}}setSession(null);setModules(null);setTelemetry(null);setNetwork(null);setHistory(null);setChecked(null);setPhase('login');}
+  async function logout(){if(session){try{await api.logout(session.csrf);}catch{/* Local session still cleared in UI; server cookie expires independently. */}}setSession(null);setModules(null);setTelemetry(null);setNetwork(null);setDisks(null);setHistory(null);setChecked(null);setPhase('login');}
   if(phase==='loading')return <Loading/>;
   if(phase==='setup')return <Setup/>;
   if(phase==='offline')return <Offline message={startupError}/>;
