@@ -23,7 +23,7 @@ A real connected Classic Glass app is now implemented with responsive blue-glass
 
 The new opt-in `nexus-web_0.1.0-1_all.deb` installs only compiled React assets and pairs with `nexus-auth_0.1.0-2_all.deb` to serve `https://localhost:8768/console/` on the **server's loopback interface**. No Node runtime is needed after installation. The static assets are served by the existing Auth gateway using an allowlist and CSP, without opening Core or privileged Helper to browsers.
 
-**Verification:** 60 local HTTPS/Auth/static tests, five web Debian package checks and package audit passed; the React build and browser tests are running in GitHub Actions. Actual Debian 13 GNOME/headless browser tests and a complete dependency lockfile/license review remain open.
+**Verification:** 60 Auth/static HTTPS tests, five web DEB package checks, 11 React/TypeScript browser and unit tests, audited identical package builds, plus actual compiled JS/CSS served over HTTPS with unauthenticated API requests denied. **[B007 GitHub CI passed with the committed npm lockfile](https://github.com/edworthy/nexus/actions/runs/46955045119).** Real Debian 13 installed-VM browser/accessibility/upgrade checks, dependency SBOM and licence review remain open.
 
 ## B006 — Owner authentication and local HTTPS (implemented; VM QA pending)
 
