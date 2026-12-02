@@ -576,7 +576,19 @@ function rxPlanDialog(){
  'Review recovery route',d=>{rxReviewedClient=d.client;const c=clients.find(v=>v.name===d.client);if(c){$('dialog').close();rxClientDetails(c);return false;}});
 }
 function nexusRecoveryAction(a){
- if(a.startsWith('rx-choice:')){rxMenuSelected=a.slice(10);if(page==='recovery')renderMain();return true;}
+ if(a.startsWith('rx-choice:')){
+  rxMenuSelected=a.slice(10);
+  if(typeof document!=='undefined'){
+    const activeDialog=document.getElementById('dialog');
+    const title=document.getElementById('dialog-title');
+    if(activeDialog&&activeDialog.open&&title&&title.textContent==='iPXE boot menu preview'){
+      const currentMenu=activeDialog.querySelector('.rx-term');
+      if(currentMenu)currentMenu.outerHTML=rxMenuUI();
+    }
+  }
+  if(page==='recovery')renderMain();
+  return true;
+ }
  if(a==='rx-setup'){rxSetupDialog();return true;}
  if(a==='rx-preview'){dialog('iPXE boot menu preview','monitor','<p>This menu is a non-booting demonstration of the intended netboot.xyz custom menu.</p>'+rxMenuUI());return true;}
  if(a==='rx-plan'){rxPlanDialog();return true;}
