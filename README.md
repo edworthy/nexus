@@ -6,6 +6,18 @@ Project: Nexus is an in-development, Debian-based home-server management platfor
 
 > **Project status: Planning / pre-alpha.** The architecture, roadmap and integrations in this repository describe intended work, not functionality already implemented. Do not store your only backup in an untested Nexus build.
 
+## Classic Glass — interactive console prototype
+
+[![Illustrated preview of the Classic Glass console](docs/prototype/preview.svg)](https://raw.githack.com/edworthy/nexus/main/docs/prototype/index.html)
+
+**[Open the interactive prototype](https://raw.githack.com/edworthy/nexus/main/docs/prototype/index.html)** · **[Browse or download the standalone HTML](docs/prototype/index.html)**
+
+The prototype is a **self-contained, interactive design demo**: navigate the tabs, switch light/dark themes, explore the account dialogs and test sample application controls. All device information, server metrics and actions are **simulated**; it does **not** manage a real server. The SVG above is an illustrated preview of the layout rather than a captured screenshot.
+
+> **Historical prototype:** The uploaded design still uses the former **HomeServer NX** working name and Windows/Hyper-V example labels. **Project: Nexus** is now targeting **Debian 13**, native Docker and KVM/libvirt. The labels and sample workflows will be updated as the production console is built.
+
+The interactive preview link is served through **RawGitHack**, a third-party static HTML viewer. If you prefer not to use it, download the [HTML file](docs/prototype/index.html) and open it locally in a browser. No external assets or server are required.
+
 ## Product direction
 
 - **Host OS:** Debian 13 (Trixie), with GNOME supported for desktop installations; headless Debian installations should also work.
