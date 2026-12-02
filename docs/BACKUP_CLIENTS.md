@@ -2,7 +2,7 @@
 
 **Status:** Planned and untested in Nexus, checked against upstream references 2 December 2026.
 
-Nexus will enrol and monitor **Windows, macOS, Debian/Ubuntu, Arch Linux and Fedora** clients. Supporting a client agent is **not** equivalent to guaranteeing complete-disk imaging or bare-metal restoration. Each platform will have a tested capability profile.
+Nexus will enrol and monitor **Windows, macOS, Debian/Ubuntu, Arch Linux and Fedora** clients. Supporting a client agent is **not** equivalent to guaranteeing complete-disk imaging or bare-metal restoration. Each platform will have a tested capability profile. Optional netboot.xyz/iPXE recovery is a **boot transport**, not a new backup engine; see [Network Recovery](NETWORK_RECOVERY.md).
 
 ## Supported client families — proposed
 
@@ -44,8 +44,8 @@ Nexus Glass Console → **Computers & Backup → Add computer**:
 
 Each platform's **file-backup support** needs an end-to-end backup and file restore with metadata/permission checks:
 
-- [ ] Windows 11 (file + image, UEFI/GPT restore).
-- [ ] Debian 13 GNOME and headless client.
+- [ ] Windows 11 (file + image, UEFI/GPT restore; PXE path experimental until current UrBackup Restore Stick works over network).
+- [ ] Debian 13 GNOME and headless client (ReaR `OUTPUT=PXE` rescue network boot and successful blank-disk restore on tested profile).
 - [ ] Ubuntu LTS client.
 - [ ] Arch Linux up-to-date client (Btrfs and ext4 fixtures; check bootloader + package update interactions).
 - [ ] Fedora recent stable client (default Btrfs; SELinux enforcing).
@@ -70,3 +70,13 @@ Do not label a machine **fully protected** solely because its agent is online or
 - [UrBackup client support statement](https://www.urbackup.org/system_support.html)
 - [UrBackup 2.5.29 release notes](https://www.urbackup.org/client_changelog.html)
 - [Samba Time Machine shares](https://www.samba.org/samba/docs/current/man-html/vfs_fruit.8.html)
+
+## Network-recovery transport status (planned)
+
+- **Debian/Ubuntu:** ReaR-generated PXE rescue images, validated first for wired x86_64 UEFI with ext4/LVM profiles.
+- **Windows:** UrBackup restore media via netboot.xyz/iPXE under investigation; USB recovery remains the baseline until end-to-end PXE works.
+- **Arch/Fedora:** filesystem-specific rescue and restore testing required before exposing a live PXE menu entry.
+- **macOS:** use Time Machine / supported Apple recovery methods, **not** generic PC iPXE bare-metal recovery.
+- **All platforms:** require explicit local disk selection and erasure warning; a booted menu does not prove a backup is recoverable.
+
+See [NETWORK_RECOVERY.md](NETWORK_RECOVERY.md).
