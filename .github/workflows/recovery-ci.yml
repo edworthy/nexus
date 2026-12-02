@@ -1,0 +1,28 @@
+name: Recovery component CI
+on:
+  push:
+    paths:
+      - 'services/nexus-recovery/**'
+      - '.github/workflows/recovery-ci.yml'
+  pull_request:
+    paths:
+      - 'services/nexus-recovery/**'
+      - '.github/workflows/recovery-ci.yml'
+permissions:
+  contents: read
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run recovery unit tests
+        run: python3 -m unittest discover -s services/nexus-recovery/tests -v
+      - name: Build Debian package
+        run: ./services/nexus-recovery/packaging/build-deb.sh "$RUNNER_TEMP"
+      - name: Inspect archive
+        run: dpkg-deb --info "$RUNNER_TEMP/nexus-recovery_0.1.0-1_all.deb"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexus-recovery-0.1.0-prealpha
+          path: ${{ runner.temp }}/nexus-recovery_0.1.0-1_all.deb
+          if-no-files-found: error
