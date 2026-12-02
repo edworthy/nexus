@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
   api, ApiError, confidence, capabilityLabel,
-  type ActivityRecord, type Capability, type Me, type UserRecord, type HostTelemetry, type NetworkLive, type NetworkHistory
+  type ActivityRecord, type Capability, type Me, type UserRecord, type HostTelemetry, type NetworkLive, type NetworkHistory, type DiskInventory
 } from './api';
 
 type Page = 'overview' | 'backups' | 'recovery' | 'storage' | 'network' | 'apps' | 'virtualisation' | 'users' | 'settings';
@@ -215,6 +215,24 @@ function NetworkPage({live,history,period,onPeriod,error,checked}:{live:NetworkL
   </div>;
 }
 
+function DiskInventoryPage({report,error}:{report:DiskInventory|null;error:string|null}) {
+  const size=(n:number|null)=>n===null?'Unknown':(n/1e12>=1?(n/1e12).toFixed(2)+' TB':(n/1e9).toFixed(1)+' GB');
+  return <div className="content-stack">
+    <div className="section-top"><div><span className="eyebrow">STORAGE / B010</span><h2>Disk inventory</h2></div><span className="tag">Read-only discovery</span></div>
+    <Tile><div className="tile-title"><span><Icon name="storage"/> Detected host devices</span><span className="tag">{report?.device_count ?? '—'} disks</span></div>
+      <ErrorMessage message={error}/>
+      {report?.disks.map(d=><div className="net-interface-row" key={d.name}>
+        <div><strong>{d.model || d.name}</strong><small>{d.name} · {d.media.toUpperCase()} · {d.partitions.length} partitions</small></div>
+        <span>{size(d.capacity_bytes)}</span><span>SMART: Not monitored</span><span>{d.stable_id?'ID reported':'ID unavailable'}</span>
+      </div>)}
+      {report?.disks.length===0 && <p className="small-muted">No supported block disks were reported by the host.</p>}
+      <p className="small-muted">Live Linux sysfs only. Serial/WWID are informational and not validated as unique. SMART status, filesystem/mount ownership and unassigned-drive detection are not integrated yet. No drives can be added, formatted or protected from this screen.</p>
+    </Tile>
+    <Tile><div className="tile-title"><span><Icon name="shield"/> Drive Extender & Guardian</span><span className="tag">B022–B031 · Planned</span></div>
+      <p>Mixed-size drive pooling, balancing and independently verified per-folder protection will be added in later builds. Nothing shown here is a verified backup or SMART health result.</p></Tile>
+  </div>;
+}
+
 function Overview({ modules, checked, error, telemetry, telemetryError, network, networkError, owner, onDownload, onNavigate }:
  { modules: Capability[] | null; checked: Date | null; error: string | null; telemetry: HostTelemetry | null;
    telemetryError: string | null; network:NetworkLive|null; networkError:string|null;
@@ -273,6 +291,8 @@ export default function App(){
   const [telemetry,setTelemetry]=useState<HostTelemetry|null>(null);
   const [telemetryError,setTelemetryError]=useState<string|null>(null);
   const [network,setNetwork]=useState<NetworkLive|null>(null);
+  const [disks,setDisks]=useState<DiskInventory|null>(null);
+  const [disksError,setDisksError]=useState<string|null>(null);
   const [history,setHistory]=useState<NetworkHistory|null>(null);
   const [networkError,setNetworkError]=useState<string|null>(null);
   const [networkPeriod,setNetworkPeriod]=useState<'24h'|'7d'>('24h');
@@ -287,7 +307,7 @@ export default function App(){
   const refresh=useCallback(async()=>{
     setRefreshing(true);
     try {
-      const [caps, metrics, net, historic] = await Promise.allSettled([api.capabilities(), api.metrics(), api.networkLive(), api.networkHistory(networkPeriod)]);
+      const [caps, metrics, net, historic, diskResult] = await Promise.allSettled([api.capabilities(), api.metrics(), api.networkLive(), api.networkHistory(networkPeriod), api.disks()]);
       if (caps.status === 'fulfilled' && Array.isArray(caps.value.data)) {
         setModules(caps.value.data); setChecked(new Date()); setApiError(null);
       } else {
@@ -306,6 +326,9 @@ export default function App(){
           historic.value.scope === 'nexus_host_interfaces_only' && historic.value.data_simulated === false) {
         setHistory(historic.value);
       } else {setHistory(null);}
+      if (diskResult.status === 'fulfilled' && diskResult.value.source === 'linux_sysfs_read_only' && diskResult.value.data_simulated === false && Array.isArray(diskResult.value.disks)) {
+        setDisks(diskResult.value);setDisksError(null);
+      } else {setDisks(null);setDisksError('Disk inventory is unavailable; no device information is being inferred.');}
       if ((caps.status === 'rejected' && caps.reason instanceof ApiError && caps.reason.status === 401) ||
           (metrics.status === 'rejected' && metrics.reason instanceof ApiError && metrics.reason.status === 401) ||
           (net.status === 'rejected' && net.reason instanceof ApiError && net.reason.status === 401) ||
@@ -348,8 +371,8 @@ export default function App(){
     </aside>
     <div className="workspace"><header className="topbar"><div className="topbar-text"><span className="eyebrow">NEXUS / {current.group}</span><h1>{current.name}</h1></div><div className="topbar-actions"><span className="secure-indicator"><Icon name="lock" size={15}/> LOCAL HTTPS</span><button className="icon-button" onClick={()=>setDark(x=>!x)} aria-label={dark?'Switch to light theme':'Switch to dark theme'}><Icon name={dark?'sun':'moon'}/></button><button className="btn btn-light" disabled={refreshing} onClick={()=>void refresh()}><Icon name="refresh" size={17}/><span>{refreshing?'Checking…':'Refresh'}</span></button></div></header>
       <main id="main-content" tabIndex={-1} className="main-content">
-        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap}/></>}
-      </main><footer className="footer"><span><Icon name="shield" size={15}/> Project Nexus · Local console · No sample data presented as live</span><span>Build B009 · Connection {checked?'checked':'unverified'}</span></footer>
+        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap}/></>}
+      </main><footer className="footer"><span><Icon name="shield" size={15}/> Project Nexus · Local console · No sample data presented as live</span><span>Build B010 · Connection {checked?'checked':'unverified'}</span></footer>
     </div>
   </div>;
 }
