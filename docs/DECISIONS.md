@@ -57,3 +57,13 @@ Decisions below record the current project direction as of 2026-12-02. Status is
 
 **Decision:** use **Project: Nexus** publicly as working product identity and **Genesis** as 0.1 milestone codename.  
 **Note:** perform trademark/branding review before a commercial launch.
+
+## ADR-011 — Official UrBackup Linux binary client + APT-managed server (Accepted, planning)
+
+**Decision:** Nexus will use the upstream Debian 13 UrBackup server DEB, but the Linux endpoints will use UrBackup's official self-updating portable binary installer from https://www.urbackup.org/download.html#linux_all_binary. Nexus will not create a second updater for the portable clients. Server updates are version-pinned, integrity checked, and applied via APT upon a supported update policy; the alpha starts with explicit approval.
+
+**Reason:** this reduces package maintenance and preserves the vendor's server-driven signed client update mechanism.
+
+**Consequences:** Nexus needs a verified server artifact catalog or signed APT repo for automatic server updates (installing a downloaded local DEB alone does not subscribe to upgrades); snapshot compatibility, database migrations, restore tests, update approval and release/licensing audits remain essential.
+
+See [UrBackup integration](URBACKUP_INTEGRATION.md).
