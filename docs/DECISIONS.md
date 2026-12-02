@@ -32,11 +32,13 @@ Decisions below record the current project direction as of 2026-12-02. Status is
 **Reason:** typed APIs, good Linux service support and Windows/Linux engineering familiarity.  
 **Revisit when:** proof of concept and packaging costs are measurable.
 
-## ADR-006 — Storage strategy (Proposed)
+## ADR-006 — Drive Extender storage architecture (Accepted, planning)
 
-**Decision:** start with read-only device inventory and Samba; evaluate ZFS for protected pools, mergerfs/SnapRAID for mixed-drive storage.  
-**Reason:** disk writes carry high data-loss risk; Drive Extender semantics must not be overstated.  
-**Constraint:** SnapRAID's periodic parity is not realtime redundant storage for active databases, VMs or backups.
+**Decision:** implement WHS-style mixed-size, one-namespace file pooling using **mergerfs** as the initial default Nexus storage backend, integrated with Samba. Provide separately managed existing-file balancing and evacuation. Evaluate **Greyhole** for WHS-like per-share duplication versus a verified Nexus replication service; SnapRAID is optional scheduled parity for relatively static content. Keep separate ZFS mirror/Btrfs RAID1 options for high-churn protected datasets.
+
+**Reason:** mergerfs retains ordinary per-disk files and allows flexible drive add/remove without pool-wide failure inherent in linear block JBOD. New-file placement policies do not rebalance existing files. SnapRAID parity, continuous duplication, and backups have different semantics.
+
+**Constraints:** safe disk identity, no installer-time formatting, data recovery and separate failure tests are release gates. Don't advertise per-folder 1x/2x/3x protection without proven independent replicas. See [DRIVE_EXTENDER.md](DRIVE_EXTENDER.md).
 
 ## ADR-007 — Network/security defaults (Accepted, planning)
 
