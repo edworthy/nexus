@@ -124,7 +124,11 @@ class B003Tests(unittest.TestCase):
     def test_first_install_enable_is_via_debian_helper(self):
         log = self._run_maintainer('postinst','configure')
         self.assertIn('deb-systemd-helper enable nexus-recovery.service', log)
-        self.assertNotIn('deb-systemd-invoke start', log) # test runner has no systemd instance
+        if Path('/run/systemd/system').is_dir():
+            # Fake helper receives the call; no real service is started.
+            self.assertIn('deb-systemd-invoke start nexus-recovery.service', log)
+        else:
+            self.assertNotIn('deb-systemd-invoke start', log)
 
     def test_upgrade_does_not_reenable_disabled_service(self):
         log = self._run_maintainer('postinst','configure','0.1.0-2',disabled=True)
