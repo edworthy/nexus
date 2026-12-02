@@ -461,7 +461,7 @@ function nexusBackupPage(){
  const tm=panel('macOS Time Machine','clock','','<div class="panel-body"><div class="bk-badge-row">'+nexusOSMark('macos')+'<span><strong>Time Machine share</strong><small>Separate SMB destination from UrBackup</small></span></div><div class="bk-side-row"><span class="muted">Demonstration state</span><strong>'+ (bkTimeMachine?'Enabled':'Disabled')+'</strong></div><p class="muted" style="font-size:10.5px;line-height:1.55">Optional Samba share for Apple backup and recovery; independent storage, retention and restore workflow.</p>'+btn(bkTimeMachine?'Disable sample share':'Enable sample share','settings','bk-timemachine')+'</div>');
  return heading('Computers & backup','Windows, macOS, Ubuntu, Debian, Arch Linux and Fedora — together in one place.')+
  '<div class="page-note">'+icon('info',17)+' Design prototype with sample data: the Fedora workstation is overdue so you can preview attention states. No backup services are connected.</div>'+
- summary+filters+'<div class="bk-columns"><div>'+devices+'</div><div class="bk-aside">'+engine+readiness+tm+'</div></div>';
+ summary+filters+'<div class="bk-columns"><div>'+devices+'</div><div class="bk-aside">'+engine+readiness+tm+panel('Network bare-metal recovery','network',link('Recovery centre','recovery'),'<div class="panel-body"><div class="rx-compact-cta"><div class="rx-compact-cta-title">'+icon('network',17)+' netboot.xyz + iPXE</div><p>Network rescue for validated Linux ReaR profiles and experimental Windows UrBackup restore media. No boot service is installed in this demo.</p>'+btn('Preview recovery','monitor','rx-preview')+'</div></div>')+'</div></div>';
 }
 function nexusClientDetails(c){
  const f=c.family||nexusFamily(c.os);
@@ -503,6 +503,84 @@ function nexusBackupAction(a){
  if(a.startsWith('client:')){const c=clients.find(x=>x.name===a.slice(7));if(c)nexusClientDetails(c);return true}
  if(a.startsWith('bk-run:')){const c=clients.find(x=>x.name===a.slice(7));if(c){c.state='Protected';c.time='Just now';c.reason='';$('dialog').close();renderMain();toast('Simulated a successful file backup for '+c.name+'. No files were copied.')}return true}
  if(a.startsWith('bk-update:')){const c=clients.find(x=>x.name===a.slice(10));if(c){c.update='Current';$('dialog').close();renderMain();toast('Demo update marked current for '+c.name+'.')}return true}
+ return false;
+}
+
+
+/* Nexus recovery centre: design-only netboot.xyz/iPXE transport. */
+const rxMenuOptions=[
+ ['linux','Debian / Ubuntu — ReaR PXE','Planned: client-specific ReaR image and validated blank-disk restore.'],
+ ['windows','Windows — UrBackup Restore','Experimental: current UrBackup media has not been PXE-verified.'],
+ ['arch','Arch / Fedora — Rescue','Research: filesystem, SELinux and encryption compatibility.'],
+ ['tools','netboot.xyz utilities','Optional vetted utility images hosted locally.'],
+ ['exit','Exit / local disk','Return without starting a recovery or changing a drive.']
+];
+function rxBootFilename(){return rxBootFirmware==='BIOS legacy'?'netboot.xyz.kpxe':rxBootFirmware==='UEFI arm64 (research)'?'netboot.xyz-arm64.efi':'netboot.xyz.efi';}
+function rxChoiceInfo(){return rxMenuOptions.find(o=>o[0]===rxMenuSelected)||rxMenuOptions[0];}
+function rxMenuUI(){
+ const selected=rxChoiceInfo();
+ return '<div class="rx-term"><div class="rx-term-head"><span class="rx-term-name">netboot.xyz <span style="color:#8acfff">/ NEXUS RECOVERY</span></span><span class="rx-term-small">iPXE · DEMO</span></div><div class="rx-term-list">'+
+ rxMenuOptions.map(o=>'<button class="rx-term-choice" type="button" aria-pressed="'+(rxMenuSelected===o[0])+'" data-action="rx-choice:'+o[0]+'"><span class="rx-term-arrow">'+(rxMenuSelected===o[0]?'›':'·')+'</span><span style="flex:1">'+esc(o[1])+'</span><span class="rx-term-small">'+(o[0]==='windows'?'EXPERIMENTAL':o[0]==='exit'?'SAFE':'PREVIEW')+'</span></button>').join('')+
+ '</div><div class="rx-term-status"><strong>'+esc(selected[1])+'</strong><div>'+esc(selected[2])+'</div></div><div class="rx-term-footer">Selecting an item previews its purpose. No real boot service or restore operation is connected.</div></div>';
+}
+function rxCompatibility(c){
+ const f=c.family||nexusFamily(c.os);
+ if(f==='macos')return ['Apple recovery only','No generic PC iPXE bare-metal restore','Not applicable'];
+ if(f==='windows')return ['UrBackup PXE candidate','Boot media not yet network-verified','Experimental'];
+ if(f==='arch'||f==='fedora')return ['Profile research','Btrfs/SELinux/bootloader testing required','Research'];
+ return ['ReaR PXE planned','Generate per-client rescue image and test restore','Planned'];
+}
+function rxRow(label,value){return '<div class="rx-status-line"><span class="muted">'+esc(label)+'</span><strong>'+esc(value)+'</strong></div>';}
+function rxProfiles(){
+ const rows=filtered(clients).map(c=>{const info=rxCompatibility(c);
+  return [nexusDevice(c),'<div class="rx-profile-label">'+esc(info[0])+'</div><span class="rx-profile-note">'+esc(info[1])+'</span>',ok(info[2],info[2]!=='Not applicable'),'<button type="button" class="table-action" data-action="rx-client:'+esc(c.name)+'">View</button>'];
+ });
+ return '<div class="rx-matrix">'+table(['Client','Recovery method','PXE status',''],rows)+'</div><div class="rx-footnote">No client has a verified boot image in this design prototype. A completed file backup is not proof of full-system recovery.</div>';
+}
+function nexusRecoveryPage(){
+ const badge=(label,value,desc,ic)=>'<div class="rx-stat"><span>'+icon(ic,16)+esc(label)+'</span><strong>'+esc(value)+'</strong><small>'+esc(desc)+'</small></div>';
+ const hero='<div class="rx-hero">'+icon('network',40)+'<div><div class="rx-hero-title">Network bare-metal recovery</div><div class="rx-hero-desc">netboot.xyz + iPXE deliver the rescue environment.<br>UrBackup and ReaR perform verified restores.</div></div><span class="rx-version">v0.5 · DEMO</span></div>';
+ const summary='<div class="rx-stats">'+badge('Network boot service','Not installed','Optional Nexus DEB module','network')+badge('DHCP configuration','Manual','Never modified automatically','settings')+badge('Verified rescue images','0','No network restore has been tested','shield')+badge('Backup engines','2 candidates','ReaR Linux · UrBackup Windows','backup')+'</div>';
+ const menu=panel('Nexus iPXE boot menu','monitor','<span class="nx-scope-badge">Interactive preview</span>','<div class="panel-body">'+rxMenuUI()+'</div>');
+ const profilePanel=panel('Recovery readiness by computer','shield','<span class="nx-scope-badge">Unverified</span>',rxProfiles());
+ const service=panel('Network boot services','server','<span class="status warn"><span class="dot"></span>Not configured</span>',
+  '<div class="panel-body">'+rxRow('Boot menu','netboot.xyz custom menu')+rxRow('Network mode',rxDHCPMode)+rxRow('Firmware',rxBootFirmware)+rxRow('Boot file (example)',rxBootFilename())+rxRow('Secure Boot','Not verified')+
+  '<div class="rx-buttons" style="margin-top:13px">'+btn('Configure setup','settings','rx-setup',true)+btn('Preview menu','monitor','rx-preview')+'</div></div>');
+ const engines=panel('Restore engines','backup','', '<div class="panel-body">'+rxRow('Debian / Ubuntu','ReaR OUTPUT=PXE planned')+rxRow('Windows','UrBackup PXE experimental')+rxRow('Arch / Fedora','Research required')+rxRow('macOS','Native Apple recovery')+
+  '<div class="rx-buttons" style="margin-top:13px">'+btn('Prepare sample plan','shield','rx-plan')+'</div></div>');
+ const steps=[['Boot from LAN','Start wired computer in PXE mode.'],['Choose rescue','Boot trusted matching rescue media.'],['Confirm target','Authenticate and verify disk identity.'],['Restore and test','Restore, reboot and verify results.']];
+ const workflow=panel('Bare-metal recovery workflow','activity','', '<div class="rx-steps">'+steps.map((v,i)=>'<div class="rx-step"><div class="rx-step-index">'+(i+1)+'</div><strong>'+esc(v[0])+'</strong><small>'+esc(v[1])+'</small></div>').join('')+'</div>');
+ const notes=panel('Before enabling PXE','alert','', '<div class="panel-body" style="font-size:11px;color:var(--muted);line-height:1.65"><p><strong>Wired Ethernet</strong> and a compatible BIOS/UEFI bootloader are required. Rescue images can require more than 4 GB RAM.</p><p><strong>Existing router DHCP:</strong> configure next-server and boot filename only after administrator review. Nexus must not create a competing DHCP service.</p><p><strong>Secure Boot:</strong> compatibility is not yet validated. Do not disable it as a default setup step.</p><p><strong>Disk erasure:</strong> require explicit target-disk identity and confirmation in the rescue environment.</p><p><a href="https://netboot.xyz/docs/quick-start/" rel="noopener noreferrer" target="_blank">netboot.xyz documentation ↗</a> · <a href="https://github.com/edworthy/nexus/blob/main/docs/NETWORK_RECOVERY.md" rel="noopener noreferrer" target="_blank">Nexus recovery design ↗</a></p></div>');
+ return heading('Recovery centre','iPXE network boot, rescue images and full-system recovery readiness.')+
+ '<div class="page-note">'+icon('info',17)+' Prototype only: no running PXE service, no configured DHCP, no verified recovery image and no real disk changes.</div>'+
+ hero+summary+'<div class="rx-layout"><div class="rx-col">'+menu+profilePanel+workflow+'</div><div class="rx-col right">'+service+engines+notes+'</div></div>';
+}
+function rxSetupDialog(){
+ const option=(v,selected)=>'<option '+(v===selected?'selected':'')+'>'+esc(v)+'</option>';
+ dialog('Configure network boot','settings','<p>Preview Nexus network-boot settings. The real module will require router administrator approval and compatibility checks.</p>'+
+ '<div class="field"><label for="rx-dhcp">Boot network mode</label><select id="rx-dhcp" name="mode">'+['Existing router DHCP','iPXE USB bootstrap','ProxyDHCP (advanced / lab only)'].map(v=>option(v,rxDHCPMode)).join('')+'</select></div>'+
+ '<div class="field"><label for="rx-firmware">Client firmware</label><select id="rx-firmware" name="firmware">'+['UEFI x86_64','BIOS legacy','UEFI arm64 (research)'].map(v=>option(v,rxBootFirmware)).join('')+'</select></div>'+
+ '<div class="rx-setup-help">Example current boot filename: <strong>'+esc(rxBootFilename())+'</strong>. The router/DHCP administrator must configure next-server and boot-file-name for the actual subnet and firmware. This demo does not install TFTP or modify DHCP.</div>',
+ 'Save demo settings',d=>{rxDHCPMode=d.mode;rxBootFirmware=d.firmware;renderMain();toast('Saved preview settings; no networking changed.');});
+}
+function rxClientDetails(c){
+ const info=rxCompatibility(c);
+ dialog('Bare-metal recovery compatibility','shield','<div class="bk-details-head">'+nexusOSMark(c.family||nexusFamily(c.os))+'<span><strong>'+esc(c.name)+'</strong><small>'+esc(c.os)+'</small></span></div>'+
+ '<div class="bk-details-grid"><div>Network recovery method<strong>'+esc(info[0])+'</strong></div><div>PXE compatibility<strong>'+esc(info[2])+'</strong></div><div>Rescue image published<strong>No</strong></div><div>Blank-disk restore tested<strong>No</strong></div></div>'+
+ '<div class="rx-setup-help">'+esc(info[1])+'. macOS recovery uses Time Machine or Apple tools; unsupported rescue profiles remain disabled.</div>');
+}
+function rxPlanDialog(){
+ dialog('Prepare recovery plan','backup','<p>Select a computer for a compatibility review. No restore, erase or network operation is performed.</p>'+
+ '<div class="field"><label for="rx-client">Client</label><select id="rx-client" name="client">'+clients.map(c=>'<option '+(rxReviewedClient===c.name?'selected':'')+'>'+esc(c.name)+'</option>').join('')+'</select></div>'+
+ '<div class="rx-setup-help">'+icon('alert',16)+' A real restore must require login and explicit target-disk serial confirmation on the computer being restored.</div>',
+ 'Review recovery route',d=>{rxReviewedClient=d.client;const c=clients.find(v=>v.name===d.client);if(c){$('dialog').close();rxClientDetails(c);return false;}});
+}
+function nexusRecoveryAction(a){
+ if(a.startsWith('rx-choice:')){rxMenuSelected=a.slice(10);if(page==='recovery')renderMain();return true;}
+ if(a==='rx-setup'){rxSetupDialog();return true;}
+ if(a==='rx-preview'){dialog('iPXE boot menu preview','monitor','<p>This menu is a non-booting demonstration of the intended netboot.xyz custom menu.</p>'+rxMenuUI());return true;}
+ if(a==='rx-plan'){rxPlanDialog();return true;}
+ if(a.startsWith('rx-client:')){const c=clients.find(v=>v.name===a.slice(10));if(c)rxClientDetails(c);return true;}
  return false;
 }
 
