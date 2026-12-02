@@ -9,6 +9,9 @@ The requested [UrBackup Linux portable binary download](https://www.urbackup.org
 - **Server on Nexus host:** use upstream **Debian 13 (Trixie) `urbackup-server` .deb**, not a custom source build by default.
 - **Linux backup endpoints:** use upstream **portable Linux binary `.sh` installer**, preserving its server-delivered auto-update capability.
 - **Windows endpoints:** use official UrBackup MSI or EXE installers; use supported server-managed updates.
+- **macOS endpoints:** use the upstream UrBackup macOS PKG (2.5.29 restored support in February 2026), tested on Intel/Apple Silicon; guide users through Full Disk Access. Additionally offer a **separate** Samba Time Machine share (not part of UrBackup).
+- **Arch Linux endpoints:** use the portable Linux binary if UrBackup-managed updates are desired; optional AUR-managed packages must not simultaneously use the portable auto-updater.
+- **Fedora endpoints:** prefer the portable Linux binary; test Btrfs defaults, systemd and SELinux enforcement. Do not presume image/bare-metal support.
 - Do not repackage the portable Linux client as a normal Debian-managed software payload: it has its own updater and we must not have two package managers rewriting its executable.
 - Do not install the **client** on the Nexus server merely to host backups; the server and client are separate products.
 
@@ -20,6 +23,7 @@ The requested [UrBackup Linux portable binary download](https://www.urbackup.org
 | Trixie AMD64 server package | 2.5.38 | https://hndl.urbackup.org/Server/latest/debian/trixie/ |
 | Portable Linux client | 2.5.31 | https://www.urbackup.org/download.html#linux_all_binary |
 | Windows client | 2.5.32 | https://www.urbackup.org/download.html |
+| macOS client | 2.5.29 (restored client support February 2026) | https://www.urbackup.org/2026/02/07/urbackup-client-2.5.29-macos.html |
 
 These version numbers are **examples at this date**, not hardcoded upgrade targets.
 
@@ -50,13 +54,17 @@ Nexus's own `.deb` upgrades and UrBackup server upgrades can be independently sc
 
 ## Client enrolment
 
-Under **Computers & Backup → Add Linux computer**:
+Under **Computers & Backup → Add computer**, choose Windows, macOS, Debian/Ubuntu, Arch Linux or Fedora. For Linux platforms:
 
 1. User chooses LAN or approved remote/VPN connection, architecture and distribution.
 2. Nexus offers a **verified, pinned official UrBackup portable installer**, with an audit-friendly download link. The user installs it with administrator privileges **on the client**, not automatically on arbitrary remote machines.
 3. The official client installer may prompt for a snapshot backend. Show an explanation of supported choices based on filesystem, LVM and boot scheme; don't claim `dm-snapshot` support universally or introduce untested DKMS modules.
 4. After client approval, configure backup paths and schedule; display last successful backup, client version, filesystem/snapshot capability and warnings.
 5. UrBackup's **server-driven signed client updates** handle client binaries. Nexus displays policy and rollout status but does not overwrite client software via `apt` or an independent updater.
+
+**macOS:** provide the upstream PKG and onboarding for Full Disk Access, APFS-related limitations and both architectures. Do not assume the portable Linux auto-update channel applies to macOS. Offer a separate, quota-limited Samba Time Machine destination; its success, storage and restore status must remain distinct from UrBackup.
+
+**Arch/Fedora:** support portable Linux binary enrolment and server-driven updates on both. Arch AUR is an optional alternative with package-manager updates; Fedora requires SELinux/systemd/Btrfs integration tests. See [backup client compatibility matrix](BACKUP_CLIENTS.md) for explicit test profiles.
 
 Suggested update-policy UI:
 - **Notify only** (default for early alpha; allow testing first).
@@ -81,7 +89,11 @@ For a first prototype, link to the official installer rather than constructing a
 - [ ] Version-aware update check and approved server-package upgrade with database backup.
 - [ ] Linux portable installer onboarding and server-driven signed client update exercised on disposable VM.
 - [ ] Windows client enrolment and file/image backup workflow demonstrated.
-- [ ] Debian/Ubuntu Linux file backup and file restore demonstrated.
+- [ ] Debian/Ubuntu, Arch Linux and Fedora file backup and file restore demonstrated.
+- [ ] macOS Intel and Apple Silicon native client file backups and restores validated.
+- [ ] Optional Samba Time Machine share and documented recovery workflow validated independently.
+- [ ] Linux client portable auto-updates verified on Arch and Fedora, including local update policy and conflict-free AUR handling.
+- [ ] Capabilities/test status exposed per OS/filesystem in [BACKUP_CLIENTS.md](BACKUP_CLIENTS.md).
 - [ ] No root web service, no unexpected internet exposure, no mutable/unverified binaries executed.
 - [ ] Backup repository and server database survive Nexus and UrBackup updates.
 - [ ] Test matrix records filesystem and snapshot limitations.
