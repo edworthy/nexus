@@ -68,6 +68,16 @@ The prototype is a **self-contained, interactive design demo**: navigate the tab
 
 > **Historical prototype:** The original artwork and some legacy sample wording still reflect the earlier **HomeServer NX** concept. The interactive console is being migrated to **Project: Nexus** branding and a **Debian 13** host, native Docker, and KVM/libvirt. Its example data does not imply that those integrations are complete.
 
+### Drive Extender — expandable mixed-size disks and balancing
+
+**[Open the interactive Drive Extender demo](https://raw.githack.com/edworthy/nexus/main/docs/prototype/index.html#storage)** · **[Architecture & test plan](docs/DRIVE_EXTENDER.md)** · **[Implementation issue #14](https://github.com/edworthy/nexus/issues/14)**
+
+A new **Storage → Nexus Drive Extender** section previews the WHS-style single storage pool (4 + 8 + 12 TB of different-sized drives), a clickable **+8 TB expansion preview**, a **balancing-plan dialog**, and **folder protection options**.
+
+**Technical plan:** initial pool backend is `mergerfs`, which allocates *new files* using a configurable placement policy. A separate, guarded `mergerfs.balance` job redistributes *existing files*. Optional SnapRAID scheduled parity is for relatively static content, not active VM disks or live backup repositories. Greyhole and a verified file-duplication worker remain candidate approaches for true **1x/2x/3x per-share copies**—these are **not** native mergerfs features.
+
+**Design demo only:** the buttons never mount or modify disks, the copy counts are **not active**, and the 8 TB expansion is illustrative. The initial Debian 13.8 ISO currently includes **no** storage-pooling service; this is the planned Storage 0.4 deliverable.
+
 ### Bare-metal network recovery — Classic Glass v0.5
 
 **[Launch the interactive Nexus Recovery Centre](https://raw.githack.com/edworthy/nexus/main/docs/prototype/index.html#recovery)** · **[Read the network recovery architecture](docs/NETWORK_RECOVERY.md)**
