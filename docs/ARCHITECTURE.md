@@ -1,0 +1,96 @@
+# Project: Nexus — Architecture
+
+**Status:** Proposed. Update as prototypes validate or disprove assumptions.
+
+## Overview
+
+```text
+GNOME launcher (optional)            Any LAN browser
+              \                       /
+               \          HTTPS      /
+                    Nexus Web UI
+                         |
+               Authenticated HTTPS API
+                         |
+                  nexus-core
+        (unprivileged; structured logs)
+           /         |         \
+   Read-only     versioned       audited
+   telemetry     adapters        operations
+      |          /  |  \             |
+ Debian host  UrBackup Samba Docker  privileged helper
+                           libvirt  (allowlisted actions)
+```
+
+The UX must remain usable if Docker, GNOME, UrBackup or KVM is not installed. Services advertise capability discovery (available / not installed / unsupported / error / running).
+
+## Components
+
+### `nexus-web`
+- Static compiled React/TypeScript assets, served locally via the backend or a locked-down proxy.
+- Classic Glass design; contrast and screen-reader support; responsive layout.
+- Typed API client; no root-level credentials or arbitrary command execution.
+- Explicitly label/demo-mode data when displaying fixtures.
+
+### `nexus-core`
+- ASP.NET Core API and orchestration service, systemd-managed.
+- Runs under dedicated `nexus` system account without administrative privileges.
+- SQLite for configuration, setup progress, inventory and audit metadata only.
+- Resource APIs read Linux system interfaces and invoke narrow subsystem adapters.
+- Systemd watchdog/health endpoint and structured, redactable diagnostic export.
+- Versioned APIs; authenticate management actions and restrict remote exposure by default.
+
+### `nexus-helper`
+- Separate privileged service with a fixed allowlist of operations (e.g. query SMART, set Samba share, manage selected services).
+- Unix socket or D-Bus with strict peer authentication and policy checks; no generic run-command endpoint.
+- Request validation, device-path canonicalization, immutable audit entries and explicit consent tokens for destructive operations.
+- Test handling of symlinks, shell metacharacters, race conditions and privilege escalation.
+
+### Packages
+- `homeserver-nexus` = metadata/meta package
+- `nexus-core`, `nexus-web`, `nexus-desktop` = initial packages
+- `nexus-backup`, `nexus-storage`, `nexus-docker`, `nexus-vm` = later opt-in integration packages
+
+Debian packages must specify `Depends`, `Recommends`, `Conflicts` and service behavior accurately. Do **not** embed interactive, destructive disk operations in postinst scripts. Default GNOME installation is supported, but required dependencies must not pull the desktop onto headless installations.
+
+## Backup architecture
+
+1. Nexus discovers and integrates UrBackup via a version-aware service adapter, **not** by directly editing its private database.
+2. Client support varies. Windows file and image workflows must be tested independently from Linux file and snapshot-dependent image workflows.
+3. Recovery is a separate feature with bootable media and validated profiles; Linux recovery uses ReaR workflows where feasible.
+4. VM backups initially use native libvirt/QEMU capabilities or supported guest tools; PBS is evaluated separately rather than assumed to be a drop-in backend.
+5. No single globally deduplicated backup store is promised across UrBackup, ReaR and other optional engines.
+
+## Storage and apps
+
+- Inventory: `/proc`, `/sys`, udev, lsblk, smartmontools, and supported filesystem APIs, with permission boundaries.
+- Shares: Samba and validated POSIX/Windows ACL mapping.
+- Pools: ZFS and, optionally, mergerfs/SnapRAID; separate resilience and backup claims.
+- Containers: Docker Engine + Compose plugin as opt-in module; do not mount unrestricted Docker socket into the frontend. Warn users about host-root-equivalent Docker privileges.
+- VMs: libvirt/QEMU/KVM; validate CPU acceleration and keep console endpoints non-public by default.
+
+## Networking and authentication
+
+- First setup uses a locally constrained bootstrap process or short-lived setup token, never an indefinite default admin password.
+- HTTPS by default, with an explicit LAN access/certificate setup strategy.
+- Protect sessions using secure cookies, SameSite and CSRF defenses; rate-limit authentication.
+- Authorization enforced server-side for reads and writes; log administrative changes without sensitive payloads.
+- No automatic UPnP, WAN publication or cloud registration.
+
+## Test strategy
+
+- Unit: adapters, API schema, policy enforcement and input parsing.
+- Integration: clean Debian 13 GNOME/headless VMs, API/service lifecycle, package upgrade/remove.
+- Security: unprivileged execution, shell/ACL abuse, auth failures and CSRF.
+- Storage: disposable virtual disks only; destructive operations guarded in fixtures.
+- Recovery: isolated Windows/Linux test VMs, blank-disk restore and boot verification.
+- UI: Firefox/Chromium, desktop/mobile, dark/light, keyboard and screen readers.
+- Release: signed artifacts (future), reproducible builds, dependencies/license inventory and migration tests.
+
+## Out of scope for initial release
+
+- HA clustering, Kubernetes, unbounded hardware compatibility.
+- Universal Linux disk image recovery.
+- Writing a new filesystem or backup deduplication engine.
+- Fully remote internet-accessible management by default.
+- Guaranteed 1:1 WHS Drive Extender folder duplication semantics before a validated implementation.
