@@ -27,7 +27,9 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 - [x] Build `nexus-recovery` and `nexus-welcome` DEBs offline and stage in ISO root filesystem.
 - [x] GNOME first-login launcher and local recovery console link.
 - [x] 15 installer and 7 recovery local tests passed.
-- [ ] **Build ISO** on connected Debian 13 host; inspect live-build logs and checksums.
+- [x] B001 source: full Ubuntu 26.04 Docker ISO GitHub Actions workflow; ISO structure/sha256 verifier and non-destructive BIOS/UEFI QEMU screenshot smoke tooling.
+- [x] B001 offline verification: 27 installer/QA tests and 7 recovery service tests passed locally.
+- [ ] **Build ISO** on connected Ubuntu 26.04 or Debian 13 and capture successful live-build logs and SHA-256 structural evidence (no ISO produced in current environment).
 - [ ] **Boot** on disposable x86_64 UEFI and BIOS VMs and validate Calamares installation.
 - [ ] After install verify first-login welcome, service startup, local-only access and APT upgrades.
 - [ ] Audit image signing, Secure Boot support and installer error handling.
