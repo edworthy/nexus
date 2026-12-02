@@ -55,6 +55,13 @@ class PrivateState(unittest.TestCase):
         with self.assertRaises(auth.AuthError):
             self.create_owner()
 
+    def test_partial_tls_identity_refused(self):
+        auth._certificate(self.path)
+        self.assertTrue((self.path / 'https.crt').is_file())
+        (self.path / 'https.key').unlink()
+        with self.assertRaisesRegex(auth.AuthError, 'partial overwrite'):
+            auth._certificate(self.path)
+
     def test_token_rotates_on_service_restart_after_expiry(self):
         original = self.record['token']
         self.now += auth.SETUP_AGE + 1
