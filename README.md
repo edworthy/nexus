@@ -43,7 +43,7 @@ The interactive preview link is served through **RawGitHack**, a third-party sta
 | 0.7 | **Connected** | Off-site copies, notifications, secure remote access and update UX |
 | 1.0 | **Stable** | Installer/update/rollback reliability, recovery test matrix, security review and documentation |
 
-See [the full project plan](docs/PROJECT_PLAN.md), [technical architecture](docs/ARCHITECTURE.md), [delivery roadmap](docs/ROADMAP.md) and [architecture decisions](docs/DECISIONS.md).
+See [the full project plan](docs/PROJECT_PLAN.md), [technical architecture](docs/ARCHITECTURE.md), [delivery roadmap](docs/ROADMAP.md), [UrBackup integration and updates](docs/URBACKUP_INTEGRATION.md) and [architecture decisions](docs/DECISIONS.md).
 
 ## Initial technical design (proposed)
 
