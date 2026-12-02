@@ -6,6 +6,27 @@ Project: Nexus is an in-development, Debian-based home-server management platfor
 
 > **Project status: Planning / pre-alpha.** The architecture, roadmap and integrations in this repository describe intended work, not functionality already implemented. Do not store your only backup in an untested Nexus build.
 
+## First runnable build — Nexus Recovery 0.1.0 (pre-alpha)
+
+**[Source code](services/nexus-recovery/)** · **[Installation and build instructions](services/nexus-recovery/BUILDING.md)** · **[Automated tests](services/nexus-recovery/tests/test_recovery.py)** · **[CI workflow](.github/workflows/recovery-ci.yml)**
+
+The first component is a **buildable Debian `.deb`**, not yet the complete home-server platform. It installs an unprivileged local `systemd` service and a polished read-only Recovery dashboard at **http://127.0.0.1:8765/**, with actual Linux uptime, memory and per-interface traffic counters. A separate safe iPXE menu is served at **http://127.0.0.1:8766/boot.ipxe**.
+
+To build the package on Debian 13:
+
+```bash
+cd services/nexus-recovery
+python3 -m unittest discover -s tests -v
+./packaging/build-deb.sh
+sudo apt install ./dist/nexus-recovery_0.1.0-1_all.deb
+```
+
+**Security and limits:** Both HTTP listeners bind to loopback by default. The admin interface has no login yet and must remain localhost-only (use an SSH tunnel for remote viewing). The boot port can be deliberately bound to a LAN IP, but **Nexus does not install TFTP, alter DHCP, download recovery images or write to disks**. Recovery files are published only when locally approved and SHA-256 verified; no Windows or Linux bare-metal restore is claimed. See the full [build status and instructions](services/nexus-recovery/BUILDING.md).
+
+This component implements the first stage of [network recovery issue #12](https://github.com/edworthy/nexus/issues/12) and supports the future [blank-disk ReaR recovery test #7](https://github.com/edworthy/nexus/issues/7). The rich standalone [Classic Glass prototype](docs/prototype/index.html) remains a **separate** interface demo until the main Nexus Core is implemented.
+
+
+
 ## Classic Glass — interactive console prototype
 
 [![Illustrated preview of the Classic Glass console](docs/prototype/preview.svg)](https://raw.githack.com/edworthy/nexus/main/docs/prototype/index.html)
