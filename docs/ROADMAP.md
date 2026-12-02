@@ -5,7 +5,7 @@ These are **feature gates, not promised release dates**. All phases begin unimpl
 | Version | Codename | Objective | Acceptance gate |
 |---|---|---|---|
 | 0.0 | Foundation | Plan, CI, package design, API contract, threat model | Docs and architecture review complete |
-| 0.1 | Genesis | Installable Debian core and real Glass Console metrics | Clean GNOME/headless Debian install, auth, reboot, upgrade |
+| 0.1 | Genesis | Optional Debian 13.8 GNOME/Calamares ISO + modular DEBs, then secure Nexus Core and real Console | Boot/install/reboot/upgrade in disposable Debian VM; auth and telemetry for Core |
 | 0.2 | Protection | UrBackup managed clients: Windows, macOS, Debian/Ubuntu, Arch and Fedora; optional Time Machine | File restores tested per OS; Windows image test, macOS Time Machine validation |
 | 0.3 | Recovery | Optional netboot.xyz/iPXE PXE service, ReaR Linux and candidate UrBackup Windows recovery, with USB fallback | Network boot + blank-disk restore tested per advertised profile |
 | 0.4 | Storage | SMART, shares and validated pool tools | Zero default disk writes; negative-test destructive flow |
@@ -15,6 +15,21 @@ These are **feature gates, not promised release dates**. All phases begin unimpl
 | 1.0 | Stable | Signed deliveries, docs, reliability and security | Test matrix, repeatable restoration and upgrades |
 
 ## Version 0.1 checklist
+
+### Installer build 0.1.0-alpha1 (separate from Nexus Core)
+
+- [x] Source builder for Debian 13.8 GNOME ISO using upstream live-build.
+- [x] Calamares and Debian d-i live-mode package configuration staged.
+- [x] Build `nexus-recovery` and `nexus-welcome` DEBs offline and stage in ISO root filesystem.
+- [x] GNOME first-login launcher and local recovery console link.
+- [x] 14 installer and 7 recovery local tests passed.
+- [ ] **Build ISO** on connected Debian 13 host; inspect live-build logs and checksums.
+- [ ] **Boot** on disposable x86_64 UEFI and BIOS VMs and validate Calamares installation.
+- [ ] After install verify first-login welcome, service startup, local-only access and APT upgrades.
+- [ ] Audit image signing, Secure Boot support and installer error handling.
+
+See [installer source](../installer/README.md). The alpha is **not** a complete working backup appliance or a verified ISO.
+
 
 - [ ] Define API schema, privilege boundary and first-run auth flow.
 - [ ] Create solution/source scaffold and CI.
