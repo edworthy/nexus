@@ -20,6 +20,12 @@
 - `nexus-helper` (B005): **root-only Unix socket**; Auth/Core do not connect to it; still requires a reviewed owner-to-privilege broker.
 - The following system overview describes a **future connected** implementation, not the working topology. See [B006 QA](B006_QA.md) and [ADR-017](DECISIONS.md).
 
+### B007 Connected Glass and local HTTPS boundary (pre-alpha)
+
+The compiled React/TypeScript Glass Console is a separate optional `nexus-web` DEB with no daemon or credentials. B007-compatible `nexus-auth` serves the UI from `https://localhost:8768/console/` on **loopback only**, with strict static allowlisting and CSP. Account/Core status requests stay on the same HTTPS origin and require B006 sessions and role checks. B004 Core remains an unauthenticated **local-only read-only** service; browser clients never connect directly to port 8767. B005 root Helper remains inaccessible from the web.
+
+The standalone 158 KB Classic Glass demo still has example fixtures; the actual B007 application **never imports them**. Status cards display only what Core reports, with separate unverified, unavailable and unknown labels. Real CPU/network monitoring, Drive Extender and backup integration are later builds. Full Debian installed-VM and browser security QA remain open.
+
 ## Overview
 
 ```text

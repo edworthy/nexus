@@ -57,11 +57,11 @@
 
 | ID | Feature | Target build(s) | Priority | Present state / boundary |
 |---|---|---|---|---|
-| F020 | React/TypeScript connected Classic Glass interface | B007 | Core | Standalone interactive HTML prototype exists |
-| F021 | Responsive GNOME/browser/mobile layouts and dark/light | B007,B041 | Core | Prototype exists |
-| F022 | First-run onboarding and feature setup cards | B006,B007 | Core | B006 console owner bootstrap exists; graphical onboarding/cards require B007 |
-| F023 | True status with age/unknown/unsupported/error badges | B007,B008 | Core | Planned; preview uses samples |
-| F024 | Accessibility, contrast, keyboard/screen reader support | B007,B041 | Core | Unverified |
+| F020 | React/TypeScript connected Classic Glass interface | B007 | Core | Real React source and local Auth/Core capability connection implemented; VM/browser validation pending |
+| F021 | Responsive GNOME/browser/mobile layouts and dark/light | B007,B041 | Core | Responsive light/dark UI source built; real browser/accessibility QA pending |
+| F022 | First-run onboarding and feature setup cards | B006,B007 | Core | B007 graphical login and server-console setup instructions exist; broader setup cards remain planned |
+| F023 | True status with age/unknown/unsupported/error badges | B007,B008 | Core | Authenticated Core states and refresh time visible; B008 real host metrics still pending |
+| F024 | Accessibility, contrast, keyboard/screen reader support | B007,B041 | Core | Focus, semantic labels, skip link, reduced motion provided; actual browser/contrast QA pending |
 | F025 | Action approvals, non-destructive previews and audit history | B005,B007 | Core | Root-only plan/approval/audit protocol implemented; authenticated Glass integration B006/B007 pending |
 
 ### Host health, networking and observability

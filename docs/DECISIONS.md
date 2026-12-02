@@ -127,3 +127,11 @@ See [NETWORK_RECOVERY.md](NETWORK_RECOVERY.md).
 **Why a separate service:** avoids widening the unauthenticated B004 Core API or granting its DynamicUser access to the root-only Helper. B007 can build the visible Glass login experience against a single secure localhost gateway without reusing plaintext credentials.
 
 **Boundaries:** only one initial owner, owners can create/revoke viewer accounts (not additional owners); no MFA/password recovery/FQDN remote access today; account events are ordinary SQLite records and **not immutable**. [B006 source](../services/nexus-auth/README.md) · [QA](B006_QA.md) · [Issue #5](https://github.com/edworthy/nexus/issues/5). Debian installed-VM/security review pending.
+
+## ADR-018 — Connected Classic Glass via same-origin local HTTPS (Accepted at B007, pre-alpha)
+
+**Decision:** the B007 React/TypeScript Console ships as an optional compiled static `nexus-web` Debian package, served over the existing B006 HTTPS Auth origin at `https://localhost:8768/console/`. Auth revision 0.1.0-2 allows only fixed-root HTML and whitelisted compiled JS/CSS under `/console/assets/`, with CSP, no-store, symlink refusal and no arbitrary file paths. The frontend uses B006 credentialled APIs rather than talking to B004 Core or B005 root Helper directly.
+
+**Integrity:** Never present simulated backup, storage, Guardian, restore or network information as live. Render actual Core capability states and explicitly show unknown/unverified/unintegrated/error conditions. The login shell itself is public static content; account information is never compiled into it and all data endpoints require a session.
+
+**Packaging:** the `nexus-web` DEB installs only static files, contains no passwords, sockets, service lifecycle scripts or Node runtime dependency. B007/Auth remain disabled/loopback-only until operator setup. A complete frontend transitive npm lockfile/license audit and browser/installed-VM QA remain required for release. [Source](../web/nexus-web/README.md) · [QA](B007_QA.md) · [Issue #4](https://github.com/edworthy/nexus/issues/4).
