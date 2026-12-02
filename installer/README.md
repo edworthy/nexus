@@ -148,7 +148,7 @@ Debian 13.8 / Trixie GNOME Live ISO
     +-- Debian live-build (ISO image production)
     +-- Debian Calamares (interactive disks, user, bootloader)
     +-- Debian Installer (alternative live installation route)
-    +-- nexus-recovery_0.1.0-2_all.deb
+    +-- nexus-recovery_0.1.0-3_all.deb
     +-- nexus-welcome_0.1.0-1_all.deb
             |
             v
@@ -170,6 +170,23 @@ Later versions can incorporate a signed Nexus APT repository for modular upgrade
 - **`No ISO produced` / `lb build failed`:** inspect `out/nexus-installer/lb-config.log` and `lb-build.log`. An ISO is not considered created until the final SHA-256 file exists.
 - **Rebuilding after a failed live-build run:** a stale `out/nexus-installer/live/` build workspace can interfere with retries. Inspect logs, then clear *only the generated Nexus workspace* and restart (do not erase your source tree or any backup disks).
 - **Root-owned `out/`:** optionally restore file ownership with `sudo chown -R "$USER:$USER" out/nexus-installer`.
+
+## B003 Debian package lifecycle and repeatable builds
+
+**[B003 acceptance checklist](B003_QA.md)** · [Package audit tool](qa/package_audit.py) · [Central release versions](packaging/versions.env)
+
+B003 now uses one pinned version manifest and `SOURCE_DATE_EPOCH` for repeatable Recovery, Welcome and Headless DEBs. The Recovery service has updated Debian-policy-friendly install, upgrade, remove and purge hooks: helpers respect policy-rc.d and services will not start when a systemd runtime is absent (e.g. live-build staging). The upgrade path uses `try-restart` instead of forcibly starting an intentionally stopped service. GNOME autostart and headless login-hint customisations are explicit dpkg conffiles.
+
+To audit generated archives without installing anything:
+
+```bash
+./installer/build-iso.sh --prepare --profile gnome
+./installer/build-iso.sh --prepare --profile headless
+python3 installer/qa/package_audit.py out/nexus-installer/dist/*.deb
+python3 -m unittest discover -s installer/tests -v
+```
+
+The audit detects undeclared `/etc` configuration files, unexpected privileged/special files and insecure default HTTP bindings. B003 is still an **implemented/unverified** stage until real installed Debian 13 VM install/update/remove with deliberately modified configs and rescue data has been demonstrated. This is not a signed APT update repository.
 
 ## Support status
 

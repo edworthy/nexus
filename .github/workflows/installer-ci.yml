@@ -27,6 +27,19 @@ jobs:
           test ! -e "$RUNNER_TEMP/nexus-headless-stage/live-headless/config/package-lists/desktop.list.chroot"
       - name: Validate installer source and package contents
         run: python3 -m unittest discover -s installer/tests -v
+      - name: Audit built Debian package lifecycle and conffiles (no install)
+        run: |
+          python3 installer/qa/package_audit.py \
+            out/nexus-installer/dist/nexus-recovery_0.1.0-3_all.deb \
+            out/nexus-installer/dist/nexus-welcome_0.1.0-1_all.deb \
+            "$RUNNER_TEMP/nexus-headless-stage/dist/nexus-headless_0.1.0-1_all.deb" \
+            --output "$RUNNER_TEMP/nexus-deb-policy.json"
+      - name: Upload package policy audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-deb-policy-audit
+          path: ${{ runner.temp }}/nexus-deb-policy.json
+          if-no-files-found: error
       - name: Validate recovery module
         run: python3 -m unittest discover -s services/nexus-recovery/tests -v
       - name: Upload staged Debian packages

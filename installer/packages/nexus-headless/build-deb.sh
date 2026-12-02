@@ -4,13 +4,17 @@ set -eu
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 OUT=${1:-"$HERE/dist"}
 command -v dpkg-deb >/dev/null 2>&1 || { echo 'Missing dpkg-deb' >&2; exit 2; }
+# Pin the timestamp for byte-identical DEBs when inputs are unchanged.
+. "$HERE/../../packaging/versions.env"
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$NEXUS_BUILD_EPOCH}
+VERSION=$NEXUS_HEADLESS_VERSION
 mkdir -p "$OUT"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 mkdir -p "$TMP/DEBIAN" "$TMP/usr/bin" "$TMP/etc/profile.d" "$TMP/usr/share/doc/nexus-headless"
-cat > "$TMP/DEBIAN/control" <<'CONTROL'
+cat > "$TMP/DEBIAN/control" <<CONTROL
 Package: nexus-headless
-Version: 0.1.0-1
+Version: $VERSION
 Section: admin
 Priority: optional
 Architecture: all
@@ -87,5 +91,5 @@ Actual backup, storage pooling and bare-metal recovery are not connected.
 DOC
 chmod 0755 "$TMP/usr/bin/nexus-status"
 chmod 0644 "$TMP/etc/profile.d/90-nexus-headless.sh"
-dpkg-deb --root-owner-group --build "$TMP" "$OUT/nexus-headless_0.1.0-1_all.deb" >/dev/null
-printf '%s\n' "$OUT/nexus-headless_0.1.0-1_all.deb"
+dpkg-deb --root-owner-group --build "$TMP" "$OUT/nexus-headless_${VERSION}_all.deb" >/dev/null
+printf '%s\n' "$OUT/nexus-headless_${VERSION}_all.deb"

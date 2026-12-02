@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Audit locally built Nexus DEBs without installing them or altering the host."""
+import argparse
+import hashlib
+import io
+import json
+import pathlib
+import subprocess
+import sys
+import tarfile
+
+ETC_ALLOWED = {
+    'nexus-recovery': {'etc/nexus-recovery/config.json', 'etc/nexus-recovery/images.json'},
+    'nexus-welcome': {'etc/xdg/autostart/nexus-welcome.desktop'},
+    'nexus-headless': {'etc/profile.d/90-nexus-headless.sh'},
+}
+
+
+def run(*args):
+    result = subprocess.run(args, capture_output=True, check=True)
+    return result.stdout
+
+
+def members(data):
+    with tarfile.open(fileobj=io.BytesIO(data), mode='r:') as archive:
+        return {member.name.removeprefix('./'): (member, archive.extractfile(member).read() if member.isfile() else None) for member in archive.getmembers()}
+
+
+def audit_package(path):
+    path = pathlib.Path(path)
+    name = run('dpkg-deb', '-f', str(path), 'Package').decode().strip()
+    version = run('dpkg-deb', '-f', str(path), 'Version').decode().strip()
+    architecture = run('dpkg-deb', '-f', str(path), 'Architecture').decode().strip()
+    if name not in ETC_ALLOWED or architecture != 'all' or not version:
+        raise ValueError(f'Unsupported Nexus DEB metadata: {path.name}')
+    control = members(run('dpkg-deb', '--ctrl-tarfile', str(path)))
+    data = members(run('dpkg-deb', '--fsys-tarfile', str(path)))
+    etc_files = set()
+    for target, (member, _) in data.items():
+        segments = pathlib.PurePosixPath(target).parts
+        if target.startswith('/') or '..' in segments:
+            raise ValueError(f'Unsafe package path: {target}')
+        if member.issym() or member.islnk():
+            raise ValueError(f'Unexpected symlink in pre-alpha package: {target}')
+        if member.ischr() or member.isblk() or member.isfifo():
+            raise ValueError(f'Unexpected special file: {target}')
+        if member.mode & 0o6000:
+            raise ValueError(f'SUID/SGID permission forbidden: {target}')
+        if target.startswith('etc/') and member.isfile():
+            etc_files.add(target)
+    if etc_files != ETC_ALLOWED[name]:
+        raise ValueError(f'Unexpected /etc package files: {sorted(etc_files)}')
+    lines = control.get('conffiles', (None, b''))[1]
+    conffiles = set(lines.decode().splitlines()) if lines else set()
+    if conffiles != {'/' + x for x in etc_files}:
+        raise ValueError(f'Conffiles do not match /etc payload for {name}: {sorted(conffiles)}')
+    if name == 'nexus-recovery':
+        if 'lib/systemd/system/nexus-recovery.service' not in data:
+            raise ValueError('Missing recovery systemd service')
+        for script in ('postinst', 'prerm', 'postrm'):
+            if script not in control:
+                raise ValueError(f'Missing recovery lifecycle script: {script}')
+        post = control['postinst'][1].decode()
+        if any(s in post for s in ('systemctl enable --now', 'rm -rf', 'mkfs.', 'wipefs', 'parted ')):
+            raise ValueError('Unsafe Recovery lifecycle script')
+        if 'deb-systemd-invoke try-restart' not in post or '[ -d /run/systemd/system ]' not in post:
+            raise ValueError('Recovery upgrades must not start services inside build chroots')
+        settings = json.loads(data['etc/nexus-recovery/config.json'][1])
+        if settings.get('admin_host') != '127.0.0.1' or settings.get('boot_host') != '127.0.0.1':
+            raise ValueError('Recovery listeners must remain loopback-only by default')
+    return {
+        'package': name, 'version': version, 'architecture': architecture,
+        'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
+        'declared_conffiles': sorted(conffiles), 'file_count': len(data),
+        'service_enabled': None, 'installed_on_host': False,
+    }
+
+
+def main():
+    ap = argparse.ArgumentParser(description='Read-only Nexus DEB package policy auditor')
+    ap.add_argument('debs', nargs='+', type=pathlib.Path)
+    ap.add_argument('--output', type=pathlib.Path)
+    args = ap.parse_args()
+    try:
+        result = {'status': 'pass', 'mode': 'archive_only_no_host_mutation', 'packages': [audit_package(p) for p in args.debs]}
+    except (OSError, KeyError, ValueError, subprocess.CalledProcessError, tarfile.TarError) as exc:
+        print(f'PACKAGE AUDIT FAILED: {exc}', file=sys.stderr)
+        return 2
+    output = json.dumps(result, indent=2, sort_keys=True) + '\n'
+    if args.output:
+        args.output.write_text(output)
+    else:
+        print(output, end='')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

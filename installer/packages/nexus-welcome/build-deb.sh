@@ -4,13 +4,17 @@ set -eu
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 OUT=${1:-"$HERE/dist"}
 command -v dpkg-deb >/dev/null 2>&1 || { echo 'Missing dpkg-deb' >&2; exit 2; }
+# Pin the timestamp for byte-identical DEBs when inputs are unchanged.
+. "$HERE/../../packaging/versions.env"
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$NEXUS_BUILD_EPOCH}
+VERSION=$NEXUS_WELCOME_VERSION
 mkdir -p "$OUT"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 mkdir -p "$TMP/DEBIAN" "$TMP/usr/bin" "$TMP/usr/share/nexus/welcome" "$TMP/usr/share/applications" "$TMP/etc/xdg/autostart" "$TMP/usr/share/doc/nexus-welcome"
-cat > "$TMP/DEBIAN/control" <<'EOF'
+cat > "$TMP/DEBIAN/control" <<EOF
 Package: nexus-welcome
-Version: 0.1.0-1
+Version: $VERSION
 Section: admin
 Priority: optional
 Architecture: all
@@ -20,6 +24,9 @@ Recommends: nexus-recovery
 Description: Nexus GNOME welcome screen and recovery console shortcut
  Provides a non-privileged first-login welcome page and launcher for the
  local Nexus Recovery console. Does not repartition disks or expose services.
+EOF
+cat > "$TMP/DEBIAN/conffiles" <<'EOF'
+/etc/xdg/autostart/nexus-welcome.desktop
 EOF
 cat > "$TMP/usr/bin/nexus-welcome" <<'EOF'
 #!/bin/sh
@@ -78,5 +85,5 @@ EOF
 cp "$HERE/assets/welcome.html" "$TMP/usr/share/nexus/welcome/index.html"
 cp "$HERE/LICENSE-NOTICE.txt" "$TMP/usr/share/doc/nexus-welcome/copyright"
 chmod 0755 "$TMP/usr/bin/nexus-welcome"
-dpkg-deb --root-owner-group --build "$TMP" "$OUT/nexus-welcome_0.1.0-1_all.deb" >/dev/null
-printf '%s\n' "$OUT/nexus-welcome_0.1.0-1_all.deb"
+dpkg-deb --root-owner-group --build "$TMP" "$OUT/nexus-welcome_${VERSION}_all.deb" >/dev/null
+printf '%s\n' "$OUT/nexus-welcome_${VERSION}_all.deb"

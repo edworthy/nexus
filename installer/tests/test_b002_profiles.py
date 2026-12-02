@@ -63,7 +63,7 @@ class ProfileTests(unittest.TestCase):
 
     def test_headless_package_only_selected(self):
         d = self.workspace / 'live-headless/config/packages.chroot'
-        self.assertTrue((d / 'nexus-recovery_0.1.0-2_all.deb').exists())
+        self.assertTrue((d / 'nexus-recovery_0.1.0-3_all.deb').exists())
         self.assertTrue((d / 'nexus-headless_0.1.0-1_all.deb').exists())
         self.assertFalse(list(d.glob('nexus-welcome_*.deb')))
 

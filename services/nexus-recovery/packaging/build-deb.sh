@@ -3,16 +3,19 @@
 set -eu
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 DEST=${1:-"$ROOT/dist"}
-VERSION=0.1.0-2
+# One source of release metadata for all Nexus DEB packages.
+. "$ROOT/../../installer/packaging/versions.env"
+VERSION=$NEXUS_RECOVERY_VERSION
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$NEXUS_BUILD_EPOCH}
 PKG=nexus-recovery
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 mkdir -p "$DEST" "$WORK/DEBIAN" "$WORK/usr/lib/nexus-recovery" "$WORK/usr/share/nexus-recovery" "$WORK/lib/systemd/system" "$WORK/etc/nexus-recovery" "$WORK/var/lib/nexus-recovery/images"
 install -m 0644 "$ROOT/src/nexus_recovery.py" "$WORK/usr/lib/nexus-recovery/nexus_recovery.py"
 install -m 0644 "$ROOT/web/index.html" "$WORK/usr/share/nexus-recovery/index.html"
-cat > "$WORK/DEBIAN/control" <<'EOF'
+cat > "$WORK/DEBIAN/control" <<EOF
 Package: nexus-recovery
-Version: 0.1.0-2
+Version: $VERSION
 Section: admin
 Priority: optional
 Architecture: all
@@ -79,15 +82,27 @@ EOF
 cat > "$WORK/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
-# Respect Debian policy-rc.d and image-building chroots. The helper handles
-# enabling installed services without bypassing invoke-rc.d policy.
+# Standard Debian helpers honour policy-rc.d. Avoid starting a systemd
+# service during live-build, chroots or package-only staging.
 if [ "$1" = configure ]; then
   if command -v deb-systemd-helper >/dev/null 2>&1; then
     deb-systemd-helper unmask nexus-recovery.service >/dev/null || true
-    deb-systemd-helper enable nexus-recovery.service >/dev/null || true
+    if [ -z "${2:-}" ]; then
+      deb-systemd-helper enable nexus-recovery.service >/dev/null || true
+    elif deb-systemd-helper --quiet was-enabled nexus-recovery.service; then
+      deb-systemd-helper enable nexus-recovery.service >/dev/null || true
+    else
+      deb-systemd-helper update-state nexus-recovery.service >/dev/null || true
+    fi
   fi
-  if command -v deb-systemd-invoke >/dev/null 2>&1; then
-    deb-systemd-invoke start nexus-recovery.service || true
+  if [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
+    command -v systemctl >/dev/null 2>&1 && systemctl --system daemon-reload >/dev/null 2>&1 || true
+    if [ -z "${2:-}" ]; then
+      deb-systemd-invoke start nexus-recovery.service >/dev/null || true
+    else
+      # Never auto-start a stopped service during upgrade.
+      deb-systemd-invoke try-restart nexus-recovery.service >/dev/null || true
+    fi
   fi
 fi
 exit 0
@@ -95,18 +110,21 @@ EOF
 cat > "$WORK/DEBIAN/prerm" <<'EOF'
 #!/bin/sh
 set -e
-if [ "$1" = remove ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
-  deb-systemd-invoke stop nexus-recovery.service || true
+if [ "$1" = remove ] && [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
+  deb-systemd-invoke stop nexus-recovery.service >/dev/null || true
 fi
 exit 0
 EOF
 cat > "$WORK/DEBIAN/postrm" <<'EOF'
 #!/bin/sh
 set -e
+if [ "$1" = remove ] && command -v deb-systemd-helper >/dev/null 2>&1; then
+  deb-systemd-helper mask nexus-recovery.service >/dev/null || true
+fi
 if [ "$1" = purge ] && command -v deb-systemd-helper >/dev/null 2>&1; then
   deb-systemd-helper purge nexus-recovery.service >/dev/null || true
 fi
-# Deliberately leave administrator-created recovery images/state for cleanup.
+# Never delete operator-created rescue images from /var/lib/nexus-recovery.
 exit 0
 EOF
 chmod 0755 "$WORK/DEBIAN/postinst" "$WORK/DEBIAN/prerm" "$WORK/DEBIAN/postrm"

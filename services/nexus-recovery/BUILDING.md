@@ -21,7 +21,7 @@ This is the **first source build** of the optional Project: Nexus recovery modul
 ## Install Debian 13
 
 ```sh
-sudo apt install ./nexus-recovery_0.1.0-2_all.deb
+sudo apt install ./nexus-recovery_0.1.0-3_all.deb
 systemctl status nexus-recovery --no-pager
 ```
 
@@ -42,7 +42,7 @@ On Debian 13 (or a Debian-compatible build environment):
 ```sh
 python3 -m unittest discover -s tests -v
 ./packaging/build-deb.sh
-sudo apt install ./dist/nexus-recovery_0.1.0-2_all.deb
+sudo apt install ./dist/nexus-recovery_0.1.0-3_all.deb
 ```
 
 The package requires Python 3.11+ and systemd. It contains no third-party Python packages.

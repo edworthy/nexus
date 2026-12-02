@@ -13,6 +13,8 @@ case "$WORKDIR" in
 esac
 VERSION=0.1.0-alpha1
 BASELINE=13.8.0
+. "$HERE/packaging/versions.env"
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$NEXUS_BUILD_EPOCH}
 
 # B002: distinct ISO variants. Default remains GNOME for B001 compatibility.
 COMMAND=${1:-}
@@ -29,14 +31,14 @@ case "$PROFILE" in
   gnome)
     LIVE="$WORKDIR/live"
     PROFILE_LABEL='GNOME + Calamares'
-    PROFILE_PACKAGE='nexus-welcome_0.1.0-1_all.deb'
+    PROFILE_PACKAGE="nexus-welcome_${NEXUS_WELCOME_VERSION}_all.deb"
     PROFILE_LIST='desktop.list.chroot'
     ISO_VOLUME='NEXUS_13_8'
     ;;
   headless)
     LIVE="$WORKDIR/live-headless"
     PROFILE_LABEL='Headless (Debian Installer, local console first)'
-    PROFILE_PACKAGE='nexus-headless_0.1.0-1_all.deb'
+    PROFILE_PACKAGE="nexus-headless_${NEXUS_HEADLESS_VERSION}_all.deb"
     PROFILE_LIST='headless.list.chroot'
     ISO_VOLUME='NEXUS_H_13_8'
     ;;
@@ -100,6 +102,7 @@ check() {
   test -x "$HERE/packages/nexus-welcome/build-deb.sh"
   test -f "$HERE/packages/nexus-welcome/assets/welcome.html"
   test -x "$HERE/packages/nexus-headless/build-deb.sh"
+  test -f "$HERE/packaging/versions.env"
   test -f "$HERE/package-lists/$PROFILE_LIST"
   test -f "$HERE/package-lists/firmware.list.chroot"
   printf 'OK: Nexus source and local packaging tools available\n'
@@ -117,7 +120,7 @@ prepare() {
     "$HERE/packages/nexus-headless/build-deb.sh" "$DIST"
   fi
   find "$LIVE/config/packages.chroot" -maxdepth 1 -name 'nexus-*.deb' -type f -delete
-  cp "$DIST/nexus-recovery_0.1.0-2_all.deb" "$LIVE/config/packages.chroot/"
+  cp "$DIST/nexus-recovery_${NEXUS_RECOVERY_VERSION}_all.deb" "$LIVE/config/packages.chroot/"
   cp "$DIST/$PROFILE_PACKAGE" "$LIVE/config/packages.chroot/"
   # Remove stale GNOME/headless lists before applying the selected variant.
   find "$LIVE/config/package-lists" -maxdepth 1 -name '*.list.chroot' -type f -delete
@@ -138,7 +141,7 @@ EOF
 Project Nexus installer
 Target: Debian $BASELINE (trixie), amd64, $PROFILE_LABEL
 Profile: $PROFILE
-Nexus components: nexus-recovery 0.1.0-2, $PROFILE_PACKAGE
+Nexus components: nexus-recovery $NEXUS_RECOVERY_VERSION, $PROFILE_PACKAGE
 Output target: $ISO_NAME
 Stage: configuration prepared; ISO is not built until --build succeeds.
 Safety: upstream Debian installer manages all disk selections and confirmations.

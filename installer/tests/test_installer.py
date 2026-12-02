@@ -25,12 +25,12 @@ class InstallerTests(unittest.TestCase):
         cls.tmp.cleanup()
 
     def test_local_packages_built(self):
-        for name in ["nexus-recovery_0.1.0-2_all.deb", "nexus-welcome_0.1.0-1_all.deb"]:
+        for name in ["nexus-recovery_0.1.0-3_all.deb", "nexus-welcome_0.1.0-1_all.deb"]:
             self.assertTrue((self.work / "dist" / name).is_file(), name)
             self.assertTrue((self.work / "live/config/packages.chroot" / name).is_file(), name)
 
     def test_debian_control_metadata(self):
-        for name, debian_revision in [("nexus-recovery", "0.1.0-2"), ("nexus-welcome", "0.1.0-1")]:
+        for name, debian_revision in [("nexus-recovery", "0.1.0-3"), ("nexus-welcome", "0.1.0-1")]:
             result = subprocess.run(
                 ["dpkg-deb", "-f", str(self.work / "dist" / (name + "_" + debian_revision + "_all.deb"))],
                 check=True, capture_output=True, text=True,
@@ -91,7 +91,7 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("http://127.0.0.1:8765/", html)
 
     def test_loopback_admin_only(self):
-        package = str(self.work / "dist/nexus-recovery_0.1.0-2_all.deb")
+        package = str(self.work / "dist/nexus-recovery_0.1.0-3_all.deb")
         config = subprocess.check_output(["dpkg-deb", "--fsys-tarfile", package])
         import io
         import json
@@ -104,7 +104,7 @@ class InstallerTests(unittest.TestCase):
     def test_recovery_maintainer_scripts_respect_debian_service_policy(self):
         import io
         import tarfile
-        package = str(self.work / "dist/nexus-recovery_0.1.0-2_all.deb")
+        package = str(self.work / "dist/nexus-recovery_0.1.0-3_all.deb")
         data = subprocess.check_output(["dpkg-deb", "--ctrl-tarfile", package])
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
             scripts = {name: archive.extractfile("./" + name).read().decode() for name in ("postinst", "prerm", "postrm")}
