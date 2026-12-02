@@ -222,6 +222,7 @@ class Store:
                     return False
                 db.execute('SELECT id FROM users LIMIT 1').fetchone()
                 db.execute('SELECT token_hash FROM sessions LIMIT 1').fetchone()
+                db.execute('SELECT id FROM auth_events LIMIT 1').fetchone()
                 return True
         except (OSError, sqlite3.Error, AuthError):
             return False
@@ -365,6 +366,11 @@ def _certificate(directory):
         os.chmod(cert, 0o600)
     regular_private(key)
     regular_private(cert)
+    check = subprocess.run(['/usr/bin/openssl', 'x509', '-in', str(cert),
+                            '-noout', '-checkend', '0'], capture_output=True,
+                           check=False, timeout=10)
+    if check.returncode:
+        raise AuthError('Local TLS identity expired or invalid; administrator renewal required')
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.options |= ssl.OP_NO_COMPRESSION
