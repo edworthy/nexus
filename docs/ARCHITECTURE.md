@@ -65,7 +65,10 @@ Debian packages must specify `Depends`, `Recommends`, `Conflicts` and service be
 
 - Inventory: `/proc`, `/sys`, udev, lsblk, smartmontools, and supported filesystem APIs, with permission boundaries.
 - Shares: Samba and validated POSIX/Windows ACL mapping.
-- Pools: ZFS and, optionally, mergerfs/SnapRAID; separate resilience and backup claims.
+- **Drive Extender pool (first-class):** mergerfs over separately mounted stable-ID disks; safe new-file placement plus independently initiated/scheduled balance/evacuation worker. Samba shares view the pooled mount.
+- **Protection is optional and separate:** SnapRAID scheduled parity for static/archive files; test Greyhole's per-share Samba duplication vs verified Nexus file-copy worker before offering selectable copy counts. No implied auto-duplication from mergerfs.
+- **Protected high-churn workloads:** evaluate separate ZFS mirror / Btrfs RAID1 volumes for live VMs, databases and active backup repositories. No automatic conversion of existing data disks.
+- [Full Drive Extender design](DRIVE_EXTENDER.md), including disk-level failure gates and capacity accounting.
 - Containers: Docker Engine + Compose plugin as opt-in module; do not mount unrestricted Docker socket into the frontend. Warn users about host-root-equivalent Docker privileges.
 - VMs: libvirt/QEMU/KVM; validate CPU acceleration and keep console endpoints non-public by default.
 
