@@ -1,6 +1,8 @@
 # Nexus Drive Extender — mixed-disk pooling, balancing and protection
 
-**Design status:** Proposed / not implemented. **Baseline:** Debian 13.8 (Trixie). **Date:** 2026-12-02.
+**Design status:** Mixed-disk pooling and live replication are still planned. A read-only Guardian planning engine and interactive policy UI have now been implemented. **Baseline:** Debian 13.8 (Trixie). **Date:** 2026-12-02.
+
+See [Guardian folder protection and Survival Lab](GUARDIAN_PROTECTION.md) and [tested read-only planning CLI](../services/nexus-storage/README.md).
 
 ## Product promise
 
