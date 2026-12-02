@@ -7,7 +7,7 @@
 Recreate the best of the original Windows Home Server (WHS): unattended computer backups, straightforward full-system recovery, shared folders, helpful health notifications and administration understandable to non-specialists. Add Linux, Docker, modern filesystems and KVM guests. Provide one coherent, polished Glass Console, not a collection of unrelated web dashboards.
 
 ### Users and jobs
-- **Household administrator:** can add mixed Windows/Linux computers, see backup freshness, recover a file or machine, and identify failed disks.
+- **Household administrator:** can add Windows, macOS, Debian/Ubuntu, Arch Linux and Fedora computers, see backup freshness, recover files or supported system profiles, and identify failed disks.
 - **Enthusiast:** can add disks/shares, install container apps, run an optional Windows VM, review logs and troubleshoot.
 - **Headless user:** manages the same system from a browser without GNOME.
 
@@ -63,14 +63,18 @@ Recreate the best of the original Windows Home Server (WHS): unattended computer
 
 ### Features
 - Install or detect UrBackup server with a version-aware adapter and documented support boundaries.
-- Enrol supported Windows and Linux clients and show OS, backup policy, last success/failure and job progress.
+- Enrol Windows, macOS, Debian/Ubuntu, Arch Linux and Fedora clients, with OS-specific installers, snapshot capability reporting, update mechanisms and live backup status.
+- On macOS, integrate the official UrBackup client plus an optional separate Samba Time Machine destination; validate both Intel and Apple Silicon.
+- On Arch Linux and Fedora, prefer the upstream portable Linux client for UrBackup-managed updates; document AUR alternative on Arch and Fedora SELinux/Btrfs constraints.
+- Maintain [the backup client matrix](BACKUP_CLIENTS.md) with file, image, recovery and test-status distinctions.
 - Configure file backup schedules and retention with safe defaults.
 - Browse/restore files with test fixtures and verify ownership/permissions.
 - Secure client registration and approval flow; no blind network trust.
 - Storage quota/space-pressure alerts and immutable/offsite strategy design.
 
 ### Done when
-- Windows 11 file + image backup, Linux file backup and restore are reproduced end to end.
+- Windows 11 file + image backup and file backup/restore for Debian/Ubuntu, Arch, Fedora and macOS (Intel and Apple Silicon) are reproduced end to end, with capability limitations documented.
+- A macOS Time Machine destination is validated separately; no universal macOS bare-metal guarantee.
 - Failure to reach clients, missing disks and full repository produce actionable warnings.
 - Backup age and last success shown accurately across time zones and restarts.
 - Source/tool license audit completed and written down.
@@ -142,7 +146,7 @@ Directory names are **proposed**, not existing code.
 | UX | Glass Console + setup wizard | Responsive, accessible, keyboard usable |
 | Security | Auth + privilege boundary | Security review, negative tests |
 | Monitoring | Real hardware API | No simulated production status |
-| Backups | UrBackup adapter | Windows/Linux successful restores |
+| Backups | UrBackup + macOS Time Machine adapter | Windows, macOS, Debian/Ubuntu, Arch and Fedora file restores |
 | Recovery | Rescue media integration | Bare-metal boot test |
 | Storage | Inventory, SMART, Samba | Non-destructive defaults |
 | Applications | Docker integration | Container isolation and upgrades |
