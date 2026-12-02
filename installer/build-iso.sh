@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Nexus Installer -- Debian 13.8 GNOME ISO build pipeline, pre-alpha.
+# Nexus Installer -- Debian 13.8 GNOME and headless ISO builder, pre-alpha.
 # Uses upstream Debian live-build + Calamares. This is NOT a disk installer itself.
 set -euo pipefail
 
@@ -11,15 +11,43 @@ case "$WORKDIR" in
   /*) ;;
   *) WORKDIR="$PWD/$WORKDIR" ;;
 esac
-LIVE="$WORKDIR/live"
-DIST="$WORKDIR/dist"
 VERSION=0.1.0-alpha1
 BASELINE=13.8.0
-ISO_NAME="nexus-${BASELINE}-gnome-amd64-${VERSION}.iso"
+
+# B002: distinct ISO variants. Default remains GNOME for B001 compatibility.
+COMMAND=${1:-}
+if [ "$#" -gt 0 ]; then shift; fi
+PROFILE=gnome
+if [ "${1:-}" = '--profile' ]; then
+  [ "$#" -eq 2 ] || { echo 'Usage: --profile gnome|headless' >&2; exit 2; }
+  PROFILE=$2
+elif [ "$#" -ne 0 ]; then
+  echo 'Unknown builder arguments; use --profile gnome|headless after the action.' >&2
+  exit 2
+fi
+case "$PROFILE" in
+  gnome)
+    LIVE="$WORKDIR/live"
+    PROFILE_LABEL='GNOME + Calamares'
+    PROFILE_PACKAGE='nexus-welcome_0.1.0-1_all.deb'
+    PROFILE_LIST='desktop.list.chroot'
+    ISO_VOLUME='NEXUS_13_8'
+    ;;
+  headless)
+    LIVE="$WORKDIR/live-headless"
+    PROFILE_LABEL='Headless (Debian Installer, local console first)'
+    PROFILE_PACKAGE='nexus-headless_0.1.0-1_all.deb'
+    PROFILE_LIST='headless.list.chroot'
+    ISO_VOLUME='NEXUS_H_13_8'
+    ;;
+  *) echo "Unsupported ISO profile: $PROFILE (choose gnome or headless)" >&2; exit 2 ;;
+esac
+DIST="$WORKDIR/dist"
+ISO_NAME="nexus-${BASELINE}-${PROFILE}-amd64-${VERSION}.iso"
 
 usage() {
   cat <<'EOF'
-Project Nexus ISO builder (Debian 13.8 / trixie)
+Project Nexus ISO builder (Debian 13.8 / trixie; GNOME + headless)
 
 Usage:
   ./installer/build-iso.sh --check            Check local source and packaging tools
@@ -29,6 +57,11 @@ Usage:
   ./installer/build-iso.sh --build            Auto: Ubuntu 26.04 Docker / Debian 13 native
   ./installer/build-iso.sh --build-container  Force isolated Debian 13 Docker builder
   sudo ./installer/build-iso.sh --build-native  Native Debian 13 only (advanced)
+
+All actions accept: --profile gnome|headless (default: gnome)
+Examples:
+  ./installer/build-iso.sh --prepare --profile headless
+  sudo ./installer/build-iso.sh --build --profile headless
 
 Environment:
   NEXUS_WORKDIR=/path/to/workspace  Output (default ./out/nexus-installer)
@@ -45,7 +78,10 @@ have root-equivalent access on the host. The image does not modify DHCP or
 partition disks; Calamares performs interactive installation later.
 
 --build needs Debian mirror connectivity and significant free disk space.
-ISO output: out/nexus-installer/dist/nexus-13.8.0-gnome-amd64-0.1.0-alpha1.iso
+ISO output: out/nexus-installer/dist/nexus-13.8.0-{gnome,headless}-amd64-0.1.0-alpha1.iso
+The headless variant contains no GNOME or Calamares and uses a Debian Installer boot entry.
+SSH is deliberately not installed or enabled by Nexus headless; use its local console.
+Only the upstream Debian Installer asks for users and partitioning.
 The 13.8.0 tag identifies the initial target baseline, not pinned package
 versions; Trixie security and subsequent point-release updates may be present.
 EOF
@@ -63,7 +99,9 @@ check() {
   test -x "$REPO/services/nexus-recovery/packaging/build-deb.sh"
   test -x "$HERE/packages/nexus-welcome/build-deb.sh"
   test -f "$HERE/packages/nexus-welcome/assets/welcome.html"
-  test -f "$HERE/package-lists/desktop.list.chroot"
+  test -x "$HERE/packages/nexus-headless/build-deb.sh"
+  test -f "$HERE/package-lists/$PROFILE_LIST"
+  test -f "$HERE/package-lists/firmware.list.chroot"
   printf 'OK: Nexus source and local packaging tools available\n'
 }
 
@@ -71,13 +109,20 @@ prepare() {
   check
   mkdir -p "$LIVE/config/packages.chroot" "$LIVE/config/package-lists" "$LIVE/config/hooks/live" "$LIVE/config/includes.chroot/etc" "$DIST"
   # Prevent old Debian package revisions from being included in SHA256SUMS.
-  rm -f "$DIST"/nexus-recovery_*.deb "$DIST"/nexus-welcome_*.deb
+  rm -f "$DIST"/nexus-recovery_*.deb "$DIST"/nexus-welcome_*.deb "$DIST"/nexus-headless_*.deb
   "$REPO/services/nexus-recovery/packaging/build-deb.sh" "$DIST"
-  "$HERE/packages/nexus-welcome/build-deb.sh" "$DIST"
+  if [ "$PROFILE" = gnome ]; then
+    "$HERE/packages/nexus-welcome/build-deb.sh" "$DIST"
+  else
+    "$HERE/packages/nexus-headless/build-deb.sh" "$DIST"
+  fi
   find "$LIVE/config/packages.chroot" -maxdepth 1 -name 'nexus-*.deb' -type f -delete
   cp "$DIST/nexus-recovery_0.1.0-2_all.deb" "$LIVE/config/packages.chroot/"
-  cp "$DIST/nexus-welcome_0.1.0-1_all.deb" "$LIVE/config/packages.chroot/"
-  cp "$HERE/package-lists/"*.list.chroot "$LIVE/config/package-lists/"
+  cp "$DIST/$PROFILE_PACKAGE" "$LIVE/config/packages.chroot/"
+  # Remove stale GNOME/headless lists before applying the selected variant.
+  find "$LIVE/config/package-lists" -maxdepth 1 -name '*.list.chroot' -type f -delete
+  cp "$HERE/package-lists/$PROFILE_LIST" "$LIVE/config/package-lists/"
+  cp "$HERE/package-lists/firmware.list.chroot" "$LIVE/config/package-lists/"
   cp "$HERE/hooks/"*.hook.chroot "$LIVE/config/hooks/live/"
   chmod 0755 "$LIVE/config/hooks/live/"*.hook.chroot
   cat > "$LIVE/config/includes.chroot/etc/nexus-release" <<EOF
@@ -85,13 +130,15 @@ NAME="Project Nexus"
 VERSION="$VERSION"
 DEBIAN_BASELINE="$BASELINE"
 DEBIAN_CODENAME="trixie"
+NEXUS_INSTALL_PROFILE="$PROFILE"
 # Debian repositories are rolling point-release updates; this baseline does
 # not imply that package versions remain pinned to a November 2026 snapshot.
 EOF
   cat > "$WORKDIR/BUILD-INFO.txt" <<EOF
 Project Nexus installer
-Target: Debian $BASELINE (trixie), amd64, GNOME + Calamares
-Nexus components: nexus-recovery 0.1.0-2, nexus-welcome 0.1.0-1
+Target: Debian $BASELINE (trixie), amd64, $PROFILE_LABEL
+Profile: $PROFILE
+Nexus components: nexus-recovery 0.1.0-2, $PROFILE_PACKAGE
 Output target: $ISO_NAME
 Stage: configuration prepared; ISO is not built until --build succeeds.
 Safety: upstream Debian installer manages all disk selections and confirmations.
@@ -99,8 +146,8 @@ EOF
   (cd "$DIST" && sha256sum ./*.deb > SHA256SUMS)
   printf '\nPrepared offline installer inputs at %s\n' "$WORKDIR"
   printf 'Nexus packages:\n'; ls -lh "$DIST/"*.deb
-  printf 'To create ISO on Ubuntu 26.04: %s --build (Docker required)\n' "$0"
-  printf 'To create ISO on Debian 13: sudo %s --build\n' "$0"
+  printf 'To create ISO on Ubuntu 26.04: %s --build --profile %s (Docker required)\n' "$0" "$PROFILE"
+  printf 'To create ISO on Debian 13: sudo %s --build --profile %s\n' "$0" "$PROFILE"
 }
 
 # The native branch is deliberately restricted to Debian 13. It must never
@@ -128,7 +175,7 @@ container_build() {
   work_abs=$(cd "$WORKDIR" && pwd -P)
   repo_abs=$(cd "$REPO" && pwd -P)
   img=${NEXUS_DOCKER_TAG:-local/nexus-iso-builder:trixie}
-  printf 'Building Nexus ISO from Ubuntu using Debian 13 Docker environment.\n'
+  printf 'Building Nexus %s ISO from Ubuntu using Debian 13 Docker environment.\n' "$PROFILE"
   printf 'Source: %s\nWorkspace: %s\nImage: %s\n' "$repo_abs" "$work_abs" "$img"
   # Package download cache is in Docker layers for fast incremental builds.
   docker build --tag "$img" --file "$HERE/container/Dockerfile" "$HERE/container"
@@ -140,7 +187,7 @@ container_build() {
     --env NEXUS_WORKDIR=/nexus-work \
     --env DEBIAN_FRONTEND=noninteractive \
     --workdir /nexus-src \
-    "$img" /nexus-src/installer/build-iso.sh --build-native
+    "$img" /nexus-src/installer/build-iso.sh --build-native --profile "$PROFILE"
   # A successful Docker exit is not proof of an ISO. Fail closed if no file,
   # checksum or structural evidence was actually produced.
   if [ ! -f "$DIST/$ISO_NAME" ] || [ ! -f "$DIST/$ISO_NAME.sha256" ] || [ ! -f "$DIST/$ISO_NAME.qa.json" ]; then
@@ -153,7 +200,7 @@ container_build() {
 }
 
 doctor() {
-  printf 'Host: %s\n' "$(host_os)"
+  printf 'Host: %s\nProfile: %s (%s)\n' "$(host_os)" "$PROFILE" "$PROFILE_LABEL"
   case "$(host_os)" in
     ubuntu:resolute)
       printf 'Backend: Docker running Debian 13 / Trixie\n'
@@ -222,10 +269,10 @@ build_iso() {
       --apt-recommends true \
       --iso-application 'Project Nexus' \
       --iso-publisher 'Project Nexus' \
-      --iso-volume 'NEXUS_13_8' \
+      --iso-volume "$ISO_VOLUME" \
       --bootappend-live 'boot=live components' \
       > "$WORKDIR/lb-config.log" 2>&1
-    printf 'Building Debian GNOME ISO; see %s/lb-build.log\n' "$WORKDIR"
+    printf 'Building Debian %s ISO; see %s/lb-build.log\n' "$PROFILE" "$WORKDIR"
     if ! lb build > "$WORKDIR/lb-build.log" 2>&1; then
       echo 'live-build failed. Last build messages:' >&2
       tail -n 45 "$WORKDIR/lb-build.log" >&2
@@ -242,7 +289,7 @@ build_iso() {
   printf 'Verify using: sha256sum -c %s.sha256\n' "$DIST/$ISO_NAME"
 }
 
-case "${1:-}" in
+case "$COMMAND" in
   --check) check ;;
   --prepare) prepare ;;
   --doctor) doctor ;;

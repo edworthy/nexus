@@ -1,4 +1,4 @@
-# Project: Nexus — Debian 13.8 GNOME Installer (initial build)
+# Project: Nexus — Debian 13.8 GNOME + Headless Installer (pre-alpha)
 
 **Release:** Nexus ISO 0.1.0-alpha1, based on **Debian 13.8 / Trixie**. Debian's official point release was published 2026-11-21.
 
@@ -8,6 +8,25 @@ This is the **B001 full-ISO builder**, not a validated installer release. The pr
 - `nexus-welcome`: GNOME launcher and first-login welcome page, displaying actual development status.
 
 Nexus Core/UrBackup/ZFS/Docker/KVM are **planned optional components** and not present in this first image. Only the **official Debian installer** handles disk partitioning and user creation. Nexus scripts perform no unattended disk writes and no DHCP/network changes.
+
+## Installation profiles (B002)
+
+The default is unchanged for compatibility with B001:
+
+| Profile | Installation path | Installed Nexus packages | Remote access by default |
+|---|---|---|---|
+| `gnome` | GNOME live desktop, Calamares, Debian Installer on ISO | `nexus-recovery`, `nexus-welcome` | Local recovery HTTP on `127.0.0.1` only |
+| `headless` | Text-console live environment and separate Debian Installer boot menu | `nexus-recovery`, `nexus-headless` | No SSH server, local recovery HTTP on `127.0.0.1` only |
+
+Use `--profile headless` after any existing build action:
+
+```bash
+./installer/build-iso.sh --prepare --profile headless
+sudo ./installer/build-iso.sh --build --profile headless
+sudo ./installer/build-iso.sh --verify-iso --profile headless
+```
+
+Both ISO variants share `out/nexus-installer/dist/`, but use separate `live/` and `live-headless/` staging trees. The headless build does not contain Calamares or a graphical desktop; select the upstream Debian Installer menu entry at boot to create the user and choose the target disk. SSH is intentionally **not enabled**: manage initially using the local console and use `nexus-status` for diagnostics. See [B002 acceptance/QA guide](B002_QA.md). Neither profile has passed complete physical/VM installation acceptance yet.
 
 ## Builder machine — Ubuntu 26.04 or Debian 13
 
@@ -173,3 +192,7 @@ Later versions can incorporate a signed Nexus APT repository for modular upgrade
 - [Debian Live Manual](https://live-team.pages.debian.net/live-manual/html/live-manual/)
 - [Debian Calamares settings package](https://packages.debian.org/trixie/calamares-settings-debian)
 - [Recovery project specification](../docs/NETWORK_RECOVERY.md)
+
+## B002 headless acceptance
+
+The new console-first installation path has passed offline source/package staging tests, not an actual installed-system QA run. [Review all mandatory BIOS/UEFI checks](B002_QA.md) before considering the headless path supported.

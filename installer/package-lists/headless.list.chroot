@@ -1,0 +1,18 @@
+# B002: console-first Debian live image, installed through Debian Installer.
+# No GNOME, Calamares, graphical login, network SSH daemon or automatic remote API.
+# The admin interface remains on localhost until a future authenticated Core exists.
+systemd-sysv
+linux-image-amd64
+live-boot
+live-config
+live-config-systemd
+sudo
+network-manager
+ca-certificates
+curl
+iproute2
+smartmontools
+console-setup
+keyboard-configuration
+less
+vim-tiny

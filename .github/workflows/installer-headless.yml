@@ -1,0 +1,122 @@
+name: Nexus B002 headless Debian 13 ISO build
+# Run once when the workflow is introduced, then on demand for validation.
+# Package-only CI covers ordinary commits; this job downloads the full distro.
+on:
+  push:
+    paths:
+      - '.github/workflows/installer-headless.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexus-b002-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  headless-iso:
+    name: Build Debian 13 headless ISO on Ubuntu 26.04
+    runs-on: ubuntu-26.04
+    timeout-minutes: 180
+    steps:
+      - name: Check out Nexus
+        uses: actions/checkout@v4
+
+      - name: Free ephemeral runner disk space
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h /
+          # Remove preinstalled SDKs only on the disposable GitHub runner.
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache
+          sudo docker system prune -af || true
+          df -h /
+
+      - name: Test both installer profiles and package contents
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s installer/tests -v
+          python3 -m unittest discover -s services/nexus-recovery/tests -v
+          ./installer/build-iso.sh --prepare --profile headless
+          test -s out/nexus-installer/live-headless/config/packages.chroot/nexus-headless_0.1.0-1_all.deb
+          test ! -e out/nexus-installer/live-headless/config/package-lists/desktop.list.chroot
+
+      - name: Ensure Docker and image inspection tools are available
+        run: |
+          set -euo pipefail
+          if ! command -v docker >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y docker.io
+          fi
+          sudo systemctl start docker
+          sudo docker info >/dev/null
+          if ! command -v xorriso >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y xorriso
+          fi
+
+      - name: Build real Debian 13 headless ISO via Debian 13 container
+        timeout-minutes: 150
+        run: |
+          set -euo pipefail
+          sudo ./installer/build-iso.sh --build --profile headless
+
+      - name: Verify structural boot records and checksum
+        run: |
+          set -euo pipefail
+          ISO=out/nexus-installer/dist/nexus-13.8.0-headless-amd64-0.1.0-alpha1.iso
+          sudo chown -R "$(id -un):$(id -gn)" out/nexus-installer/dist
+          (cd out/nexus-installer/dist && sha256sum -c "${ISO##*/}.sha256")
+          python3 installer/qa/verify_iso.py "$ISO" --output "${ISO}.qa.json"
+          python3 - "$ISO" <<'PY'
+          import json, sys
+          obj = json.load(open(sys.argv[1] + '.qa.json'))
+          assert obj['result'] == 'iso_structure_and_hash_verified'
+          assert obj['bios_boot_entry'] and obj['uefi_boot_entry']
+          assert obj['calamares_install_test_passed'] is False
+          PY
+          df -h /
+
+      - name: Install disposable VM boot-test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf
+
+      # Screenshots only; not proof that d-i completed a disk installation.
+      - name: Preliminary BIOS and UEFI boot-screen smoke test
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          ISO=out/nexus-installer/dist/nexus-13.8.0-headless-amd64-0.1.0-alpha1.iso
+          mkdir -p out/nexus-installer/boot-smoke-headless
+          python3 installer/qa/boot_smoke.py "$ISO" --firmware bios --wait 45 --out out/nexus-installer/boot-smoke-headless
+          python3 installer/qa/boot_smoke.py "$ISO" --firmware uefi --wait 45 --out out/nexus-installer/boot-smoke-headless
+
+      - name: Upload headless ISO, checksum and QA report
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-b002-debian-13.8-headless-iso
+          path: |
+            out/nexus-installer/dist/*headless*.iso
+            out/nexus-installer/dist/*headless*.iso.sha256
+            out/nexus-installer/dist/*headless*.iso.qa.json
+            out/nexus-installer/dist/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 5
+          compression-level: 0
+
+      - name: Upload build logs and optional firmware screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-b002-headless-build-diagnostics
+          path: |
+            out/nexus-installer/BUILD-INFO.txt
+            out/nexus-installer/lb-config.log
+            out/nexus-installer/lb-build.log
+            out/nexus-installer/boot-smoke-headless/*
+          if-no-files-found: warn
+          retention-days: 7

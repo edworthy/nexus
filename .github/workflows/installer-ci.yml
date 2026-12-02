@@ -20,6 +20,11 @@ jobs:
           bash -n installer/build-iso.sh
           ./installer/build-iso.sh --check
           ./installer/build-iso.sh --prepare
+      - name: Stage headless profile independently (no ISO, no root)
+        run: |
+          NEXUS_WORKDIR="$RUNNER_TEMP/nexus-headless-stage" ./installer/build-iso.sh --prepare --profile headless
+          test -s "$RUNNER_TEMP/nexus-headless-stage/dist/nexus-headless_0.1.0-1_all.deb"
+          test ! -e "$RUNNER_TEMP/nexus-headless-stage/live-headless/config/package-lists/desktop.list.chroot"
       - name: Validate installer source and package contents
         run: python3 -m unittest discover -s installer/tests -v
       - name: Validate recovery module
@@ -28,5 +33,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: nexus-test-debs
-          path: out/nexus-installer/dist/*.deb
+          path: |
+            out/nexus-installer/dist/*.deb
+            ${{ runner.temp }}/nexus-headless-stage/dist/nexus-headless_*.deb
           if-no-files-found: error
