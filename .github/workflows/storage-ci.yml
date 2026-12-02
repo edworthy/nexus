@@ -1,0 +1,26 @@
+name: Nexus storage policy planner CI
+on:
+  push:
+    paths:
+      - 'services/nexus-storage/**'
+      - '.github/workflows/storage-ci.yml'
+  pull_request:
+    paths:
+      - 'services/nexus-storage/**'
+      - '.github/workflows/storage-ci.yml'
+permissions:
+  contents: read
+jobs:
+  policy-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify Python syntax
+        run: python3 -m py_compile services/nexus-storage/policy_engine.py
+      - name: Test read-only policy engine
+        run: python3 -m unittest discover -s services/nexus-storage/tests -v
+      - name: Simulate a failed disk and extra capacity
+        run: |
+          python3 services/nexus-storage/policy_engine.py services/nexus-storage/sample-inventory.json --fail-drive drive-4tb > /tmp/nexus-lost-drive.json
+          python3 services/nexus-storage/policy_engine.py services/nexus-storage/sample-inventory.json --add-gib 8192 > /tmp/nexus-new-drive.json
+          python3 -c "import json; x=json.load(open('/tmp/nexus-lost-drive.json')); assert x['mode']=='dry_run_only'; assert not x['recovery_tested']"

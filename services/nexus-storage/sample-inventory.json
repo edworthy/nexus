@@ -1,0 +1,79 @@
+{
+  "drives": [
+    {
+      "id": "drive-4tb",
+      "physical_id": "wwn-example-4tb",
+      "capacity_gib": 4096,
+      "used_gib": 2600,
+      "reserve_gib": 128,
+      "healthy": true,
+      "mounted": true
+    },
+    {
+      "id": "drive-8tb",
+      "physical_id": "wwn-example-8tb",
+      "capacity_gib": 8192,
+      "used_gib": 5100,
+      "reserve_gib": 256,
+      "healthy": true,
+      "mounted": true
+    },
+    {
+      "id": "drive-12tb",
+      "physical_id": "wwn-example-12tb",
+      "capacity_gib": 12288,
+      "used_gib": 7600,
+      "reserve_gib": 256,
+      "healthy": true,
+      "mounted": true
+    }
+  ],
+  "folders": [
+    {
+      "name": "Family photos",
+      "size_gib": 800,
+      "copies": 3,
+      "observed_on": [
+        "drive-4tb",
+        "drive-8tb"
+      ],
+      "priority": "critical"
+    },
+    {
+      "name": "Documents",
+      "size_gib": 160,
+      "copies": 2,
+      "observed_on": [
+        "drive-4tb"
+      ],
+      "priority": "critical"
+    },
+    {
+      "name": "Media",
+      "size_gib": 2600,
+      "copies": 1,
+      "observed_on": [
+        "drive-12tb"
+      ],
+      "priority": "archive"
+    },
+    {
+      "name": "Family videos",
+      "size_gib": 980,
+      "copies": 2,
+      "observed_on": [
+        "drive-8tb"
+      ],
+      "priority": "normal"
+    },
+    {
+      "name": "Computer backups",
+      "size_gib": 1400,
+      "copies": 1,
+      "observed_on": [
+        "drive-12tb"
+      ],
+      "priority": "normal"
+    }
+  ]
+}
