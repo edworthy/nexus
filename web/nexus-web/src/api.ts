@@ -26,6 +26,12 @@ export type NetworkHistory = {api_version:'v1';source:'linux_proc_net_dev';scope
   status:'available'|'collecting'|'unavailable';period:'24h'|'7d';sampled_at:string;resolution_seconds:number;
   aggregate:'physical_nics_only';points:NetworkBucket[]};
 
+export type DiskInventory = { api_version:'v1'; source:'linux_sysfs_read_only'; scope:'nexus_host_block_devices_only';
+  data_simulated:false; status:'available'|'unavailable'; sampled_at:string; device_count:number; smart_monitoring:string;
+  disks:Array<{name:string;stable_id:string|null;identity_status:string;wwid:string|null;serial:string|null;
+  model:string|null;vendor:string|null;capacity_bytes:number|null;media:string;read_only:boolean|null;removable:boolean|null;
+  partitions:Array<{name:string;number:number|null;size_bytes:number|null;filesystem:string;mount_status:string}>;
+  smart:{status:string;health:string;temperature_c:number|null;reason:string};assignment:string;eligible_for_pool:false}> };
 export type RedactedDiagnostics = { format: 'nexus-redacted-support-bundle-v1'; contains_secrets: false;
   contains_network_identifiers: false; telemetry: HostTelemetry; generated_at: string };
 
@@ -67,6 +73,7 @@ export const api = {
   password: (csrf: string, current_password: string, new_password: string) => request<{ status: string }>('auth/password', 'POST', { current_password, new_password }, csrf),
   capabilities: () => request<CapabilitiesReply>('private/capabilities'),
   metrics: () => request<HostTelemetry>('private/metrics'),
+  disks: () => request<DiskInventory>('private/disks'),
   diagnostics: () => request<RedactedDiagnostics>('private/diagnostics'),
   networkLive: () => request<NetworkLive>('private/network/live'),
   networkHistory: (period: '24h'|'7d') => request<NetworkHistory>(`private/network/history/${period}`),
