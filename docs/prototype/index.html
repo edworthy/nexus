@@ -448,7 +448,7 @@ function render(){
 
 function navigate(p){
   if(!['settings',...modules.map(x=>x[0])].includes(p))return;
-  page=p;filter='';render();$('main').classList.remove('page-enter');void $('main').offsetWidth;$('main').classList.add('page-enter');
+  page=p;filter='';if(window.location.hash.slice(1)!==p)window.location.hash=p;render();$('main').classList.remove('page-enter');void $('main').offsetWidth;$('main').classList.add('page-enter');
   if(!$('dialog').open)$('main').querySelector('h1').focus({preventScroll:true});
   window.scrollTo({top:0,behavior:'instant'});
 }
@@ -504,7 +504,7 @@ $('theme-button').onclick=()=>setTheme(theme==='light'?'dark':'light');
 $('dialog').addEventListener('close',restoreDialogFocus);
 $('footer').innerHTML=`<span class="footer-item"><span class="dot" aria-hidden="true"></span> Design preview</span><span class="footer-item">${icon('disk',12)} Storage balanced</span><span class="footer-item" id="footer-health"></span><span class="spacer"></span><span id="footer-host" class="footer-host">NEXUS-HOME · 192.168.1.50</span><span>Classic Glass · v0.3</span>`;
 let savedTheme='light';try{savedTheme=localStorage.getItem('nx-console-theme')||'light'}catch{}
-setTheme(savedTheme);render();
+setTheme(savedTheme);const initialPage=window.location.hash.slice(1);if(['settings',...modules.map(x=>x[0])].includes(initialPage))page=initialPage;render();
 
 </script>
 </body>
