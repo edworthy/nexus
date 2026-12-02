@@ -14,6 +14,7 @@ ETC_ALLOWED = {
     'nexus-welcome': {'etc/xdg/autostart/nexus-welcome.desktop'},
     'nexus-headless': {'etc/profile.d/90-nexus-headless.sh'},
     'nexus-core': {'etc/nexus-core/config.json'},
+    'nexus-helper': {'etc/nexus-helper/config.json'},
 }
 
 
@@ -64,7 +65,7 @@ def audit_package(path):
             if script not in control:
                 raise ValueError(f'Missing Core lifecycle script: {script}')
             body = control[script][1].decode()
-            if any(s in body for s in ('rm -rf', 'mkfs.', 'wipefs', 'parted ', 'systemctl enable --now')):
+            if any(v in body for v in ('rm -rf', 'mkfs.', 'wipefs', 'parted ', 'systemctl enable --now')):
                 raise ValueError('Unsafe Core lifecycle script')
         post = control['postinst'][1].decode()
         if 'deb-systemd-invoke try-restart' not in post or '[ -d /run/systemd/system ]' not in post:
@@ -90,6 +91,28 @@ def audit_package(path):
         settings = json.loads(data['etc/nexus-recovery/config.json'][1])
         if settings.get('admin_host') != '127.0.0.1' or settings.get('boot_host') != '127.0.0.1':
             raise ValueError('Recovery listeners must remain loopback-only by default')
+    if name == 'nexus-helper':
+        if 'lib/systemd/system/nexus-helper.service' not in data:
+            raise ValueError('Missing helper systemd unit')
+        unit = data['lib/systemd/system/nexus-helper.service'][1].decode()
+        for required in ('User=root', 'RuntimeDirectoryMode=0700', 'LogsDirectoryMode=0700',
+                         'RestrictAddressFamilies=AF_UNIX', 'ProtectSystem=strict',
+                         'CapabilityBoundingSet=', 'UMask=0077'):
+            if required not in unit:
+                raise ValueError('Missing helper hardening: ' + required)
+        for script in ('postinst', 'prerm', 'postrm'):
+            if script not in control:
+                raise ValueError('Missing helper lifecycle script ' + script)
+        post = control['postinst'][1].decode()
+        if any(bad in post for bad in ('deb-systemd-invoke start', 'systemctl enable --now',
+                                      'mkfs.', 'wipefs', 'parted ', 'rm -rf')):
+            raise ValueError('Helper auto-start or dangerous installer action forbidden')
+        config = json.loads(data['etc/nexus-helper/config.json'][1])
+        if config != {'socket_path': '/run/nexus-helper/control.sock',
+                      'audit_path': '/var/log/nexus-helper/audit.jsonl'}:
+            raise ValueError('Helper path or action policy changed')
+        if 'usr/bin/nexus-helperctl' not in data:
+            raise ValueError('Missing operator CLI')
     return {
         'package': name, 'version': version, 'architecture': architecture,
         'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),

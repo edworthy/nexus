@@ -1,0 +1,43 @@
+name: Nexus Secure Operations B005 checks
+on:
+  push:
+    paths:
+      - 'services/nexus-helper/**'
+      - 'installer/packaging/versions.env'
+      - 'installer/qa/package_audit.py'
+      - '.github/workflows/helper-ci.yml'
+  pull_request:
+    paths:
+      - 'services/nexus-helper/**'
+      - 'installer/packaging/versions.env'
+      - 'installer/qa/package_audit.py'
+      - '.github/workflows/helper-ci.yml'
+permissions:
+  contents: read
+jobs:
+  helper-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit, adversarial protocol and real Unix socket tests (no systemctl actions)
+        run: |
+          python3 -m py_compile services/nexus-helper/src/nexus_helper.py services/nexus-helper/src/nexus_helperctl.py
+          python3 -m unittest discover -s services/nexus-helper/tests -v
+      - name: Core API B004 regressions remain green
+        run: python3 -m unittest discover -s services/nexus-core/tests -v
+      - name: Build and inspect Debian package without installing it
+        run: |
+          mkdir -p "$RUNNER_TEMP/helper-build"
+          sh services/nexus-helper/packaging/build-deb.sh "$RUNNER_TEMP/helper-build"
+          python3 installer/qa/package_audit.py "$RUNNER_TEMP/helper-build/nexus-helper_0.1.0-1_all.deb"
+      - name: Rebuild and compare archive bytes
+        run: |
+          mkdir -p "$RUNNER_TEMP/helper-second"
+          sh services/nexus-helper/packaging/build-deb.sh "$RUNNER_TEMP/helper-second"
+          cmp "$RUNNER_TEMP/helper-build/nexus-helper_0.1.0-1_all.deb" "$RUNNER_TEMP/helper-second/nexus-helper_0.1.0-1_all.deb"
+      - name: Upload pre-alpha helper package for disposable Debian VM
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-helper-B005-prealpha
+          path: ${{ runner.temp }}/helper-build/nexus-helper_0.1.0-1_all.deb
+          if-no-files-found: error
