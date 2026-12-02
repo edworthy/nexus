@@ -36,6 +36,19 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 See [installer source](../installer/README.md). The alpha is **not** a complete working backup appliance or a verified ISO.
 
+### B002 installer profiles — implementation in progress
+
+- [x] Add `--profile gnome|headless` to existing actions, with GNOME still the default.
+- [x] Separate headless Debian live-build package list and staging directory; console-first Debian Installer path with no Calamares/GNOME package selection.
+- [x] Build `nexus-headless_0.1.0-1_all.deb`: local login hint and read-only `nexus-status`; no SSH server or default Nexus credentials.
+- [x] Add headless full ISO Ubuntu 26.04 Actions workflow and fail-closed QA artifacts.
+- [x] 42 installer/profile and 7 recovery offline tests passed.
+- [ ] Build and structurally validate a real headless ISO, then boot and install to disposable BIOS and UEFI VMs.
+- [ ] Reboot installed headless Debian, verify service, status CLI, APT and no unauthorized remote listeners.
+- [ ] Complete B001 acceptance before B002 can be signed off.
+
+[Detailed B002 test gates](../installer/B002_QA.md) · [Issue #17](https://github.com/edworthy/nexus/issues/17).
+
 
 - [ ] Define API schema, privilege boundary and first-run auth flow.
 - [ ] Create solution/source scaffold and CI.

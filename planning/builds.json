@@ -70,10 +70,11 @@
       ],
       "deliverable": "GNOME welcome and browser launch; add supported headless installer/package path without pulling a desktop.",
       "acceptance_gate": "Both profiles reboot into services and owner-onboarding entry; headless dependency audit clean.",
-      "tracking_issue": 13,
-      "status": "planned",
-      "evidence_url": null,
-      "artifact_url": null
+      "tracking_issue": 17,
+      "status": "implemented_unverified",
+      "evidence_url": "https://github.com/edworthy/nexus/blob/main/installer/B002_QA.md",
+      "artifact_url": null,
+      "implementation_note": "GNOME/headless separate source profiles and console package committed. 42 installer/profile checks and 7 recovery checks passed offline; actual ISO and BIOS/UEFI install/reboot and B001 prerequisite remain unverified."
     },
     {
       "id": "B003",

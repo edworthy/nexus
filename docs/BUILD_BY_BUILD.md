@@ -29,7 +29,7 @@ A build only becomes **Done** when its PR/commit, versioned source, artefact(s),
 | Build | Release train | Work item | Depends on | Completion evidence | Existing issue |
 |---|---|---|---|---|---|
 | **B001** | 0.1 | Full Debian 13.8 ISO and boot proof | Baseline | Boot+install+reboot succeed on blank qcow2 in both firmware modes; no modifications to host disks. | [#13](https://github.com/edworthy/nexus/issues/13) |
-| **B002** | 0.1 | Desktop and headless install profiles | B001 | Both profiles reboot into services and owner-onboarding entry; headless dependency audit clean. | [#13](https://github.com/edworthy/nexus/issues/13) |
+| **B002** | 0.1 | Desktop and headless install profiles | B001 | Both profiles reboot into services and owner-onboarding entry; headless dependency audit clean. | [#17](https://github.com/edworthy/nexus/issues/17) |
 | **B003** | 0.1 | Safe DEB lifecycle and reproducible build chain | B001 | Fresh install/upgrade/remove in VM preserves user data; no service start in image chroot, no unintended disk changes. | [#3](https://github.com/edworthy/nexus/issues/3) |
 | **B004** | 0.1 | Nexus Core technology decision and API skeleton | B003 | API contract/schema tests, cold start/reboot, missing modules gracefully reported. | [#2](https://github.com/edworthy/nexus/issues/2) |
 | **B005** | 0.1 | Narrow privileged helper and audited actions | B004 | Negative tests reject arbitrary commands, symlink/UUID substitutions and unauthorised writes. | [#2](https://github.com/edworthy/nexus/issues/2) |
@@ -78,7 +78,7 @@ Get a usable Debian installation with secure Core, local administration, real te
 
 #### B001 — Full Debian 13.8 ISO and boot proof
 
-**Depends on:** Baseline · **Tracking:** [#13](https://github.com/edworthy/nexus/issues/13) · **Status:** Planned
+**Depends on:** Baseline · **Tracking:** [#13](https://github.com/edworthy/nexus/issues/13) · **Status:** In progress
 
 **Deliver:** Build hybrid ISO from Ubuntu 26.04/Debian 13; generate hashes, boot UEFI and BIOS VMs, perform Calamares clean install.
 
@@ -86,9 +86,11 @@ Get a usable Debian installation with secure Core, local administration, real te
 
 #### B002 — Desktop and headless install profiles
 
-**Depends on:** B001 · **Tracking:** [#13](https://github.com/edworthy/nexus/issues/13) · **Status:** Planned
+**Depends on:** B001 · **Tracking:** [#17](https://github.com/edworthy/nexus/issues/17) · **Status:** Implemented / unverified (B001 prerequisite remains open)
 
-**Deliver:** GNOME welcome and browser launch; add supported headless installer/package path without pulling a desktop.
+**Implemented:** `--profile gnome|headless` builds separate staged Debian 13.8 images, console-first package selection, `nexus-headless` DEB with read-only `nexus-status`, Ubuntu 26.04 full-ISO workflow and 49 local passing tests (42 installer/QA + 7 Recovery).
+
+**Deliver:** GNOME welcome and browser launch; add supported headless installer/package path without pulling a desktop. **Outstanding:** real headless ISO artifact, both firmware-mode installed-VM tests and B001 acceptance.
 
 **Pass gate:** Both profiles reboot into services and owner-onboarding entry; headless dependency audit clean.
 

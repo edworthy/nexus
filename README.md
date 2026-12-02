@@ -15,6 +15,20 @@ Nexus is divided into **41 individually test-gated builds** across the existing 
 
 An early **read-only disk inventory and safe backup destination** is scheduled before UrBackup; advanced mixed-drive mergerfs balancing and real Guardian duplication remain in Storage 0.4. All versions remain planned milestones without promised dates.
 
+## B002 — GNOME and headless installer profiles (source built; VM QA pending)
+
+**[Build and QA guide](installer/B002_QA.md)** · **[Headless ISO workflow](https://github.com/edworthy/nexus/actions/workflows/installer-headless.yml)** · **[B002 issue #17](https://github.com/edworthy/nexus/issues/17)**
+
+Nexus can now stage **two Debian 13.8 installation images from Ubuntu 26.04** using the same Debian 13 Docker builder. The default `gnome` profile retains the existing live desktop and Calamares; the new `headless` profile uses a minimal console-first image, embedded Debian Installer boot menu and an optional `nexus-headless` DEB containing the read-only `nexus-status` command. **Neither** installs an SSH server or opens a remote administrative port by default.
+
+```bash
+./installer/build-iso.sh --prepare --profile headless
+sudo ./installer/build-iso.sh --build --profile headless
+sudo ./installer/build-iso.sh --verify-iso --profile headless
+```
+
+Expected result **only after successful full build**: `out/nexus-installer/dist/nexus-13.8.0-headless-amd64-0.1.0-alpha1.iso` plus SHA-256 and structural verification JSON. The two profile staging trees are independent and the GNOME default remains unchanged. **42 installer/profile and 7 Recovery offline tests passed.** No headless ISO or completed installed-VM validation is being claimed; B001 is still the prerequisite gate.
+
 ## B001 — Real Debian ISO build and VM acceptance (in progress)
 
 **[B001 ISO build and test guide](installer/B001_QA.md)** · **[Ubuntu 26.04 full ISO workflow](https://github.com/edworthy/nexus/actions/workflows/installer-iso.yml)** · **[Build status and dependencies](planning/builds.json)**

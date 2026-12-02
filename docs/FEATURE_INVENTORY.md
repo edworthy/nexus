@@ -31,8 +31,8 @@
 | F001 | Debian 13.8/Trixie installation base | B001 | Core | ISO source exists; ISO not validated |
 | F002 | ISO builder on Ubuntu 26.04 via Debian 13 container | B001 | Core | Builder available; end-to-end build unverified |
 | F003 | UEFI and BIOS hybrid-ISO boot and Calamares | B001 | Core | Pending VM validation |
-| F004 | GNOME desktop first-login welcome and launcher | B002 | Core | Initial welcome DEB exists |
-| F005 | Headless/no-desktop installation path | B002 | Core | Planned |
+| F004 | GNOME desktop first-login welcome and launcher | B002 | Core | Welcome DEB exists; first-login not installed-VM verified |
+| F005 | Headless/no-desktop installation path | B002 | Core | Headless ISO profile and console helper built; actual installation unverified |
 | F006 | Modular Debian packages with safe service lifecycle | B003 | Core | Recovery DEB exists |
 | F007 | Installer and package upgrade/migration preservation | B003,B040 | Core | Planned full validation |
 | F008 | Signed APT repository, checksums and release channels | B040 | Core | Planned |
