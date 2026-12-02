@@ -175,8 +175,12 @@ def _smart_snapshot(path: Path, now: float, *, require_root: bool = True) -> tup
             dev = item.get('sysfs_dev')
             if not isinstance(name, str) or not NAME.fullmatch(name) or not isinstance(dev, str) or not MAJMIN.fullmatch(dev):
                 continue
-            if (name, dev) in records:  # Duplicate records are untrustworthy.
-                records[(name, dev)] = _no_smart('duplicate_snapshot_record')
+            stable = item.get('stable_id')
+            if not isinstance(stable, str) or len(stable) > 144 or not re.fullmatch(r'(?:wwid|serial):[A-Za-z0-9_.:+-]{1,128}', stable):
+                continue
+            key = (name, dev, stable)
+            if key in records:  # Duplicate records are untrustworthy.
+                records[key] = _no_smart('duplicate_snapshot_record')
                 continue
             health = item.get('health')
             status = item.get('status')
@@ -189,7 +193,7 @@ def _smart_snapshot(path: Path, now: float, *, require_root: bool = True) -> tup
                 health = 'unknown'
                 temp = None
             reason = item.get('reason')
-            records[(name, dev)] = {
+            records[key] = {
                 'status': status, 'health': health, 'temperature_c': temp,
                 'reason': reason if isinstance(reason, str) and re.fullmatch(r'[a-z0-9_]{1,48}', reason)
                 else 'smartctl_reported' if status == 'available' else 'probe_unavailable',
@@ -260,8 +264,7 @@ def inventory(sys_root: Path = Path('/sys'), *,
             'mount_status': ('mounted' if locations else
                              'unmounted_in_service_namespace' if mounts_ready else 'unknown'),
             'mountpoints': locations, 'partitions': parts,
-            'smart': probes.get((name, majmin), _no_smart(
-                'snapshot_stale' if probe_state == 'stale' else 'probe_not_available')),
+            'smart': _no_smart('identity_not_validated'),
             'assignment': assignment, 'eligible_for_pool': False,
         })
     # Duplicated WWIDs or serials must never be mistaken for unique IDs.
@@ -279,6 +282,10 @@ def inventory(sys_root: Path = Path('/sys'), *,
             disk['identity_status'] = 'unique_reported'
         elif candidate:
             disk['identity_status'] = 'duplicate_reported_id'
+        if disk['stable_id'] is not None:
+            disk['smart'] = probes.get((disk['name'], disk['sysfs_dev'], disk['stable_id']),
+                                       _no_smart('snapshot_stale' if probe_state == 'stale'
+                                                 else 'probe_not_available'))
     return {
         'api_version': 'v1', 'source': 'linux_sysfs_read_only',
         'scope': 'nexus_host_block_devices_only', 'data_simulated': False,
