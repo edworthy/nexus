@@ -12,9 +12,23 @@ Project: Nexus is an in-development, Debian-based home-server management platfor
 
 **[Open the interactive prototype](https://raw.githack.com/edworthy/nexus/main/docs/prototype/index.html)** · **[Browse or download the standalone HTML](docs/prototype/index.html)**
 
-The prototype is a **self-contained, interactive design demo**: navigate the tabs, switch light/dark themes, explore the account dialogs and test sample application controls. All device information, server metrics and actions are **simulated**; it does **not** manage a real server. The SVG above is an illustrated preview of the layout rather than a captured screenshot.
+The prototype is a **self-contained, interactive design demo**: navigate the tabs, switch light/dark themes, explore the account dialogs and test sample application controls. The updated backup console can be opened directly with the `#backups` link below. All device information, server metrics and actions are **simulated**; it does **not** manage a real server. The SVG above is an illustrated preview of the layout rather than a captured screenshot.
 
-> **Historical prototype:** The uploaded design still uses the former **HomeServer NX** working name and Windows/Hyper-V example labels. **Project: Nexus** is now targeting **Debian 13**, native Docker and KVM/libvirt. The labels and sample workflows will be updated as the production console is built.
+> **Historical prototype:** The original artwork and some legacy sample wording still reflect the earlier **HomeServer NX** concept. The interactive console is being migrated to **Project: Nexus** branding and a **Debian 13** host, native Docker, and KVM/libvirt. Its example data does not imply that those integrations are complete.
+
+### Cross-platform backup console — v0.3
+
+**[Launch the Computers & Backup demo](https://raw.githack.com/edworthy/nexus/main/docs/prototype/index.html#backups)**
+
+The interactive **Computers & Backup** module now has a sample multi-platform fleet, dedicated OS icons and working filters for **Windows, macOS (Intel and Apple Silicon), Ubuntu, Debian, Arch Linux and Fedora**.
+
+- Per-device backup freshness, backup method, file/image recovery capability, restore-verification status and client update status.
+- A deliberately overdue Fedora workstation to demonstrate warnings, plus client-side platform and health filters.
+- Client details with **simulated** backup/update actions and a working sample client-enrolment dialog.
+- Official UrBackup installer links, Linux portable-client update policy controls and a **separate** macOS Time Machine share setting.
+- Explicit guidance that file backup does **not** imply a verified bare-metal restore.
+
+**Demo only:** all readings, backups, updates and share controls are simulated. No clients, files, disks or external services are modified. For production support requirements see [Backup client compatibility](docs/BACKUP_CLIENTS.md) and [UrBackup integration](docs/URBACKUP_INTEGRATION.md).
 
 The interactive preview link is served through **RawGitHack**, a third-party static HTML viewer. If you prefer not to use it, download the [HTML file](docs/prototype/index.html) and open it locally in a browser. No external assets or server are required.
 
