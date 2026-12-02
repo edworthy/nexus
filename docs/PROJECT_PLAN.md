@@ -34,7 +34,7 @@ Recreate the best of the original Windows Home Server (WHS): unattended computer
 | Network recovery | Optional netboot.xyz + iPXE custom menu with TFTP/HTTP LAN boot | No automatic DHCP change; wired Ethernet; Windows PXE experimental until tested |
 | VM backup | libvirt/QEMU integration first | PBS is an optional future integration, not a native guaranteed libvirt drop-in |
 | Fileshares | Samba | ACL/access controls explicitly tested |
-| Storage | read-only inventory first; ZFS later; mergerfs/SnapRAID evaluated separately | Replication, parity and duplication mean different things |
+| Storage | **Nexus Drive Extender:** mixed-disk mergerfs JBOD pooling, new-write placement and separate guarded rebalance; optional SnapRAID, duplication backend review, separate ZFS protected storage | File copies, scheduled parity and independent backup must be clearly differentiated |
 | Docker | optional Docker Engine + Compose plugin | Isolate privileged Docker socket from frontend |
 | VMs | optional KVM/QEMU via libvirt | Check virtualization support before enabling |
 
@@ -97,14 +97,19 @@ Recreate the best of the original Windows Home Server (WHS): unattended computer
 
 **Gate:** no broad bare-metal recovery claim until a complete restore-and-boot test passes for the claimed configuration.
 
-## 6. Storage — Nexus 0.4
+## 6. Storage — Nexus 0.4 / Drive Extender
 
-Phase A: safe disk/SMART/temperature inventory, share discovery, Samba share and ACL administration.
-Phase B: user-confirmed destructive provisioning wizard with device identity, backup confirmation, dry run and audit log.
-Phase C: ZFS pool creation/maintenance (mirror/RAIDZ, scrub, replacement).
-Phase D (evaluation): mergerfs + SnapRAID mixed-disk pool; explicitly note that scheduled parity is not realtime fault tolerance and is inappropriate for rapidly changing VM/backup repositories.
-- Treat pool redundancy as **not** a substitute for independent backups.
-- Do not promise WHS per-folder 1x/2x/3x copies until a reliable, tested design exists.
+**Key requirement:** WHS-inspired Drive Extender with a **single expandable mixed-capacity storage pool**, Samba shares, reliable drive add/remove, safe automatic **new-file placement**, optional scheduled **existing-file balancing**, and separately verified **per-share duplication**.
+
+- **Phase A — inventory:** physical disks, stable IDs, SMART/temperature/health, mount points, share discovery and ACLs. Show simulated UI first; never modify disks merely by discovering them.
+- **Phase B — mergerfs pool:** user-approved member add, mounted independent filesystems, single pool path (e.g. `/srv/nexus/storage`), safe initial file-placement policies `pfrd` or `mfs` selected after tests, Samba sharing. Keep system disk out of pool.
+- **Phase C — rebalance and evacuation:** `mergerfs.balance` or controlled `rsync` with dry run, checksums, interruption/resume and capacity verification. Adding a disk **does not** itself redistribute old files. Remove wizard must evacuate files before detaching disk.
+- **Phase D — protection:** investigate dedicated Greyhole Samba share duplication **versus** a validated Nexus multi-copy service. A command such as `mergerfs.dup` provides batch copies, not a continuously enforced per-share replication guarantee. Do not advertise 1x/2x/3x as healthy until proven across distinct physical disks.
+- **Phase E — optional SnapRAID:** scheduled parity for relatively static media/archive files, with parity disks at least as large as the largest protected data disk; never conflate with real-time RAID or backup. Keep active VM/DB and frequently changing backup repositories on appropriately protected independent volumes such as ZFS mirror/Btrfs RAID1.
+- **Phase F — alternative ZFS:** protected storage and lifecycle management for users who prefer live redundancy to flexible independent-disk pooling; not automatically composed with the same mergerfs pool.
+- Pool resilience, per-share duplication, disk failure recovery and independent off-server backups are **different** guarantees. Never allow storage operations during unattended installer setup; present disk serial/UUID and explicit destructive-action consent.
+
+See [Nexus Drive Extender architecture](DRIVE_EXTENDER.md) for data model, UI, release gates and failure tests.
 
 ## 7. Apps — Nexus 0.5
 
