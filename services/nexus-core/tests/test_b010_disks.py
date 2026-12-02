@@ -52,5 +52,143 @@ class DiskInventoryTests(unittest.TestCase):
             self.assertEqual(report['device_count'], 1)
             self.assertIsNone(report['disks'][0]['stable_id'])
 
+
+class B010UdevSmartTests(unittest.TestCase):
+    def _fixture(self, root: Path, name='sda', dev='8:0', wwid='wwn-xyz'):
+        disk = root / 'sys/class/block' / name
+        (disk / 'device').mkdir(parents=True)
+        (disk / 'queue').mkdir(exist_ok=True)
+        (disk / 'holders').mkdir()
+        (disk / 'device/wwid').write_text(wwid)
+        (disk / 'dev').write_text(dev)
+        (disk / 'size').write_text('2048')
+        (disk / 'removable').write_text('0')
+        (disk / 'ro').write_text('0')
+        (disk / 'queue/rotational').write_text('0')
+        return disk
+
+    def test_udev_uuid_and_mountinfo_are_read_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            disk = self._fixture(root)
+            part = disk / 'sda1'
+            part.mkdir()
+            (part / 'partition').write_text('1')
+            (part / 'size').write_text('512')
+            (part / 'dev').write_text('8:1')
+            udev = root / 'udev'
+            udev.mkdir()
+            (udev / 'b8:1').write_text('E:ID_FS_TYPE=ext4\nE:ID_FS_UUID=UUID-123\nE:ID_PART_ENTRY_UUID=PART-ONE\n')
+            proc = root / 'proc/self'
+            proc.mkdir(parents=True)
+            (proc / 'mountinfo').write_text('25 1 8:1 / /backups rw - ext4 /dev/sda1 rw\n')
+            result = module.inventory(root / 'sys', udev_root=udev, proc_root=root / 'proc',
+                                       smart_snapshot=root / 'missing.json')
+            actual = result['disks'][0]
+            self.assertEqual(actual['assignment'], 'mounted')
+            self.assertEqual(actual['partitions'][0]['filesystem'], 'ext4')
+            self.assertEqual(actual['partitions'][0]['filesystem_uuid'], 'UUID-123')
+            self.assertEqual(actual['partitions'][0]['partition_uuid'], 'PART-ONE')
+            self.assertEqual(actual['partitions'][0]['mountpoints'], ['/backups'])
+            self.assertFalse(actual['eligible_for_pool'])
+
+    def test_duplicate_identifiers_have_no_stable_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._fixture(root, 'sda', '8:0', 'duplicated')
+            self._fixture(root, 'sdb', '8:16', 'duplicated')
+            report = module.inventory(root / 'sys', udev_root=root / 'udev',
+                                      proc_root=root / 'proc', smart_snapshot=root / 'missing.json')
+            self.assertEqual(report['device_count'], 2)
+            for item in report['disks']:
+                self.assertIsNone(item['stable_id'])
+                self.assertEqual(item['identity_status'], 'duplicate_reported_id')
+
+    def test_candidate_is_never_authorised_for_pool(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._fixture(root)
+            (root / 'proc/self').mkdir(parents=True)
+            (root / 'proc/self/mountinfo').write_text('')
+            report = module.inventory(root / 'sys', udev_root=root / 'udev',
+                                      proc_root=root / 'proc', smart_snapshot=root / 'none')
+            disk = report['disks'][0]
+            self.assertEqual(disk['assignment'], 'candidate_unassigned_unverified')
+            self.assertFalse(disk['eligible_for_pool'])
+
+    def test_smart_snapshot_matches_sysfs_major_minor_and_expires(self):
+        import json
+        import time
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._fixture(root)
+            snapshot = root / 'smart.json'
+            payload = {'schema_version': 1, 'source': 'smartctl_read_only',
+                       'generated_at_epoch': int(time.time()),
+                       'devices': [{'name': 'sda', 'sysfs_dev': '8:0', 'status': 'available',
+                                    'health': 'passed', 'temperature_c': 34, 'reason': 'smartctl_reported'}]}
+            snapshot.write_text(json.dumps(payload))
+            kwargs = dict(udev_root=root / 'udev', proc_root=root / 'proc',
+                          smart_snapshot=snapshot, require_root_snapshot=False)
+            disk = module.inventory(root / 'sys', **kwargs)['disks'][0]
+            self.assertEqual(disk['smart']['health'], 'passed')
+            self.assertEqual(disk['smart']['temperature_c'], 34)
+            payload['devices'][0]['sysfs_dev'] = '8:99'
+            snapshot.write_text(json.dumps(payload))
+            self.assertEqual(module.inventory(root / 'sys', **kwargs)['disks'][0]['smart']['health'], 'unknown')
+            payload['devices'][0]['sysfs_dev'] = '8:0'
+            payload['generated_at_epoch'] -= 1500
+            snapshot.write_text(json.dumps(payload))
+            self.assertEqual(module.inventory(root / 'sys', **kwargs)['smart_monitoring'], 'stale')
+            self.assertEqual(module.inventory(root / 'sys', **kwargs)['disks'][0]['smart']['health'], 'unknown')
+
+    def test_insecure_snapshot_permission_is_ignored(self):
+        import json
+        import time
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._fixture(root)
+            snapshot = root / 'smart.json'
+            snapshot.write_text(json.dumps({'schema_version': 1, 'source': 'smartctl_read_only',
+                'generated_at_epoch': int(time.time()), 'devices': []}))
+            snapshot.chmod(0o666)
+            report = module.inventory(root / 'sys', smart_snapshot=snapshot,
+                require_root_snapshot=False)
+            self.assertEqual(report['smart_monitoring'], 'unavailable')
+
+
+class B010ProbeTests(unittest.TestCase):
+    def test_safe_explicit_smartctl_argv_only(self):
+        import os
+        import stat
+        import types
+        import importlib.util
+        probe_file = SOURCE.with_name('nexus_disk_probe.py')
+        spec = importlib.util.spec_from_file_location('nexus_disk_probe_b010', probe_file)
+        probe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(probe)
+        commands = []
+        def fake_run(args, **kwargs):
+            commands.append(args)
+            self.assertFalse(kwargs.get('shell', False))
+            return types.SimpleNamespace(stdout=b'{"smart_status":{"passed":true},"temperature":{"current":32}}')
+        fake_stat = lambda _: types.SimpleNamespace(st_mode=stat.S_IFBLK, st_rdev=os.makedev(8, 0))
+        actual = probe.probe_one('sda', '8:0', run=fake_run, stat_fn=fake_stat)
+        self.assertEqual(actual['health'], 'passed')
+        self.assertEqual(actual['temperature_c'], 32)
+        self.assertEqual(commands, [['/usr/sbin/smartctl', '-j', '-H', '-A', '-n', 'standby,0', '/dev/sda']])
+        commands.clear()
+        self.assertEqual(probe.probe_one('sda', '8:1', run=fake_run, stat_fn=fake_stat)['reason'], 'device_mismatch')
+        self.assertEqual(commands, [])
+
+    def test_standby_and_missing_health_never_show_green(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('nexus_disk_probe_b010_2', SOURCE.with_name('nexus_disk_probe.py'))
+        probe = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(probe)
+        self.assertEqual(probe.decode_smart({'power_mode': 'STANDBY', 'smart_status': {'passed': True}})['health'], 'unknown')
+        self.assertEqual(probe.decode_smart({'temperature': {'current': 37}})['health'], 'unknown')
+        self.assertEqual(probe.decode_smart({'smart_status': {'passed': False}})['health'], 'failed')
+
 if __name__ == '__main__':
     unittest.main()
