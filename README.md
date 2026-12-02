@@ -16,6 +16,18 @@ The prototype is a **self-contained, interactive design demo**: navigate the tab
 
 > **Historical prototype:** The original artwork and some legacy sample wording still reflect the earlier **HomeServer NX** concept. The interactive console is being migrated to **Project: Nexus** branding and a **Debian 13** host, native Docker, and KVM/libvirt. Its example data does not imply that those integrations are complete.
 
+### Network monitoring — Classic Glass v0.4
+
+[![Illustrated preview of Nexus network overview](docs/prototype/network-preview.svg)](https://raw.githack.com/edworthy/nexus/main/docs/prototype/index.html#overview)
+
+**[Open the live and historic network dashboard](https://raw.githack.com/edworthy/nexus/main/docs/prototype/index.html#overview)** · **[Network Health details](https://raw.githack.com/edworthy/nexus/main/docs/prototype/index.html#health)**
+
+The interactive Server Overview now includes **simulated live inbound/outbound Mbps** (updates roughly every three seconds), an **SVG network-history chart** with 24-hour and 7-day selectors, and an **Internet/web traffic breakdown** with clickable client sources and remote destinations. The original storage, backup, application and health panels remain visible.
+
+> **Demo only:** values and domain/client attribution are **invented sample data**, not readings from a Debian host or gateway. Real host NIC counters come first; whole-LAN source/destination attribution will require an explicitly configured router/flow collector. Normal HTTPS flow data does not reveal full URLs or website content.
+
+See [Network monitoring architecture and testing](docs/NETWORK_MONITORING.md) and [network implementation issue #11](https://github.com/edworthy/nexus/issues/11). The SVG is an **illustrated preview**, not a browser screenshot.
+
 ### Cross-platform backup console — v0.3
 
 **[Launch the Computers & Backup demo](https://raw.githack.com/edworthy/nexus/main/docs/prototype/index.html#backups)**
@@ -37,7 +49,8 @@ The interactive preview link is served through **RawGitHack**, a third-party sta
 - **Host OS:** Debian 13 (Trixie), with GNOME supported for desktop installations; headless Debian installations should also work.
 - **Distribution:** signed, modular Debian `.deb` packages installed with APT; **not** a forked distribution or custom ISO.
 - **Experience:** the classic blue, glass-inspired HomeServer console reimagined as an accessible responsive web UI.
-- **Backup:** integrate UrBackup for Windows, macOS, Debian/Ubuntu, Arch Linux and Fedora clients, plus optional macOS Time Machine shares and ReaR for verified Linux recovery. File/image/recovery capabilities are tracked per OS/filesystem in [the compatibility matrix](docs/BACKUP_CLIENTS.md).
+- **Backup:** integrate UrBackup for Windows, macOS, Debian/Ubuntu, Arch Linux and Fedora clients, plus optional macOS Time Machine shares and ReaR for verified Linux recovery.
+- **Networking:** live host bandwidth and history, with opt-in whole-network source/destination flow insights through compatible routers and collectors. File/image/recovery capabilities are tracked per OS/filesystem in [the compatibility matrix](docs/BACKUP_CLIENTS.md).
 - **Storage:** start with safe discovery and Samba shares; add ZFS and, later, an explicitly qualified mergerfs/SnapRAID option for mixed-size drives.
 - **Applications:** native Docker Engine and Compose, installed as an optional module.
 - **Virtualisation:** optional KVM/QEMU + libvirt management, including supported Windows guests.
@@ -57,7 +70,7 @@ The interactive preview link is served through **RawGitHack**, a third-party sta
 | 0.7 | **Connected** | Off-site copies, notifications, secure remote access and update UX |
 | 1.0 | **Stable** | Installer/update/rollback reliability, recovery test matrix, security review and documentation |
 
-See [the full project plan](docs/PROJECT_PLAN.md), [technical architecture](docs/ARCHITECTURE.md), [delivery roadmap](docs/ROADMAP.md), [UrBackup integration and updates](docs/URBACKUP_INTEGRATION.md), [backup client compatibility](docs/BACKUP_CLIENTS.md) and [architecture decisions](docs/DECISIONS.md).
+See [the full project plan](docs/PROJECT_PLAN.md), [technical architecture](docs/ARCHITECTURE.md), [delivery roadmap](docs/ROADMAP.md), [network monitoring design](docs/NETWORK_MONITORING.md), [UrBackup integration and updates](docs/URBACKUP_INTEGRATION.md), [backup client compatibility](docs/BACKUP_CLIENTS.md) and [architecture decisions](docs/DECISIONS.md).
 
 ## Initial technical design (proposed)
 
