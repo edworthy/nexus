@@ -56,9 +56,10 @@
       "deliverable": "Build hybrid ISO from Ubuntu 26.04/Debian 13; generate hashes, boot UEFI and BIOS VMs, perform Calamares clean install.",
       "acceptance_gate": "Boot+install+reboot succeed on blank qcow2 in both firmware modes; no modifications to host disks.",
       "tracking_issue": 13,
-      "status": "planned",
-      "evidence_url": null,
-      "artifact_url": null
+      "status": "in_progress",
+      "evidence_url": "https://github.com/edworthy/nexus/blob/main/installer/B001_QA.md",
+      "artifact_url": null,
+      "implementation_note": "Full ISO workflow and QA scripts committed; 27 installer/QA + 7 recovery offline tests passed. Actual ISO artifact, UEFI/BIOS boot and Calamares installations remain unverified. GitHub Actions full ISO workflow requires an observed successful run before QA progression."
     },
     {
       "id": "B002",
