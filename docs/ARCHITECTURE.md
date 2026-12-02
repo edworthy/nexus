@@ -57,7 +57,7 @@ Debian packages must specify `Depends`, `Recommends`, `Conflicts` and service be
 
 1. Nexus discovers and integrates UrBackup via a version-aware service adapter, **not** by directly editing its private database.
 2. Client support varies. Windows file and image workflows must be tested independently from Linux file and snapshot-dependent image workflows.
-3. Recovery is a separate feature with bootable media and validated profiles; Linux recovery uses ReaR workflows where feasible.
+3. Recovery is a separate feature with bootable USB/ISO **and optional netboot.xyz/iPXE PXE** menus; Linux rescue uses ReaR `OUTPUT=PXE` on validated profiles. The UrBackup restore stick's PXE compatibility must be tested before enabling Windows network restore.
 4. VM backups initially use native libvirt/QEMU capabilities or supported guest tools; PBS is evaluated separately rather than assumed to be a drop-in backend.
 5. No single globally deduplicated backup store is promised across UrBackup, ReaR and other optional engines.
 
@@ -68,6 +68,15 @@ Debian packages must specify `Depends`, `Recommends`, `Conflicts` and service be
 - Pools: ZFS and, optionally, mergerfs/SnapRAID; separate resilience and backup claims.
 - Containers: Docker Engine + Compose plugin as opt-in module; do not mount unrestricted Docker socket into the frontend. Warn users about host-root-equivalent Docker privileges.
 - VMs: libvirt/QEMU/KVM; validate CPU acceleration and keep console endpoints non-public by default.
+
+## Optional network recovery
+
+- `nexus-recovery` integrates self-hosted netboot.xyz custom menus, iPXE bootloader assets and per-client rescue-image manifests.
+- Use LAN-only TFTP bootstrap, HTTP(S) for image delivery where supported, and existing DHCP/router settings by **explicit** administrator configuration. Never start/alter DHCP by default.
+- Restrict boot menu content to pinned, checksum-verified images; guard access to rescue and backup storage. Require fresh authentication in the recovery environment and explicit, local disk-wipe consent.
+- Boot service must be optional and independent of Docker; an official netboot.xyz Docker helper can be offered only when Docker is enabled.
+- Do not claim iPXE supports macOS native recovery, universal UEFI Secure Boot or automatic Windows PXE restore.
+- See [Network recovery architecture](NETWORK_RECOVERY.md).
 
 ## Networking and authentication
 
