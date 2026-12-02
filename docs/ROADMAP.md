@@ -8,7 +8,7 @@ These are **feature gates, not promised release dates**. All phases begin unimpl
 | 0.1 | Genesis | Optional Debian 13.8 GNOME/Calamares ISO + modular DEBs, then secure Nexus Core and real Console | Boot/install/reboot/upgrade in disposable Debian VM; auth and telemetry for Core |
 | 0.2 | Protection | UrBackup managed clients: Windows, macOS, Debian/Ubuntu, Arch and Fedora; optional Time Machine | File restores tested per OS; Windows image test, macOS Time Machine validation |
 | 0.3 | Recovery | Optional netboot.xyz/iPXE PXE service, ReaR Linux and candidate UrBackup Windows recovery, with USB fallback | Network boot + blank-disk restore tested per advertised profile |
-| 0.4 | Storage | SMART, shares and validated pool tools | Zero default disk writes; negative-test destructive flow |
+| 0.4 | **Drive Extender** | WHS-style mixed-size mergerfs pool, guarded balancing/evacuation, optional SnapRAID and verified per-share duplication | Non-destructive installation; real tests of add/remove, balancing, failure handling and claimed copy counts |
 | 0.5 | Applications | Optional Docker and Compose app catalogue | Create/update/stop/restore data test |
 | 0.6 | Virtualisation | Optional KVM/libvirt and Windows guests | VM lifecycle and recovery test |
 | 0.7 | Connected | Offsite backups, alerts, secure VPN access | Offsite recovery exercise and security review |
@@ -70,13 +70,21 @@ See [installer source](../installer/README.md). The alpha is **not** a complete 
 - [ ] Publish verified OS/filesystem/boot mode compatibility chart.
 - [ ] Simulate failed and interrupted restore; error handling.
 
-## Version 0.4 checklist
+## Version 0.4 checklist — Drive Extender
 
-- [ ] Read-only disk inventory + SMART health.
-- [ ] Samba share create/edit/remove with rights controls.
-- [ ] Explicit disk provisioning safety wizard.
-- [ ] ZFS feasibility and tests.
-- [ ] Mixed-drive mergerfs/SnapRAID feasibility and clear parity limitations.
+- [ ] Read-only physical disk inventory, SMART/temperature, serial/UUID, capacity and membership labels.
+- [ ] Samba share create/edit/remove with ACL rights, no hidden writable pools.
+- [ ] Install `nexus-storage` optional Debian package without formatting or mounting unapproved disks.
+- [ ] Mixed 4/8/12 GiB disposable fixtures and mergerfs pool with pfrd/mfs new-write placement.
+- [ ] Wizard: add formatted drive; explicit destructive formatting path only after selecting verified device ID.
+- [ ] Wizard: capacity-checked disk evacuation, checksum verification and safe removal.
+- [ ] Separate existing-file rebalance job with plan, bandwidth limits, progress, interrupted-job recovery and parity-staleness reporting.
+- [ ] Dedicated 1x/2x/3x per-share duplication **evaluation**: Greyhole vs validated Nexus replication worker; do not claim protection before hard failure tests.
+- [ ] Optional SnapRAID for **static** files, with sync/scrub and parity at least as large as the largest protected data disk; exclude active backup/VM/DB.
+- [ ] Separate ZFS mirror/Btrfs RAID1 study for active protected workloads.
+- [ ] Validate capacity and degraded states with simulated lost disk, bad SMART, full filesystem, failed file move and insufficient replicas.
+- [ ] Expose independent backup warning, disk-identity confirmation and install/upgrade non-destructive guarantees.
+- [ ] Documentation and tests in [Drive Extender plan](DRIVE_EXTENDER.md).
 
 ## Later stages
 
