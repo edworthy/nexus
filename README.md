@@ -15,6 +15,14 @@ Nexus is divided into **41 individually test-gated builds** across the existing 
 
 An early **read-only disk inventory and safe backup destination** is scheduled before UrBackup; advanced mixed-drive mergerfs balancing and real Guardian duplication remain in Storage 0.4. All versions remain planned milestones without promised dates.
 
+## B010 — Read-only disk inventory (source implemented; QA pending)
+
+**[B010 QA checklist](docs/B010_QA.md)** · [Storage issue #8](https://github.com/edworthy/nexus/issues/8)
+
+Core now reads Linux sysfs block-device information and exposes a restricted disk inventory route through the authenticated gateway to the Glass Storage screen. It reports capacity, available serial/WWID, media type and partition nodes without opening block devices, running mount/format commands or modifying filesystems. **SMART health/temperatures, filesystem UUIDs, verified stable IDs and genuinely unassigned disk detection are NOT implemented**; each is shown as unknown/unavailable. This is not an approval to add disks to a pool or run backups.
+
+This is a **partial B010 foundation**, with real Debian 13.8 VM QA and complete B010 acceptance outstanding. Source package revisions: Core 0.1.0-4, Auth 0.1.0-5, Web 0.1.0-4.
+
 ## B009 — Live and historical network traffic (CI passed; Debian VM QA pending)
 
 **[B009 build and test checklist](docs/B009_QA.md)** · **[Network monitoring design](docs/NETWORK_MONITORING.md)** · **[B009 CI — passed](https://github.com/edworthy/nexus/actions/runs/46967734156)** · **[Networking issue #11](https://github.com/edworthy/nexus/issues/11)**
