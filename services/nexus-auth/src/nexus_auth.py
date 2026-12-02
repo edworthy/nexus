@@ -1,0 +1,613 @@
+#!/usr/bin/env python3
+"""B006: local HTTPS owner setup and session gateway for Project Nexus.
+
+No helper calls, disk operations, WAN binding, default owner or remote admin.
+The B004 Core API remains read-only and is queried at a fixed loopback address.
+"""
+from __future__ import annotations
+
+import argparse
+from contextlib import closing
+import hashlib
+import hmac
+import http.client
+from http import cookies
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import secrets
+import signal
+import socket
+import sqlite3
+import ssl
+import stat
+import subprocess
+import threading
+import time
+from urllib.parse import urlsplit
+
+VERSION = '0.1.0-alpha.1'
+API = 'v1'
+COOKIE_NAME = '__Host-nexus_session'
+SESSION_AGE = 8 * 60 * 60
+SETUP_AGE = 15 * 60
+MAX_JSON = 8192
+HASH_ITERATIONS = 600000
+MIN_PASSWORD = 14
+MAX_PASSWORD = 1024
+USERNAME = re.compile(r'^[A-Za-z][A-Za-z0-9_.-]{2,31}$')
+SESSION_FORMAT = re.compile(r'^[A-Za-z0-9_-]{32,150}$')
+CONFIG = {'bind_host': '127.0.0.1', 'bind_port': 8768}
+LOG = logging.getLogger('nexus-auth')
+# No user-supplied executable, URL, command or service target is accepted.
+CORE_HOST, CORE_PORT = '127.0.0.1', 8767
+
+
+class AuthError(ValueError):
+    pass
+
+
+def utc_time():
+    return int(time.time())
+
+
+def load_config(path=None):
+    value = CONFIG.copy()
+    if path is not None:
+        data = json.loads(Path(path).read_text(encoding='utf-8'))
+        if not isinstance(data, dict) or set(data) - set(CONFIG):
+            raise AuthError('Unknown configuration keys')
+        value.update(data)
+    if value['bind_host'] != '127.0.0.1':
+        raise AuthError('B006 must bind to loopback; LAN requires a later security review')
+    if type(value['bind_port']) is not int or not 1024 <= value['bind_port'] <= 65535:
+        raise AuthError('Invalid HTTPS port')
+    return value
+
+
+def regular_private(path, *, allow_missing=False):
+    if path.is_symlink():
+        raise AuthError('Refusing symlink in private auth state')
+    try:
+        mode = path.stat().st_mode
+    except FileNotFoundError:
+        if allow_missing:
+            return
+        raise AuthError('Required private file missing') from None
+    if not stat.S_ISREG(mode) or stat.S_IMODE(mode) & 0o077:
+        raise AuthError('Private auth state must be a regular 0600 file')
+
+
+def private_dir(directory):
+    directory = Path(directory).resolve()
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not directory.is_dir() or stat.S_IMODE(directory.stat().st_mode) & 0o077:
+        raise AuthError('State directory must be owner-only (0700)')
+    return directory
+
+
+def database_path(directory):
+    return Path(directory) / 'auth.sqlite3'
+
+
+def connect(path):
+    regular_private(path)
+    con = sqlite3.connect(str(path), timeout=10)
+    con.execute('PRAGMA foreign_keys=ON')
+    con.execute('PRAGMA busy_timeout=10000')
+    return con
+
+
+def init_database(directory):
+    directory = private_dir(directory)
+    path = database_path(directory)
+    regular_private(path, allow_missing=True)
+    if not path.exists():
+        fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+        os.close(fd)
+    with closing(connect(path)) as db:
+        version = db.execute('PRAGMA user_version').fetchone()[0]
+        if version > 1:
+            raise AuthError('Refusing to downgrade future auth schema')
+        if version == 0:
+            preexisting = db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()
+            if preexisting:
+                raise AuthError('Refusing unversioned existing account database')
+            with db:
+                db.execute('CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, role TEXT NOT NULL CHECK(role IN (\'owner\',\'viewer\')), salt TEXT NOT NULL, hash TEXT NOT NULL, iterations INTEGER NOT NULL CHECK(iterations >= 600000), created_at INTEGER NOT NULL)')
+                db.execute("CREATE UNIQUE INDEX owner_once ON users(role) WHERE role='owner'")
+                db.execute('CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, csrf_token TEXT NOT NULL, expires INTEGER NOT NULL, created_at INTEGER NOT NULL)')
+                db.execute('CREATE TABLE auth_events (id INTEGER PRIMARY KEY, timestamp INTEGER NOT NULL, action TEXT NOT NULL, actor TEXT NOT NULL, subject TEXT NOT NULL)')
+                db.execute('PRAGMA user_version=1')
+        elif not all(db.execute("SELECT 1 FROM sqlite_master WHERE name=?", (name,)).fetchone() for name in ('users', 'sessions', 'owner_once', 'auth_events')):
+            raise AuthError('Auth schema incomplete; refusing to reset')
+        if db.execute('PRAGMA quick_check').fetchone()[0] != 'ok':
+            raise AuthError('Auth database failed integrity check')
+    os.chmod(path, 0o600)
+    return path
+
+
+def _hash_password(password, salt=None):
+    if not isinstance(password, str) or not MIN_PASSWORD <= len(password) <= MAX_PASSWORD or '\x00' in password:
+        raise AuthError('Password must be 14 to 1024 characters')
+    salt = salt or secrets.token_bytes(24)
+    digest = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), salt, HASH_ITERATIONS)
+    return salt.hex(), digest.hex()
+
+
+def verify_password(password, salt, expected, iterations):
+    if not isinstance(password, str) or len(password) > MAX_PASSWORD:
+        return False
+    if iterations < HASH_ITERATIONS:
+        return False
+    try:
+        received = hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), bytes.fromhex(salt), iterations)
+        return hmac.compare_digest(received, bytes.fromhex(expected))
+    except (ValueError, TypeError, OverflowError):
+        return False
+
+
+def _dummy_password_check(password):
+    # Avoid large username-existence differences when login fails.
+    candidate = password if isinstance(password, str) and len(password) <= MAX_PASSWORD else ''
+    hashlib.pbkdf2_hmac('sha256', candidate.encode('utf-8'), b'\x00' * 24, HASH_ITERATIONS)
+
+
+def owner_exists(path):
+    with closing(connect(path)) as db:
+        return bool(db.execute("SELECT 1 FROM users WHERE role='owner'").fetchone())
+
+
+def _safe_write_exclusive(path, content):
+    regular_private(path, allow_missing=True)
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+    with os.fdopen(fd, 'w', encoding='ascii') as out:
+        out.write(content)
+        out.flush()
+        os.fsync(out.fileno())
+
+
+def create_bootstrap(directory, path, *, now=None):
+    """Root may read token from private state dir; never expose in API/logs."""
+    now = utc_time() if now is None else now
+    token_file = Path(directory) / 'bootstrap.token'
+    if owner_exists(path):
+        if token_file.exists():
+            token_file.unlink()
+        return None
+    if token_file.exists():
+        regular_private(token_file)
+        try:
+            record = json.loads(token_file.read_text(encoding='ascii'))
+            if set(record) == {'token', 'expires'} and isinstance(record['token'], str) and record['expires'] > now and record['expires'] <= now + SETUP_AGE:
+                return token_file
+        except (ValueError, KeyError, TypeError):
+            pass
+        token_file.unlink()
+    _safe_write_exclusive(token_file, json.dumps({'token': secrets.token_urlsafe(36), 'expires': now + SETUP_AGE}))
+    return token_file
+
+
+def _session(db, user_id, now):
+    token = secrets.token_urlsafe(36)
+    csrf = secrets.token_urlsafe(36)
+    db.execute('INSERT INTO sessions(token_hash,user_id,csrf_token,expires,created_at) VALUES(?,?,?,?,?)',
+               (hashlib.sha256(token.encode('ascii')).hexdigest(), user_id, csrf, now + SESSION_AGE, now))
+    return token, csrf
+
+
+def _allowed_name(name):
+    if not isinstance(name, str) or not USERNAME.fullmatch(name):
+        raise AuthError('Username must use 3 to 32 ASCII letters, digits, underscore, dot or hyphen')
+    return name
+
+
+class Store:
+    """Single-node, lock-serialized auth store. No recovery from erased user secrets."""
+    def __init__(self, directory, *, clock=utc_time):
+        self.dir = private_dir(directory)
+        self.path = init_database(self.dir)
+        self.clock = clock
+        self.lock = threading.RLock()
+        self.failures = {}
+        create_bootstrap(self.dir, self.path, now=self.clock())
+
+    def healthy(self):
+        try:
+            with self.lock, closing(connect(self.path)) as db:
+                if db.execute('PRAGMA user_version').fetchone()[0] != 1:
+                    return False
+                db.execute('SELECT id FROM users LIMIT 1').fetchone()
+                db.execute('SELECT token_hash FROM sessions LIMIT 1').fetchone()
+                return True
+        except (OSError, sqlite3.Error, AuthError):
+            return False
+
+    def setup_status(self):
+        with self.lock:
+            return not owner_exists(self.path)
+
+    def _event(self, db, action, actor, subject):
+        # Operational history only: not hash-chained/immutable, and never secrets.
+        db.execute('INSERT INTO auth_events(timestamp,action,actor,subject) VALUES(?,?,?,?)',
+                   (self.clock(), action, actor, subject))
+
+    def audit_history(self):
+        with self.lock, closing(connect(self.path)) as db:
+            return [{'timestamp': row[0], 'action': row[1], 'actor': row[2], 'subject': row[3]}
+                    for row in db.execute('SELECT timestamp,action,actor,subject FROM auth_events ORDER BY id DESC LIMIT 100')]
+
+    def _failure_key(self, user, address):
+        return (str(address), str(user).lower()[:64])
+
+    def _throttle(self, key, *, success):
+        t = self.clock()
+        count, since = self.failures.get(key, (0, t))
+        if t - since >= 300:
+            count, since = 0, t
+        if not success and count >= 5:
+            raise AuthError('rate_limited')
+        if success:
+            self.failures.pop(key, None)
+        else:
+            self.failures[key] = (count + 1, since)
+
+    def enroll(self, username, password, bootstrap, peer='127.0.0.1'):
+        with self.lock:
+            self._throttle(self._failure_key('setup', peer), success=False)
+            _allowed_name(username)
+            token_file = self.dir / 'bootstrap.token'
+            if not isinstance(bootstrap, str) or not token_file.exists() or owner_exists(self.path):
+                raise AuthError('invalid_bootstrap')
+            regular_private(token_file)
+            record = json.loads(token_file.read_text(encoding='ascii'))
+            if self.clock() > record['expires'] or not hmac.compare_digest(bootstrap, record['token']):
+                raise AuthError('invalid_bootstrap')
+            salt, digest = _hash_password(password)
+            with closing(connect(self.path)) as db:
+                with db:
+                    cursor = db.execute('INSERT INTO users(username,role,salt,hash,iterations,created_at) VALUES(?,?,?,?,?,?)',
+                                        (username, 'owner', salt, digest, HASH_ITERATIONS, self.clock()))
+                    token, csrf = _session(db, cursor.lastrowid, self.clock())
+                    self._event(db, 'owner_enrolled', username, username)
+            token_file.unlink()
+            self._throttle(self._failure_key('setup', peer), success=True)
+            return token, csrf
+
+    def login(self, username, password, peer='127.0.0.1'):
+        with self.lock:
+            key = self._failure_key(username, peer)
+            self._throttle(key, success=False)
+            with closing(connect(self.path)) as db:
+                account = db.execute('SELECT id,salt,hash,iterations FROM users WHERE username=?', (username,)).fetchone() if isinstance(username, str) else None
+                if account is None:
+                    _dummy_password_check(password)
+                    raise AuthError('invalid_credentials')
+                if not verify_password(password, *account[1:]):
+                    raise AuthError('invalid_credentials')
+                with db:
+                    token, csrf = _session(db, account[0], self.clock())
+                    self._event(db, 'login', username, username)
+            self._throttle(key, success=True)
+            return token, csrf
+
+    def current_user(self, token):
+        if not isinstance(token, str) or not SESSION_FORMAT.fullmatch(token):
+            return None
+        with self.lock, closing(connect(self.path)) as db:
+            key = hashlib.sha256(token.encode('utf-8')).hexdigest()
+            row = db.execute('SELECT users.id,users.username,users.role,sessions.csrf_token,sessions.expires FROM sessions JOIN users ON users.id=sessions.user_id WHERE sessions.token_hash=? AND sessions.expires>?', (key, self.clock())).fetchone()
+            return {'id': row[0], 'username': row[1], 'role': row[2], 'csrf': row[3], 'expires': row[4]} if row else None
+
+    def revoke(self, token):
+        with self.lock, closing(connect(self.path)) as db:
+            key = hashlib.sha256(token.encode('ascii')).hexdigest()
+            actor = db.execute('SELECT users.username FROM sessions JOIN users ON sessions.user_id=users.id WHERE sessions.token_hash=?', (key,)).fetchone()
+            with db:
+                db.execute('DELETE FROM sessions WHERE token_hash=?', (key,))
+                if actor:
+                    self._event(db, 'logout', actor[0], actor[0])
+
+    def add_viewer(self, username, password, *, actor='local_test'):
+        _allowed_name(username)
+        salt, digest = _hash_password(password)
+        with self.lock, closing(connect(self.path)) as db:
+            with db:
+                db.execute('INSERT INTO users(username,role,salt,hash,iterations,created_at) VALUES(?,?,?,?,?,?)',
+                           (username, 'viewer', salt, digest, HASH_ITERATIONS, self.clock()))
+                self._event(db, 'viewer_created', actor, username)
+
+    def list_users(self):
+        with self.lock, closing(connect(self.path)) as db:
+            return [{'username': row[0], 'role': row[1]} for row in db.execute('SELECT username,role FROM users ORDER BY id')]
+
+    def remove_viewer(self, username, *, actor='local_test'):
+        with self.lock, closing(connect(self.path)) as db:
+            with db:
+                result = db.execute("DELETE FROM users WHERE username=? AND role='viewer'", (username,))
+                if result.rowcount:
+                    self._event(db, 'viewer_revoked', actor, username)
+                return result.rowcount == 1
+
+    def rotate_password(self, user, current, new_password):
+        salt, digest = _hash_password(new_password)
+        with self.lock, closing(connect(self.path)) as db:
+            row = db.execute('SELECT salt,hash,iterations FROM users WHERE id=?', (user['id'],)).fetchone()
+            if row is None or not verify_password(current, *row):
+                raise AuthError('invalid_credentials')
+            with db:
+                db.execute('UPDATE users SET salt=?, hash=?, iterations=? WHERE id=?', (salt, digest, HASH_ITERATIONS, user['id']))
+                db.execute('DELETE FROM sessions WHERE user_id=?', (user['id'],))
+                self._event(db, 'password_changed', user['username'], user['username'])
+
+
+def _certificate(directory):
+    cert, key = directory / 'https.crt', directory / 'https.key'
+    if cert.exists() != key.exists():
+        raise AuthError('TLS key or certificate missing; refusing partial overwrite')
+    if not cert.exists():
+        # No shell, user-provided subject or remote CA; private local development identity only.
+        previous_umask = os.umask(0o077)
+        try:
+            process = subprocess.run([
+            '/usr/bin/openssl', 'req', '-x509', '-newkey', 'rsa:3072', '-sha256', '-nodes',
+            '-days', '365', '-keyout', str(key), '-out', str(cert),
+            '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1',
+            ], capture_output=True, check=False, timeout=30)
+        finally:
+            os.umask(previous_umask)
+        if process.returncode:
+            raise AuthError('Could not generate local TLS certificate')
+        os.chmod(key, 0o600)
+        os.chmod(cert, 0o600)
+    regular_private(key)
+    regular_private(cert)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.options |= ssl.OP_NO_COMPRESSION
+    ctx.load_cert_chain(str(cert), str(key))
+    return ctx
+
+
+def core_capabilities():
+    connection = http.client.HTTPConnection(CORE_HOST, CORE_PORT, timeout=0.7)
+    try:
+        connection.request('GET', '/api/v1/capabilities', headers={'Host': '127.0.0.1:8767'})
+        response = connection.getresponse()
+        data = response.read(65537)
+        if response.status != 200 or len(data) > 65536 or not response.getheader('Content-Type', '').startswith('application/json'):
+            raise OSError('Core unavailable')
+        payload = json.loads(data)
+        if not isinstance(payload, dict) or not isinstance(payload.get('data'), list):
+            raise OSError('Core returned invalid capabilities')
+        return payload
+    except (ConnectionError, OSError, TimeoutError, ValueError, json.JSONDecodeError):
+        return None
+    finally:
+        connection.close()
+
+
+def make_server(config, store, *, tls_context):
+    if config['bind_host'] != '127.0.0.1' or tls_context is None:
+        raise AuthError('Nexus Auth requires localhost HTTPS')
+    port = config['bind_port']
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = 'NexusAuth/' + VERSION
+        sys_version = ''
+
+        def log_message(self, fmt, *args):
+            # Never log URLs/headers: onboarding tokens and passwords are secrets.
+            LOG.info('local HTTPS request completed from %s', self.client_address[0])
+
+        def respond(self, code, value, *, cookie=None, clear_cookie=False, head=False):
+            body = json.dumps(value, separators=(',', ':'), sort_keys=True).encode('utf-8')
+            self.send_response(code)
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('X-Frame-Options', 'DENY')
+            self.send_header('Referrer-Policy', 'no-referrer')
+            self.send_header('Content-Security-Policy', "default-src 'none'")
+            self.send_header('Strict-Transport-Security', 'max-age=3600')
+            if cookie:
+                self.send_header('Set-Cookie', f'{COOKIE_NAME}={cookie}; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age={SESSION_AGE}')
+            if clear_cookie:
+                self.send_header('Set-Cookie', f'{COOKIE_NAME}=; Secure; HttpOnly; SameSite=Strict; Path=/; Max-Age=0')
+            self.end_headers()
+            if not head:
+                self.wfile.write(body)
+
+        def session(self):
+            raw = self.headers.get('Cookie', '')
+            if len(raw) > 4096:
+                return None, None
+            jar = cookies.SimpleCookie()
+            try:
+                jar.load(raw)
+                token = jar[COOKIE_NAME].value if COOKIE_NAME in jar else None
+            except cookies.CookieError:
+                return None, None
+            return (store.current_user(token), token) if token else (None, None)
+
+        def request_body(self):
+            if self.headers.get('Transfer-Encoding'):
+                raise AuthError('invalid_request')
+            if self.headers.get('Content-Type', '').split(';')[0].strip().lower() != 'application/json':
+                raise AuthError('json_required')
+            length = self.headers.get('Content-Length')
+            if not length or not length.isdecimal() or not 0 < int(length) <= MAX_JSON:
+                raise AuthError('invalid_content_length')
+            text = self.rfile.read(int(length))
+            def pairs(xs):
+                result = {}
+                for k, v in xs:
+                    if k in result:
+                        raise AuthError('duplicate_json_key')
+                    result[k] = v
+                return result
+            payload = json.loads(text, object_pairs_hook=pairs)
+            if not isinstance(payload, dict):
+                raise AuthError('object_required')
+            return payload
+
+        def post(self, path, payload):
+            peer = self.client_address[0]
+            if path == '/api/v1/auth/enroll':
+                if set(payload) != {'username', 'password', 'bootstrap'}:
+                    return self.respond(400, {'error': 'invalid_fields'})
+                try:
+                    session, _csrf = store.enroll(payload['username'], payload['password'], payload['bootstrap'], peer)
+                    return self.respond(201, {'status': 'owner_created'}, cookie=session)
+                except (AuthError, sqlite3.IntegrityError, KeyError, TypeError, ValueError):
+                    return self.respond(403, {'error': 'enrollment_denied'})
+            if path == '/api/v1/auth/login':
+                if set(payload) != {'username', 'password'}:
+                    return self.respond(400, {'error': 'invalid_fields'})
+                try:
+                    session, _csrf = store.login(payload['username'], payload['password'], peer)
+                    return self.respond(200, {'status': 'authenticated'}, cookie=session)
+                except AuthError as exc:
+                    return self.respond(429 if str(exc) == 'rate_limited' else 401, {'error': 'invalid_credentials_or_throttled'})
+            user, token = self.session()
+            if not user:
+                return self.respond(401, {'error': 'authentication_required'})
+            supplied = self.headers.get('X-CSRF-Token', '')
+            if not supplied or not hmac.compare_digest(supplied, user['csrf']):
+                return self.respond(403, {'error': 'csrf_denied'})
+            if path == '/api/v1/auth/logout':
+                if payload:
+                    return self.respond(400, {'error': 'invalid_fields'})
+                store.revoke(token)
+                return self.respond(200, {'status': 'logged_out'}, clear_cookie=True)
+            if path == '/api/v1/auth/password':
+                if set(payload) != {'current_password', 'new_password'}:
+                    return self.respond(400, {'error': 'invalid_fields'})
+                try:
+                    store.rotate_password(user, payload['current_password'], payload['new_password'])
+                except AuthError:
+                    return self.respond(403, {'error': 'password_change_denied'})
+                return self.respond(200, {'status': 'password_updated'}, clear_cookie=True)
+            if path == '/api/v1/admin/users':
+                if user['role'] != 'owner':
+                    return self.respond(403, {'error': 'owner_required'})
+                if set(payload) != {'username', 'password', 'role'} or payload['role'] != 'viewer':
+                    return self.respond(400, {'error': 'invalid_fields'})
+                try:
+                    store.add_viewer(payload['username'], payload['password'], actor=user['username'])
+                except (AuthError, sqlite3.IntegrityError):
+                    return self.respond(400, {'error': 'invalid_account'})
+                return self.respond(201, {'status': 'viewer_created'})
+            if path.startswith('/api/v1/admin/users/') and path.endswith('/revoke'):
+                if user['role'] != 'owner':
+                    return self.respond(403, {'error': 'owner_required'})
+                if payload:
+                    return self.respond(400, {'error': 'invalid_fields'})
+                username = path[len('/api/v1/admin/users/'):-len('/revoke')]
+                if not USERNAME.fullmatch(username):
+                    return self.respond(404, {'error': 'not_found'})
+                removed = store.remove_viewer(username, actor=user['username'])
+                return self.respond(200 if removed else 404, {'status': 'viewer_revoked' if removed else 'not_found'})
+            return self.respond(405, {'error': 'action_not_permitted'})
+
+        def dispatch(self, method, *, head=False):
+            host = self.headers.get('Host', '')
+            allowed = {'localhost', '127.0.0.1', f'localhost:{port}', f'127.0.0.1:{port}'}
+            if host not in allowed:
+                return self.respond(403, {'error': 'invalid_host'}, head=head)
+            origin = self.headers.get('Origin')
+            if origin and origin not in {f'https://localhost:{port}', f'https://127.0.0.1:{port}'}:
+                return self.respond(403, {'error': 'invalid_origin'}, head=head)
+            location = urlsplit(self.path)
+            if location.query or location.fragment or '%2f' in self.path.lower() or '%5c' in self.path.lower():
+                return self.respond(400, {'error': 'invalid_route'}, head=head)
+            path = location.path
+            if method in ('GET', 'HEAD'):
+                if path == '/healthz':
+                    return self.respond(200, {'status': 'alive'}, head=head)
+                if path == '/readyz':
+                    ready = store.healthy()
+                    return self.respond(200 if ready else 503, {'status': 'ready' if ready else 'not_ready'}, head=head)
+                if not store.healthy():
+                    return self.respond(503, {'error': 'state_unavailable'}, head=head)
+                if path == '/api/v1/auth/status':
+                    return self.respond(200, {'setup_required': store.setup_status(), 'https': True, 'remote_access': False}, head=head)
+                user, _ = self.session()
+                if not user:
+                    return self.respond(401, {'error': 'authentication_required'}, head=head)
+                if path == '/api/v1/auth/me':
+                    return self.respond(200, {'username': user['username'], 'role': user['role'], 'csrf': user['csrf'], 'expires': user['expires']}, head=head)
+                if path == '/api/v1/admin/users':
+                    return self.respond(200, {'users': store.list_users()}, head=head) if user['role'] == 'owner' else self.respond(403, {'error': 'owner_required'}, head=head)
+                if path == '/api/v1/admin/audit':
+                    return self.respond(200, {'events': store.audit_history(), 'immutable': False}, head=head) if user['role'] == 'owner' else self.respond(403, {'error': 'owner_required'}, head=head)
+                if path == '/api/v1/private/capabilities':
+                    capabilities = core_capabilities()
+                    return self.respond(200, capabilities, head=head) if capabilities is not None else self.respond(503, {'error': 'core_unavailable'}, head=head)
+                return self.respond(404, {'error': 'not_found'}, head=head)
+            if method == 'POST':
+                if not store.healthy():
+                    return self.respond(503, {'error': 'state_unavailable'}, head=head)
+                try:
+                    body = self.request_body()
+                except (AuthError, ValueError, UnicodeError, json.JSONDecodeError):
+                    return self.respond(400, {'error': 'invalid_json_request'})
+                return self.post(path, body)
+            return self.respond(405, {'error': 'method_not_allowed'}, head=head)
+
+        def do_GET(self):
+            self.dispatch('GET')
+
+        def do_HEAD(self):
+            self.dispatch('HEAD', head=True)
+
+        def do_POST(self):
+            self.dispatch('POST')
+
+        def do_PUT(self):
+            self.dispatch('PUT')
+
+        do_PATCH = do_PUT
+        do_DELETE = do_PUT
+
+    server = ThreadingHTTPServer((config['bind_host'], port), Handler)
+    server.daemon_threads = True
+    server.socket = tls_context.wrap_socket(server.socket, server_side=True)
+    return server
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description='Nexus B006 local HTTPS authentication gateway')
+    ap.add_argument('--config', default='/etc/nexus-auth/config.json')
+    ap.add_argument('--state-dir', default=os.environ.get('STATE_DIRECTORY', '/var/lib/nexus-auth'))
+    args = ap.parse_args(argv)
+    try:
+        cfg = load_config(args.config)
+        state = Store(args.state_dir)
+        tls = _certificate(state.dir)
+        server = make_server(cfg, state, tls_context=tls)
+        logging.basicConfig(level=logging.INFO, format='%(levelname)s %(message)s')
+        LOG.info('Nexus Auth local HTTPS on 127.0.0.1:%d. Root-readable setup.token only; no WAN, no helper calls.', cfg['bind_port'])
+        stop = threading.Event()
+        signal.signal(signal.SIGTERM, lambda *_: stop.set())
+        signal.signal(signal.SIGINT, lambda *_: stop.set())
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            stop.wait()
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+        return 0
+    except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError, ssl.SSLError) as exc:
+        LOG.error('Nexus Auth startup error: %s', exc)
+        return 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

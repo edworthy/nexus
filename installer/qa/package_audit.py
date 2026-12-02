@@ -15,6 +15,7 @@ ETC_ALLOWED = {
     'nexus-headless': {'etc/profile.d/90-nexus-headless.sh'},
     'nexus-core': {'etc/nexus-core/config.json'},
     'nexus-helper': {'etc/nexus-helper/config.json'},
+    'nexus-auth': {'etc/nexus-auth/config.json'},
 }
 
 
@@ -91,6 +92,32 @@ def audit_package(path):
         settings = json.loads(data['etc/nexus-recovery/config.json'][1])
         if settings.get('admin_host') != '127.0.0.1' or settings.get('boot_host') != '127.0.0.1':
             raise ValueError('Recovery listeners must remain loopback-only by default')
+    if name == 'nexus-auth':
+        required_files = ('lib/systemd/system/nexus-auth.service',
+                          'usr/lib/nexus-auth/nexus_auth.py', 'usr/bin/nexus-auth-setup')
+        if any(p not in data for p in required_files):
+            raise ValueError('Missing B006 HTTPS authentication files')
+        config = json.loads(data['etc/nexus-auth/config.json'][1])
+        if config != {'bind_host': '127.0.0.1', 'bind_port': 8768}:
+            raise ValueError('B006 authentication must be loopback-only')
+        unit = data['lib/systemd/system/nexus-auth.service'][1].decode()
+        for requirement in ('DynamicUser=yes', 'StateDirectory=nexus-auth',
+                            'StateDirectoryMode=0700', 'ProtectSystem=strict',
+                            'NoNewPrivileges=yes', 'UMask=0077'):
+            if requirement not in unit:
+                raise ValueError('Missing B006 security boundary: ' + requirement)
+        for path in data:
+            if path.startswith('var/lib/nexus-auth') or path.endswith(('bootstrap.token', 'https.key', 'auth.sqlite3')):
+                raise ValueError('Secrets must not ship inside Nexus Auth package')
+        for script in ('postinst', 'prerm', 'postrm'):
+            if script not in control:
+                raise ValueError('Missing B006 maintainer script ' + script)
+            body = control[script][1].decode()
+            if any(term in body for term in ('deb-systemd-invoke start', 'deb-systemd-helper enable',
+                                            'systemctl enable --now', 'mkfs.', 'wipefs', 'parted ', 'rm -rf')):
+                raise ValueError('B006 must not autostart or mutate disks on package install')
+        if 'deb-systemd-invoke try-restart' not in control['postinst'][1].decode():
+            raise ValueError('B006 upgrade may only try-restart an existing service')
     if name == 'nexus-helper':
         if 'lib/systemd/system/nexus-helper.service' not in data:
             raise ValueError('Missing helper systemd unit')
