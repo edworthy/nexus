@@ -2,6 +2,12 @@
 
 **Planning specification — 2026-12-02.** The Classic Glass prototype currently uses **deterministic simulated traffic**; its apparent live rates and 24-hour/7-day charts are not real measurements.
 
+## Current implementation state (B009, CI passed)
+
+**Stage A host traffic is now implemented**: live Linux RX/TX Mbps for individual interfaces, a single physical/wireless NIC total that excludes bridge/VLAN double counting, private locally persisted 5-minute buckets (24 hours) and hourly buckets (seven days), plus authenticated Glass charts. Data are actual kernel counters; missing samples are not zero. [B009 source and acceptance](B009_QA.md) · [CI](https://github.com/edworthy/nexus/actions/runs/46967734156).
+
+**Important:** Stage B **is not implemented**: client/source-destination breakdown, web/Internet traffic, DNS names, VLAN-to-client identification and any router flow source are all **B036** future work. This document's full list below is a **target state**, not a claim that those features exist in B009.
+
 ## What the console shows
 
 - **Live network traffic:** inbound and outbound Mbps with an auto-refreshing summary card.

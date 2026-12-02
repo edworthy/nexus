@@ -135,3 +135,13 @@ See [NETWORK_RECOVERY.md](NETWORK_RECOVERY.md).
 **Integrity:** Never present simulated backup, storage, Guardian, restore or network information as live. Render actual Core capability states and explicitly show unknown/unverified/unintegrated/error conditions. The login shell itself is public static content; account information is never compiled into it and all data endpoints require a session.
 
 **Packaging:** the `nexus-web` DEB installs only static files, contains no passwords, sockets, service lifecycle scripts or Node runtime dependency. B007/Auth remain disabled/loopback-only until operator setup. A complete frontend transitive npm lockfile/license audit and browser/installed-VM QA remain required for release. [Source](../web/nexus-web/README.md) · [QA](B007_QA.md) · [Issue #4](https://github.com/edworthy/nexus/issues/4).
+
+## ADR-019 — Host-only read-only network history and honest traffic scope (Accepted at B009, pre-alpha)
+
+**Decision:** collect `/proc/net/dev` RX/TX byte counters at 10-second monotonic intervals from unprivileged Core, distinguish physical/wireless NICs from bridges, VLANs, bonds and virtual overlay interfaces, and persist observed byte *deltas* to private SQLite 5m and hourly buckets retained for 24h and seven days respectively. Use the existing authenticated B006 same-origin HTTPS gateway for Glass charts. Invalid, reset, stale, unsampled or missing readings remain unavailable/gapped; never fabricate zeros or interpolate historical traffic.
+
+**Physical totals:** only physical/wireless NICs, never add logical overlay counters a second time. Virtual-only traffic is independently visible but not part of physical total. Do **not** advertise these as the user's full household, ISP or web traffic. WAN/LAN roles and router/gateway/client attribution are separate B036 work.
+
+**Privacy and failure:** do not capture payloads, IP/MAC addresses, DNS, HTTPS URLs or source/destination identities. Disallow arbitrary network requests and HTTP writes. A broken or future-version history DB degrades only network monitoring and must not be silently reset. Real Debian 13 controlled-traffic and reboot retention acceptance remains open.
+
+[Source](../services/nexus-core/src/nexus_network.py) · [Acceptance matrix](B009_QA.md) · [Issue #11](https://github.com/edworthy/nexus/issues/11).

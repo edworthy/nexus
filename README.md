@@ -15,6 +15,22 @@ Nexus is divided into **41 individually test-gated builds** across the existing 
 
 An early **read-only disk inventory and safe backup destination** is scheduled before UrBackup; advanced mixed-drive mergerfs balancing and real Guardian duplication remain in Storage 0.4. All versions remain planned milestones without promised dates.
 
+## B009 — Live and historical network traffic (CI passed; Debian VM QA pending)
+
+**[B009 build and test checklist](docs/B009_QA.md)** · **[Network monitoring design](docs/NETWORK_MONITORING.md)** · **[B009 CI — passed](https://github.com/edworthy/nexus/actions/runs/46967734156)** · **[Networking issue #11](https://github.com/edworthy/nexus/issues/11)**
+
+Nexus Core now samples **actual host network-interface RX/TX byte counters** from Linux `/proc/net/dev` every 10 seconds. The read-only Core/Auth APIs and connected Glass Console show live upload/download Mbps and individual NIC/bridge/VLAN/virtual-interface readings, plus a private SQLite time series: **5-minute buckets retained for 24 hours; hourly buckets for 7 days**. UI charts never fill unmeasured intervals with fake traffic, and reset/reboot/suspend handling prevents invented spikes.
+
+**Physical-interface totals** count wired/wireless NICs only, without re-adding bridge, VLAN or virtual overlay counters. Client device attribution, website/source/destination analysis, WAN/Internet identification and router/gateway telemetry remain **unimplemented** until B036; a server host does not see all traffic on the LAN. Nexus never captures packets or records IP/MAC addresses or destinations in B009. A corrupt history DB degrades network reporting without wiping data or taking Core offline.
+
+**Packages:** `nexus-core_0.1.0-3_all.deb`, `nexus-auth_0.1.0-4_all.deb`, `nexus-web_0.1.0-3_all.deb`. GitHub verified the Python/backend tests, React/TypeScript/Vitest interface, static security checks, reproducible builds and Debian archive audit. **B009 remains implemented/unverified** until real Debian 13 systemd, controlled iperf3 throughput, browser and 24h/7d history retention checks pass.
+
+## B008 — Linux host telemetry (published and CI passed; VM QA pending)
+
+**[B008 tests](docs/B008_QA.md)** · **[B008 GitHub CI](https://github.com/edworthy/nexus/actions/runs/46966439072)**
+
+The previous B008 local source has now been **committed**. Core/Auth/Web have verified package builds, real read-only CPU/memory/uptime/root-filesystem/temperature/service-state sampling, an owner-only redacted support bundle and honest unavailable values. **Real Debian 13 installation and browser acceptance remain pending.**
+
 ## B007 — Connected Classic Glass Console (source implemented; VM QA pending)
 
 **[React/TypeScript app](web/nexus-web/README.md)** · **[B007 QA checklist](docs/B007_QA.md)** · **[Frontend GitHub CI](https://github.com/edworthy/nexus/actions/workflows/web-ci.yml)** · **[Glass issue #4](https://github.com/edworthy/nexus/issues/4)**

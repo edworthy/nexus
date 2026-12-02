@@ -26,6 +26,24 @@ The compiled React/TypeScript Glass Console is a separate optional `nexus-web` D
 
 The standalone 158 KB Classic Glass demo still has example fixtures; the actual B007 application **never imports them**. Status cards display only what Core reports, with separate unverified, unavailable and unknown labels. Real CPU/network monitoring, Drive Extender and backup integration are later builds. Full Debian installed-VM and browser security QA remain open.
 
+### B008/B009 implemented host-observability path (pre-alpha)
+
+```text
+Linux /proc, /sys and systemd (read-only)
+       |                               |
+B008 host sensor collector       B009 network sampler
+       |                               |-- private bounded SQLite history (5m/1h)
+       +------------- B004 Core local API :8767 --------+
+                              |
+                 B006 Auth HTTPS :8768 (session required)
+                              |
+                     B007/B008/B009 Glass Console
+```
+
+B009 collects only **host NIC byte counters**, with physical/wireless totals excluding bridge/VLAN/bond/virtual overlays. Its persistent 5m/1h history has a separate schema and degrades gracefully when unavailable. No IPs, MACs, packet contents, DNS or remote destinations are captured. It provides live per-interface rates and aggregated physical NIC history; **per-client and website attribution is NOT implemented** and requires optional gateway telemetry B036.
+
+No listener on LAN/WAN, no B005 privileged Helper integration, and no disk provisioning. [Network QA](B009_QA.md) · [Design](NETWORK_MONITORING.md).
+
 ## Overview
 
 ```text

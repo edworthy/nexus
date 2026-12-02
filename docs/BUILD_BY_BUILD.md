@@ -148,19 +148,23 @@ Get a usable Debian installation with secure Core, local administration, real te
 
 #### B008 — Real host telemetry and diagnostics
 
-**Depends on:** B004,B007 · **Tracking:** [#4](https://github.com/edworthy/nexus/issues/4) · **Status:** Planned
+**Depends on:** B004,B007 · **Tracking:** [#4](https://github.com/edworthy/nexus/issues/4) · **Status:** Implemented / unverified (Debian VM acceptance pending)
+
+**Implemented:** real, read-only Linux Core host metrics, local Auth HTTPS proxy, redacted owner-only support report, connected Glass cards, tested Core/Auth/Web packages and [passing B008 CI](https://github.com/edworthy/nexus/actions/runs/46966439072). Sensor absence correctly remains unavailable; SMART and physical disk inventory remain B010.
 
 **Deliver:** CPU/RAM/uptime, temperatures, service state, OS/filesystem inventory and download-redacted support bundle.
 
-**Pass gate:** Actual host API values match reference counters; permissions and stale/error states tested.
+**Pass gate:** Actual host API values match reference counters; permissions and stale/error states tested on Debian 13 installed VMs. [B008 QA](B008_QA.md).
 
 #### B009 — Live and historic host network traffic
 
-**Depends on:** B008 · **Tracking:** [#11](https://github.com/edworthy/nexus/issues/11) · **Status:** Planned
+**Depends on:** B008 · **Tracking:** [#11](https://github.com/edworthy/nexus/issues/11) · **Status:** Implemented / unverified (controlled LAN/installed-VM QA pending)
 
-**Deliver:** Per-interface RX/TX Mbps, restart-safe persisted 24h/7d buckets, WAN vs LAN role and bridge de-duplication.
+**Implemented:** 10-second real Linux host NIC byte-delta sampling, physical vs bridge/VLAN/virtual accounting, private SQLite 5-minute/1-hour persistence, 24h/7d charts, an authenticated fixed-loopback HTTPS API, privacy-safe error states and [passing B009 CI](https://github.com/edworthy/nexus/actions/runs/46967734156). B009 does **not** determine WAN role or client/web source-destination pairs; gateway-based attribution belongs to B036.
 
-**Pass gate:** Known iperf3 load yields correct units; history survives restart and timezone changes; host-only scope explicit.
+**Deliver:** Per-interface RX/TX Mbps, restart-safe persisted 24h/7d buckets and physical-vs-virtual accounting. WAN-vs-LAN classification is not yet implemented.
+
+**Pass gate:** Controlled iperf3 comparison on Debian 13, no double-counting, actual service restart/timezone retention checks, honest host-only scope and browser validation. [B009 QA](B009_QA.md).
 
 #### B010 — Read-only disk and SMART inventory
 

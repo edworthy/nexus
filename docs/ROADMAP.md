@@ -20,6 +20,28 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 ## Version 0.1 checklist
 
+### B009 — Host network live + historic data (CI passed)
+
+- [x] Sample real Linux RX/TX bytes using monotonic 10-second deltas; classify physical, wireless, bridge, VLAN and virtual interfaces without double-counting in physical totals.
+- [x] Store bounded 5-minute and hourly samples in a separate private Core StateDirectory SQLite database, with 24-hour and 7-day windows.
+- [x] Handle NIC disappearance, negative/reset counters, reboot ID changes, suspend gaps, stale data, timezone-safe epoch buckets and a failed history DB.
+- [x] Fixed read-only Core endpoints exposed via authenticated, localhost-only B006 HTTPS; owner/viewer reading allowed; no root Helper access.
+- [x] Glass overview live RX/TX and network page with truthful per-interface table, 24h/7d traffic-volume charts, missing-data gaps and source/destination limitation text.
+- [x] [B009 CI passed](https://github.com/edworthy/nexus/actions/runs/46967734156): Python, React, TypeScript, browser tests, audited reproducible Core/Auth/Web packages.
+- [ ] Validate controlled iperf3 bytes/rates on Debian 13, historical persistence across real service reboot, bridge/VLAN physical sums and actual Firefox/Chromium accessibility.
+- [ ] Client/source/destination traffic and network gateway export remain **B036** optional, not B009.
+
+[B009 quality gates](B009_QA.md) · [Network issue #11](https://github.com/edworthy/nexus/issues/11).
+
+### B008 — Real read-only Linux host telemetry (source published; CI passed)
+
+- [x] Core Linux CPU/RAM/uptime/temperatures/root-filesystem/service telemetry, unavailable states and redacted diagnostics.
+- [x] Auth fixed-loopback authenticated telemetry + owner-only diagnostic report, connected Glass readouts.
+- [x] [B008 CI passed](https://github.com/edworthy/nexus/actions/runs/46966439072) for actual source and packages.
+- [ ] Debian 13 installed-VM systemd/permissions/host sensor and browser validation.
+
+[B008 acceptance checklist](B008_QA.md).
+
 ### B007 — Connected Classic Glass frontend
 
 - [x] React/TypeScript console source connected to same-origin B006 authenticated HTTPS endpoints.

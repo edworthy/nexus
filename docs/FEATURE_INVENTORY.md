@@ -68,11 +68,11 @@
 
 | ID | Feature | Target build(s) | Priority | Present state / boundary |
 |---|---|---|---|---|
-| F026 | CPU/RAM/uptime and network host telemetry | B008 | Core | Recovery service has basic local metrics |
+| F026 | CPU/RAM/uptime and network host telemetry | B008 | Core | Read-only Core/Auth live CPU/RAM/uptime and service metrics implemented; Debian VM QA pending |
 | F027 | Device temperature, SMART and disk inventory | B010 | Core | Planned |
-| F028 | Live RX/TX Mbps with correct byte deltas | B009 | Core | Simulated Glass prototype |
-| F029 | Persistent 24h/7d historic network charts | B009 | Core | Simulated Glass prototype |
-| F030 | Per-interface rates, bridges and VLAN accounting | B009 | Core | Planned |
+| F028 | Live RX/TX Mbps with correct byte deltas | B009 | Core | Real 10-second monotonic Linux NIC deltas and connected Glass cards, CI passed; iperf3 QA pending |
+| F029 | Persistent 24h/7d historic network charts | B009 | Core | Private bounded SQLite 5m/1h buckets with 24h/7d visualisation, CI passed; real long-run QA pending |
+| F030 | Per-interface rates, bridges and VLAN accounting | B009 | Core | Per-interface live status and physical-only aggregate excludes bridge/VLAN/virtual; WAN role unimplemented |
 | F031 | Optional router/gateway flow exports and integrations | B036 | Optional | Requires compatible network device |
 | F032 | Per-client traffic attribution and source/destination tables | B036 | Optional | Simulated prototype only |
 | F033 | Privacy-aware DNS destination naming, without HTTPS URL claims | B036 | Optional | Planned |

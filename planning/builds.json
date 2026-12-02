@@ -164,9 +164,10 @@
       "deliverable": "CPU/RAM/uptime, temperatures, service state, OS/filesystem inventory and download-redacted support bundle.",
       "acceptance_gate": "Actual host API values match reference counters; permissions and stale/error states tested.",
       "tracking_issue": 4,
-      "status": "planned",
-      "evidence_url": null,
-      "artifact_url": null
+      "status": "implemented_unverified",
+      "evidence_url": "https://github.com/edworthy/nexus/actions/runs/46966439072",
+      "artifact_url": null,
+      "implementation_note": "B008 Linux Core CPU/RAM/uptime/root-filesystem/temperature/service telemetry and owner redacted diagnostic report, local HTTPS/Glass UI, GitHub CI passed. Debian installed-VM sensor/permission/browser checks not completed."
     },
     {
       "id": "B009",
@@ -178,9 +179,10 @@
       "deliverable": "Per-interface RX/TX Mbps, restart-safe persisted 24h/7d buckets, WAN vs LAN role and bridge de-duplication.",
       "acceptance_gate": "Known iperf3 load yields correct units; history survives restart and timezone changes; host-only scope explicit.",
       "tracking_issue": 11,
-      "status": "planned",
-      "evidence_url": null,
-      "artifact_url": null
+      "status": "implemented_unverified",
+      "evidence_url": "https://github.com/edworthy/nexus/actions/runs/46967734156",
+      "artifact_url": null,
+      "implementation_note": "B009 live host physical-NIC RX/TX byte-delta 10s sampling, 5m 24h and 1h 7d SQLite history, physical/bridge/VLAN distinction, authenticated same-origin Glass charts; GitHub Python/React/packages CI passed. Controlled iperf3, long-run persistence, Debian installed-VM browser QA outstanding. WAN/client/web flows B036."
     },
     {
       "id": "B010",
@@ -666,5 +668,7 @@
       "evidence_url": null,
       "artifact_url": null
     }
-  ]
+  ],
+  "next_implementation_build": "B010",
+  "next_qa_gate": "B001"
 }
