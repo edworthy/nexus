@@ -15,6 +15,14 @@ Nexus is divided into **41 individually test-gated builds** across the existing 
 
 An early **read-only disk inventory and safe backup destination** is scheduled before UrBackup; advanced mixed-drive mergerfs balancing and real Guardian duplication remain in Storage 0.4. All versions remain planned milestones without promised dates.
 
+## B004 — Nexus Core API and database (implemented; Debian VM QA pending)
+
+**[Core service and build guide](services/nexus-core/README.md)** · **[B004 acceptance checklist](docs/B004_QA.md)** · **[Core CI](https://github.com/edworthy/nexus/actions/workflows/core-ci.yml)** · **[Core issue #2](https://github.com/edworthy/nexus/issues/2)**
+
+The first modular **`nexus-core`** Debian service is now written in **Python 3 standard library** (ADR-005 accepted), avoiding a separate .NET runtime while reusing the existing Recovery and Guardian Python work. It includes **versioned, strictly localhost-only read-only API** `http://127.0.0.1:8767/api/v1/`, secure-by-default systemd packaging, **SQLite schema v1→v2 migrations** with checksum ledger/automatic local pre-upgrade backup, and truthful capability discovery for missing modules. Core does not manage disks, install UrBackup, authenticate clients, or publish remote services.
+
+**Verification:** 30 local unit/integration/package tests passed, two rebuilds of `nexus-core_0.1.0-1_all.deb` were byte-identical, and a live service smoke test confirmed status/capabilities and denied HTTP writes. **Still required:** real Debian 13 systemd install/upgrade/reboot testing; B003 package and B001 image installation gates remain open. B005/B006 will add privileged helper and authentication before the Glass Console is connected.
+
 ## B003 — Safe Debian package lifecycle (implemented; VM QA pending)
 
 **[B003 QA and upgrade checklist](installer/B003_QA.md)** · **[Package auditor](installer/qa/package_audit.py)** · **[Pinned release versions](installer/packaging/versions.env)** · **[Packaging issue #3](https://github.com/edworthy/nexus/issues/3)**
@@ -37,11 +45,11 @@ sudo ./installer/build-iso.sh --verify-iso --profile headless
 
 Expected result **only after successful full build**: `out/nexus-installer/dist/nexus-13.8.0-headless-amd64-0.1.0-alpha1.iso` plus SHA-256 and structural verification JSON. The two profile staging trees are independent and the GNOME default remains unchanged. **42 installer/profile and 7 Recovery offline tests passed.** No headless ISO or completed installed-VM validation is being claimed; B001 is still the prerequisite gate.
 
-## B001 — Real Debian ISO build and VM acceptance (in progress)
+## B001 — Debian ISO built; installed-VM acceptance pending
 
-**[B001 ISO build and test guide](installer/B001_QA.md)** · **[Ubuntu 26.04 full ISO workflow](https://github.com/edworthy/nexus/actions/workflows/installer-iso.yml)** · **[Build status and dependencies](planning/builds.json)**
+**[B001 ISO build and test guide](installer/B001_QA.md)** · **[Successful ISO build run](https://github.com/edworthy/nexus/actions/runs/46937072752)** · **[Ubuntu 26.04 full ISO workflow](https://github.com/edworthy/nexus/actions/workflows/installer-iso.yml)** · **[Build status and dependencies](planning/builds.json)**
 
-The B001 installer now includes fail-closed **ISO structural verification**: BIOS and UEFI El Torito boot records, Debian live squashfs/kernel/initrd, an actual generated ISO and SHA-256 evidence. The Ubuntu 26.04 workflow can build and upload the ISO and captures disposable QEMU firmware screenshots. **The workflow has not yet produced a verified ISO, and no Calamares disk installation has passed.** A boot-screen screenshot is only preliminary, not an installed-system result.
+The B001 installer now includes fail-closed **ISO structural verification**: BIOS and UEFI El Torito boot records, Debian live squashfs/kernel/initrd, an actual generated ISO and SHA-256 evidence. The Ubuntu 26.04 workflow can build and upload the ISO and captures disposable QEMU firmware screenshots. **GitHub's B001 workflow has now succeeded**: ISO, checksum, structure checks and BIOS/UEFI firmware boot-screen smoke tests passed, with a downloadable Actions artifact. **No complete Calamares disk installation/reboot has yet passed.** A boot-screen screenshot is only preliminary, not an installed-system result.
 
 To run the full workflow, select **Actions → Nexus B001 full Debian 13 ISO build → Run workflow (main)** in GitHub; or build locally with `sudo ./installer/build-iso.sh --build` on Ubuntu 26.04 after installing Docker. On success, the ISO, `.sha256` and `.qa.json` live under `out/nexus-installer/dist/`. Use blank VM disks for the mandatory UEFI and BIOS installation tests.
 

@@ -20,6 +20,19 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 ## Version 0.1 checklist
 
+### B004 Nexus Core API and configuration schema
+
+- [x] Accept Python stdlib + SQLite Core runtime and document ADR-005 with boundaries to Recovery and Guardian.
+- [x] Add `nexus-core_0.1.0-1_all.deb`, hardened systemd unit, local-only service and read-only `nexus-core-status` CLI.
+- [x] Versioned local API, fixed Recovery probe and honest missing-module states; HTTP write methods disabled.
+- [x] Transactional SQLite v1/v2 migrations, checksum ledger, pre-upgrade local snapshot and fail-closed future schema handling.
+- [x] 30 local API/schema/packaging tests plus live localhost HTTP smoke; deterministic DEB archive rebuilt identically.
+- [ ] Debian 13 GNOME/headless VM install, reboot, modified-config upgrade and removal checks, with B003 prerequisite gates.
+- [ ] No remote admin, authentication, TLS or privileged disk operations before B005/B006.
+
+[Core source](../services/nexus-core/README.md) · [B004 QA gate](B004_QA.md) · [Core issue #2](https://github.com/edworthy/nexus/issues/2).
+
+
 ### B003 safe DEB install, upgrade and config preservation
 
 - [x] Pin Recovery/Welcome/Headless versions and deterministic source timestamp in one manifest.
@@ -45,7 +58,8 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 - [x] 15 installer and 7 recovery local tests passed.
 - [x] B001 source: full Ubuntu 26.04 Docker ISO GitHub Actions workflow; ISO structure/sha256 verifier and non-destructive BIOS/UEFI QEMU screenshot smoke tooling.
 - [x] B001 offline verification: 27 installer/QA tests and 7 recovery service tests passed locally.
-- [ ] **Build ISO** on connected Ubuntu 26.04 or Debian 13 and capture successful live-build logs and SHA-256 structural evidence (no ISO produced in current environment).
+- [x] **Build GNOME ISO** on Ubuntu 26.04 in GitHub Actions; ISO/sha256, El Torito BIOS+UEFI structure and firmware boot-screen tests passed in [B001 run](https://github.com/edworthy/nexus/actions/runs/46937072752).
+- [ ] Complete real Calamares disk installation/reboot in BIOS and UEFI VMs; artifact success alone does not satisfy B001.
 - [ ] **Boot** on disposable x86_64 UEFI and BIOS VMs and validate Calamares installation.
 - [ ] After install verify first-login welcome, service startup, local-only access and APT upgrades.
 - [ ] Audit image signing, Secure Boot support and installer error handling.

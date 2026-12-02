@@ -1,8 +1,8 @@
 # Project: Nexus — Architecture
 
-**Status:** Proposed. Update as prototypes validate or disprove assumptions.
+**Status:** B004 Python Core implementation available; integrated secure production architecture remains in development.
 
-**Build integration note:** [Feature inventory](FEATURE_INVENTORY.md), [granular build execution](BUILD_BY_BUILD.md) and [release quality gates](RELEASE_GATES.md) track the accepted implementation sequence. The ASP.NET Core backend remains a **proposed** architecture choice; B004 must explicitly resolve interoperability with the existing Python recovery and Guardian components before expanding a single authenticated service platform.
+**Build integration note:** [Feature inventory](FEATURE_INVENTORY.md), [granular build execution](BUILD_BY_BUILD.md) and [release quality gates](RELEASE_GATES.md) track the accepted implementation sequence. **B004 accepted a Python 3 standard-library Core API (ADR-005)**, with SQLite schema tracking and read-only module detection. This replaces the earlier proposed ASP.NET Core runtime. Authentication, HTTPS and privileged operations remain B005/B006, and the diagrams below depict the **target** end state rather than functionality already shipped.
 
 ## Overview
 
@@ -35,9 +35,10 @@ The UX must remain usable if Docker, GNOME, UrBackup or KVM is not installed. Se
 - Explicitly label/demo-mode data when displaying fixtures.
 
 ### `nexus-core`
-- ASP.NET Core API and orchestration service, systemd-managed.
-- Runs under dedicated `nexus` system account without administrative privileges.
-- SQLite for configuration, setup progress, inventory and audit metadata only.
+- Python 3 standard-library read-only HTTP API on `127.0.0.1:8767`, Debian `nexus-core` DEB and sandboxed systemd unit with DynamicUser and private StateDirectory.
+- SQLite migrations v1/v2 with checksum ledger and local upgrade snapshots. No remote user data, backup payloads or credentials stored yet.
+- Read-only fixed-localhost Recovery adapter and a capability catalogue that never reports unverified Guardian replicas as protected.
+- **Future** B005/B006 add authenticated privileged-helper boundary, audited operations, sessions/HTTPS and owner enrolment. Do not expose the unauthenticated B004 API on the LAN.
 - Resource APIs read Linux system interfaces and invoke narrow subsystem adapters.
 - Systemd watchdog/health endpoint and structured, redactable diagnostic export.
 - Versioned APIs; authenticate management actions and restrict remote exposure by default.

@@ -78,7 +78,7 @@ Get a usable Debian installation with secure Core, local administration, real te
 
 #### B001 — Full Debian 13.8 ISO and boot proof
 
-**Depends on:** Baseline · **Tracking:** [#13](https://github.com/edworthy/nexus/issues/13) · **Status:** In progress
+**Depends on:** Baseline · **Tracking:** [#13](https://github.com/edworthy/nexus/issues/13) · **Status:** Implemented / unverified (ISO built and firmware boot-screen checks pass; installed-system QA outstanding)
 
 **Deliver:** Build hybrid ISO from Ubuntu 26.04/Debian 13; generate hashes, boot UEFI and BIOS VMs, perform Calamares clean install.
 
@@ -106,11 +106,13 @@ Get a usable Debian installation with secure Core, local administration, real te
 
 #### B004 — Nexus Core technology decision and API skeleton
 
-**Depends on:** B003 · **Tracking:** [#2](https://github.com/edworthy/nexus/issues/2) · **Status:** Planned
+**Depends on:** B003 · **Tracking:** [#2](https://github.com/edworthy/nexus/issues/2) · **Status:** Implemented / unverified (B003 installed-VM and B001 acceptance pending)
+
+**Implemented:** Python 3 stdlib Core on loopback `:8767`; GET-only versioned API, guarded SQLite schema v1→v2 migrations, capabilities catalogue with fixed localhost Recovery observation, hardening-focused `nexus-core_0.1.0-1_all.deb` package and CI. **30 local API/migration/packaging tests pass**, reproducible builds and running localhost smoke test passed. No authentication, remote listener or disk-write API. [B004 QA checklist](B004_QA.md).
 
 **Deliver:** Resolve ASP.NET Core vs Python ADR; implement versioned API, SQLite migrations, capability discovery and systemd health.
 
-**Pass gate:** API contract/schema tests, cold start/reboot, missing modules gracefully reported.
+**Pass gate:** API contract/schema tests, cold start/reboot, missing modules gracefully reported. **Still outstanding:** real Debian 13 systemd installed-VM reboot/upgrade tests.
 
 #### B005 — Narrow privileged helper and audited actions
 

@@ -32,7 +32,7 @@ Recreate the best of the original Windows Home Server (WHS): unattended computer
 |---|---|---|
 | OS | Debian 13.8 Trixie initial ISO baseline; GNOME optional outside the installer | Headless Debian installations supported by DEB path |
 | Packaging | Modular Debian DEBs and a new live-build/Calamares GNOME ISO composition project | Initial ISO stages `nexus-recovery` and `nexus-welcome`; signed APT repo later |
-| Backend | ASP.NET Core service + isolated privileged operations helper | Revisit based on prototype tests |
+| Backend | **Python 3 standard-library Nexus Core** (B004) with separate future privileged helper | Read-only, loopback-only v1 API and SQLite migrations now built; B005/B006 required before management writes or remote access |
 | Frontend | React/TypeScript Glass Console | Accessibility, keyboard navigation, mobile layouts |
 | Local state | SQLite for configuration and inventory | Never store raw backup payloads here |
 | Backups | UrBackup for supported clients | Windows images and Linux capability matrix needed |

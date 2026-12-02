@@ -56,10 +56,10 @@
       "deliverable": "Build hybrid ISO from Ubuntu 26.04/Debian 13; generate hashes, boot UEFI and BIOS VMs, perform Calamares clean install.",
       "acceptance_gate": "Boot+install+reboot succeed on blank qcow2 in both firmware modes; no modifications to host disks.",
       "tracking_issue": 13,
-      "status": "in_progress",
-      "evidence_url": "https://github.com/edworthy/nexus/blob/main/installer/B001_QA.md",
-      "artifact_url": null,
-      "implementation_note": "Full ISO workflow and QA scripts committed; 27 installer/QA + 7 recovery offline tests passed. Actual ISO artifact, UEFI/BIOS boot and Calamares installations remain unverified. GitHub Actions full ISO workflow requires an observed successful run before QA progression."
+      "status": "implemented_unverified",
+      "evidence_url": "https://github.com/edworthy/nexus/actions/runs/46937072752",
+      "artifact_url": "https://github.com/edworthy/nexus/actions/runs/46937072752/artifacts",
+      "implementation_note": "Full Debian 13.8 GNOME ISO built on Ubuntu 26.04 GitHub Actions; checksum, BIOS/UEFI El Torito records, squashfs/live kernel and QEMU firmware boot-screen smoke tests passed. Still NOT verified: successful Calamares install and reboot on blank BIOS+UEFI virtual disks; therefore B001 remains unverified."
     },
     {
       "id": "B002",
@@ -101,9 +101,10 @@
       "deliverable": "Resolve ASP.NET Core vs Python ADR; implement versioned API, SQLite migrations, capability discovery and systemd health.",
       "acceptance_gate": "API contract/schema tests, cold start/reboot, missing modules gracefully reported.",
       "tracking_issue": 2,
-      "status": "planned",
-      "evidence_url": null,
-      "artifact_url": null
+      "status": "implemented_unverified",
+      "evidence_url": "https://github.com/edworthy/nexus/blob/main/docs/B004_QA.md",
+      "artifact_url": null,
+      "implementation_note": "Python stdlib + SQLite Nexus Core decided, implemented and packaged as nexus-core 0.1.0-1, read-only versioned loopback API with truthful capabilities and v1/v2 guarded migrations; 30 local tests, reproducible DEB and HTTP smoke passed. Real Debian systemd installed-VM and B003 prereq still outstanding."
     },
     {
       "id": "B005",

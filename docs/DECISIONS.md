@@ -26,11 +26,15 @@ Decisions below record the current project direction as of 2026-12-02. Status is
 **Reason:** smaller risk, proven ecosystem and easier future maintenance.  
 **Consequences:** adapter versioning, licensing audit, support matrices and integration testing essential.
 
-## ADR-005 — Backend technology (Proposed)
+## ADR-005 — Backend technology (Accepted at B004, pre-alpha)
 
-**Decision:** prototype ASP.NET Core API with SQLite state and a minimal, restricted privileged helper.  
-**Reason:** typed APIs, good Linux service support and Windows/Linux engineering familiarity.  
-**Revisit when:** proof of concept and packaging costs are measurable.
+**Decision:** use **Python 3 standard library + SQLite** as the first-party `nexus-core` orchestration/API runtime on Debian 13, packaged as a systemd-managed, unprivileged Debian DEB. The API is read-only and bound to `127.0.0.1:8767` until the separate B005/B006 security layers ship. Keep the interface versioned (`/api/v1`) with explicit capability states, schema migrations and status reasons. No dynamic loading of untrusted Python plugins or arbitrary shell execution.
+
+**Why this replaces the earlier proposed ASP.NET Core API:** the existing Recovery service and Guardian planner are already Python; Debian ships Python/SQLite; using one language with no extra .NET runtime shortens packaging, migration and support work. Python standard-library network serving is sufficient for a local bootstrap/status API; authentication, reverse-proxy and long-lived high-concurrency architecture will be reviewed before opening any wider access.
+
+**Constraints:** B004 has no privileged disk operations or authentication. Use a fixed localhost Recovery status probe only; avoid SSRF, silent module activation and an independently authorised plugin runtime. A narrow privileged helper is B005. Local owner login, HTTPS and session security are B006; React Glass Console integration is B007. `nexus-core` must remain functional when Recovery, Guardian, Docker or KVM is absent.
+
+**Evidence:** [Core source, package, tests](../services/nexus-core/README.md) · [B004 test gates](B004_QA.md). Installed-VM QA is pending; this is an accepted engineering direction, **not** a claim of production readiness.
 
 ## ADR-006 — Drive Extender storage architecture (Accepted, planning)
 

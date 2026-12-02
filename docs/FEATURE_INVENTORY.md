@@ -42,9 +42,9 @@
 
 | ID | Feature | Target build(s) | Priority | Present state / boundary |
 |---|---|---|---|---|
-| F010 | Resolve core technology ADR (ASP.NET proposal vs existing Python recovery) | B004 | Core | Unresolved design decision |
-| F011 | Versioned API, SQLite schema and systemd nexus-core | B004 | Core | Planned |
-| F012 | Capability discovery for missing optional modules | B004 | Core | Planned |
+| F010 | Resolve core technology ADR (ASP.NET proposal vs existing Python recovery) | B004 | Core | ADR-005 accepted: Python standard-library Core; production auth and privilege boundaries planned |
+| F011 | Versioned API, SQLite schema and systemd nexus-core | B004 | Core | Read-only v1 API, migration v1/v2 and DEB built/tested; installed-VM QA pending |
+| F012 | Capability discovery for missing optional modules | B004 | Core | Static typed catalogue + fixed localhost Recovery probe implemented; integrated live adapters later |
 | F013 | Privileged helper using narrow allowlisted actions | B005 | Core | Planned |
 | F014 | Immutable audit and dry-run/consent tokens | B005 | Core | Planned |
 | F015 | First-run local owner creation | B006 | Core | Planned |
