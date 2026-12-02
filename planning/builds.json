@@ -148,9 +148,10 @@
       "deliverable": "Port existing standalone UI into React/TypeScript modules and connect versioned API, login and first-run setup.",
       "acceptance_gate": "No fake green statuses in production; missing modules and API errors visible; light/dark and mobile smoke tests.",
       "tracking_issue": 4,
-      "status": "planned",
-      "evidence_url": null,
-      "artifact_url": null
+      "status": "implemented_unverified",
+      "evidence_url": "https://github.com/edworthy/nexus/blob/main/docs/B007_QA.md",
+      "artifact_url": null,
+      "implementation_note": "React/TypeScript Classic Glass with HTTPS same-origin B006 Auth gateway and live Core capability status; no fake backup, Guardian or network health. Static whitelist/CSP, account viewer/owner, local-only service. 60 Auth/static tests and 5 web package tests passed offline; Github React workflow executing; VM/browser, transitive lockfile, upstream gates outstanding."
     },
     {
       "id": "B008",

@@ -20,6 +20,19 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 ## Version 0.1 checklist
 
+### B007 — Connected Classic Glass frontend
+
+- [x] React/TypeScript console source connected to same-origin B006 authenticated HTTPS endpoints.
+- [x] Role-aware login and account screens, responsive blue-glass layout, light/dark, accessible focus and status labels.
+- [x] Replace sample health with real Core capability state; explicitly label unverified/unintegrated modules.
+- [x] B007-compatible Auth static asset serving whitelist and CSP; no browser connection to root Helper.
+- [x] Web-only DEB + package audit and 65 local Python HTTPS/static/package tests pass.
+- [ ] GitHub React/Vite TypeScript/browser/DEB build completes; commit and review transitive npm lockfile.
+- [ ] Debian 13 GNOME/headless real browser, accessibility and package-upgrade tests; prerequisite VM gates.
+
+[Web source](../web/nexus-web/README.md) · [QA](B007_QA.md) · [Issue #4](https://github.com/edworthy/nexus/issues/4).
+
+
 ### B006 owner onboarding, local HTTPS, sessions and roles — pre-alpha
 
 - [x] Optional `nexus-auth` Debian package and unprivileged local HTTPS listener on `127.0.0.1:8768`; not auto-enabled or started.

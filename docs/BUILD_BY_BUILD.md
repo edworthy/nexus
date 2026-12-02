@@ -138,7 +138,9 @@ Get a usable Debian installation with secure Core, local administration, real te
 
 #### B007 — Connected Classic Glass web application
 
-**Depends on:** B004,B006 · **Tracking:** [#4](https://github.com/edworthy/nexus/issues/4) · **Status:** Planned
+**Depends on:** B004,B006 · **Tracking:** [#4](https://github.com/edworthy/nexus/issues/4) · **Status:** Implemented / unverified (Debian browser and earlier VM gates outstanding)
+
+**Implemented:** React/TypeScript responsive Glass Console, local HTTPS first-run guidance/login, owner/viewer accounts, real Core capability states, safe unknown/unverified module indicators, separate static `nexus-web` DEB and B007-compatible `nexus-auth` 0.1.0-2. Auth/Core retain localhost boundaries; no Helper access.
 
 **Deliver:** Port existing standalone UI into React/TypeScript modules and connect versioned API, login and first-run setup.
 

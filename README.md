@@ -15,6 +15,16 @@ Nexus is divided into **41 individually test-gated builds** across the existing 
 
 An early **read-only disk inventory and safe backup destination** is scheduled before UrBackup; advanced mixed-drive mergerfs balancing and real Guardian duplication remain in Storage 0.4. All versions remain planned milestones without promised dates.
 
+## B007 — Connected Classic Glass Console (source implemented; VM QA pending)
+
+**[React/TypeScript app](web/nexus-web/README.md)** · **[B007 QA checklist](docs/B007_QA.md)** · **[Frontend GitHub CI](https://github.com/edworthy/nexus/actions/workflows/web-ci.yml)** · **[Glass issue #4](https://github.com/edworthy/nexus/issues/4)**
+
+A real connected Classic Glass app is now implemented with responsive blue-glass UI, light/dark themes, local HTTPS login and first-run instructions, owner-only account management, account activity and **real authenticated Core capability states**. It replaces simulated module health with accurate **not connected / not integrated / detected but recovery unverified** states. It does not claim live disk metrics, file copies, backup jobs, network traffic or VM instances that are not yet integrated.
+
+The new opt-in `nexus-web_0.1.0-1_all.deb` installs only compiled React assets and pairs with `nexus-auth_0.1.0-2_all.deb` to serve `https://localhost:8768/console/` on the **server's loopback interface**. No Node runtime is needed after installation. The static assets are served by the existing Auth gateway using an allowlist and CSP, without opening Core or privileged Helper to browsers.
+
+**Verification:** 60 local HTTPS/Auth/static tests, five web Debian package checks and package audit passed; the React build and browser tests are running in GitHub Actions. Actual Debian 13 GNOME/headless browser tests and a complete dependency lockfile/license review remain open.
+
 ## B006 — Owner authentication and local HTTPS (implemented; VM QA pending)
 
 **[Auth source and setup guide](services/nexus-auth/README.md)** · **[B006 QA matrix](docs/B006_QA.md)** · **[Authentication CI](https://github.com/edworthy/nexus/actions/workflows/auth-ci.yml)** · **[Owner-login issue #5](https://github.com/edworthy/nexus/issues/5)**
