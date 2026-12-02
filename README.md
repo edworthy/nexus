@@ -1,0 +1,86 @@
+# Project: Nexus
+
+**The home server. Reimagined.**
+
+Project: Nexus is an in-development, Debian-based home-server management platform inspired by the clarity and convenience of the original Windows Home Server Console. Nexus aims to make **automatic computer backups, reliable recovery, shared storage, Docker applications and optional virtual machines** accessible through one polished, browser-based interface.
+
+> **Project status: Planning / pre-alpha.** The architecture, roadmap and integrations in this repository describe intended work, not functionality already implemented. Do not store your only backup in an untested Nexus build.
+
+## Product direction
+
+- **Host OS:** Debian 13 (Trixie), with GNOME supported for desktop installations; headless Debian installations should also work.
+- **Distribution:** signed, modular Debian `.deb` packages installed with APT; **not** a forked distribution or custom ISO.
+- **Experience:** the classic blue, glass-inspired HomeServer console reimagined as an accessible responsive web UI.
+- **Backup:** integrate UrBackup for managed Windows and supported Linux backups, with ReaR for verified Linux bare-metal recovery. Backup capabilities must be documented per OS/filesystem.
+- **Storage:** start with safe discovery and Samba shares; add ZFS and, later, an explicitly qualified mergerfs/SnapRAID option for mixed-size drives.
+- **Applications:** native Docker Engine and Compose, installed as an optional module.
+- **Virtualisation:** optional KVM/QEMU + libvirt management, including supported Windows guests.
+- **Local first:** work without a cloud account; remote access is opt-in and secured.
+
+## Roadmap at a glance
+
+| Phase | Target | Deliverable |
+|---|---|---|
+| 0 | Foundation | Architecture, packaging decisions, threat model, CI and development conventions |
+| 0.1 | **Genesis** | Debian installer package, running NX/Nexus core service, authenticated Glass Console, real read-only server metrics |
+| 0.2 | **Protection** | UrBackup service adapter, enrolment, Windows/Linux client status, schedules, backup history and file restores |
+| 0.3 | **Recovery** | Windows image-restore validation and ReaR-assisted Linux bare-metal recovery on supported configurations |
+| 0.4 | **Storage** | Disks, SMART, shares/permissions, safe storage provisioning and protection reporting |
+| 0.5 | **Applications** | Docker/Compose management and curated app templates |
+| 0.6 | **Virtualisation** | KVM/libvirt VM lifecycle, storage and backup/restore workflows |
+| 0.7 | **Connected** | Off-site copies, notifications, secure remote access and update UX |
+| 1.0 | **Stable** | Installer/update/rollback reliability, recovery test matrix, security review and documentation |
+
+See [the full project plan](docs/PROJECT_PLAN.md), [technical architecture](docs/ARCHITECTURE.md), [delivery roadmap](docs/ROADMAP.md) and [architecture decisions](docs/DECISIONS.md).
+
+## Initial technical design (proposed)
+
+```text
+Browser / GNOME launcher
+       |
+       v
+Nexus Glass Console (React + TypeScript)
+       |
+   HTTPS/API
+       |
+Nexus Core (ASP.NET Core service, unprivileged)
+       |
+   authorised service adapters / privileged helper
+       +-- Debian health / disk inventory
+       +-- UrBackup, ReaR
+       +-- Samba / storage workflows
+       +-- Docker Engine / Compose
+       +-- libvirt / QEMU / KVM
+```
+
+Nexus is **not** intended to reimplement a backup engine, filesystem or hypervisor. Integration layers are the product; upstream tools retain their own security, license and support constraints.
+
+## Target installation flow
+
+On a supported Debian 13 machine, after `.deb` packages have been built and published:
+
+```bash
+sudo apt install ./homeserver-nexus_0.1.0_amd64.deb
+```
+
+That command is **illustrative only**: no release package exists yet. Dependencies will be declared in Debian control metadata and optional features offered separately. Installation must not silently repartition disks, change firewall/network access, expose management ports to the internet, or install heavyweight optional runtimes without consent.
+
+## Safety and support goals
+
+- First-run wizard with explicit consent for state-changing operations.
+- Local HTTPS, authentication, role checks and CSRF/session protection.
+- Web service runs unprivileged; privilege escalation is narrowly scoped and audited.
+- No default public internet exposure; remote access via deliberate VPN configuration.
+- Backup **restore testing** is mandatory before claims of production readiness.
+- Package upgrades must preserve configuration and backup repositories.
+- Graceful operation when GNOME, Docker or KVM is absent.
+
+## Contributing / current priorities
+
+Start with [the roadmap](docs/ROADMAP.md). First tasks: source structure and CI, `.deb` packaging, a service skeleton, authenticated setup, and read-only system monitoring. GitHub issues will track implementation separately from strategic documentation.
+
+### Reference projects
+
+[Debian](https://www.debian.org/) · [UrBackup](https://www.urbackup.org/) · [Relax-and-Recover](https://relax-and-recover.org/) · [Docker](https://docs.docker.com/engine/) · [libvirt](https://libvirt.org/) · [Samba](https://www.samba.org/)
+
+**Licensing:** Nexus's own license is **not yet selected**; audit and honor each third-party component's license before distributing integrated or modified binaries. The Windows Home Server heritage is an inspiration, not an affiliation with Microsoft.
