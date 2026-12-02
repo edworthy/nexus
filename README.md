@@ -50,7 +50,8 @@ The interactive preview link is served through **RawGitHack**, a third-party sta
 - **Distribution:** signed, modular Debian `.deb` packages installed with APT; **not** a forked distribution or custom ISO.
 - **Experience:** the classic blue, glass-inspired HomeServer console reimagined as an accessible responsive web UI.
 - **Backup:** integrate UrBackup for Windows, macOS, Debian/Ubuntu, Arch Linux and Fedora clients, plus optional macOS Time Machine shares and ReaR for verified Linux recovery.
-- **Networking:** live host bandwidth and history, with opt-in whole-network source/destination flow insights through compatible routers and collectors. File/image/recovery capabilities are tracked per OS/filesystem in [the compatibility matrix](docs/BACKUP_CLIENTS.md).
+- **Networking:** live host bandwidth and history, with opt-in whole-network source/destination flow insights through compatible routers and collectors.
+- **Recovery:** optional self-hosted netboot.xyz/iPXE network-boot menu for tested ReaR Linux rescue and a future verified Windows UrBackup restore environment; USB rescue remains available. See [network recovery design](docs/NETWORK_RECOVERY.md).
 - **Storage:** start with safe discovery and Samba shares; add ZFS and, later, an explicitly qualified mergerfs/SnapRAID option for mixed-size drives.
 - **Applications:** native Docker Engine and Compose, installed as an optional module.
 - **Virtualisation:** optional KVM/QEMU + libvirt management, including supported Windows guests.
@@ -63,14 +64,14 @@ The interactive preview link is served through **RawGitHack**, a third-party sta
 | 0 | Foundation | Architecture, packaging decisions, threat model, CI and development conventions |
 | 0.1 | **Genesis** | Debian installer package, running NX/Nexus core service, authenticated Glass Console, real read-only server metrics |
 | 0.2 | **Protection** | UrBackup client management for Windows, macOS, Arch, Fedora and Debian/Ubuntu; Time Machine option, schedules and restores |
-| 0.3 | **Recovery** | Windows image-restore validation and ReaR-assisted Linux bare-metal recovery on supported configurations |
+| 0.3 | **Recovery** | netboot.xyz/iPXE recovery menu, verified ReaR Linux PXE restore, Windows UrBackup evaluation and USB fallback |
 | 0.4 | **Storage** | Disks, SMART, shares/permissions, safe storage provisioning and protection reporting |
 | 0.5 | **Applications** | Docker/Compose management and curated app templates |
 | 0.6 | **Virtualisation** | KVM/libvirt VM lifecycle, storage and backup/restore workflows |
 | 0.7 | **Connected** | Off-site copies, notifications, secure remote access and update UX |
 | 1.0 | **Stable** | Installer/update/rollback reliability, recovery test matrix, security review and documentation |
 
-See [the full project plan](docs/PROJECT_PLAN.md), [technical architecture](docs/ARCHITECTURE.md), [delivery roadmap](docs/ROADMAP.md), [network monitoring design](docs/NETWORK_MONITORING.md), [UrBackup integration and updates](docs/URBACKUP_INTEGRATION.md), [backup client compatibility](docs/BACKUP_CLIENTS.md) and [architecture decisions](docs/DECISIONS.md).
+See [the full project plan](docs/PROJECT_PLAN.md), [technical architecture](docs/ARCHITECTURE.md), [delivery roadmap](docs/ROADMAP.md), [network monitoring design](docs/NETWORK_MONITORING.md), [network/PXE recovery plan](docs/NETWORK_RECOVERY.md), [UrBackup integration and updates](docs/URBACKUP_INTEGRATION.md), [backup client compatibility](docs/BACKUP_CLIENTS.md) and [architecture decisions](docs/DECISIONS.md).
 
 ## Initial technical design (proposed)
 
