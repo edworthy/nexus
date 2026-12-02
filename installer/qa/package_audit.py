@@ -106,8 +106,8 @@ def audit_package(path):
                             'NoNewPrivileges=yes', 'UMask=0077'):
             if requirement not in unit:
                 raise ValueError('Missing B006 security boundary: ' + requirement)
-        for path in data:
-            if path.startswith('var/lib/nexus-auth') or path.endswith(('bootstrap.token', 'https.key', 'auth.sqlite3')):
+        for member_path in data:
+            if member_path.startswith('var/lib/nexus-auth') or member_path.endswith(('bootstrap.token', 'https.key', 'auth.sqlite3')):
                 raise ValueError('Secrets must not ship inside Nexus Auth package')
         for script in ('postinst', 'prerm', 'postrm'):
             if script not in control:
