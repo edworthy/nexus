@@ -125,7 +125,7 @@ class B010UdevSmartTests(unittest.TestCase):
             snapshot = root / 'smart.json'
             payload = {'schema_version': 1, 'source': 'smartctl_read_only',
                        'generated_at_epoch': int(time.time()),
-                       'devices': [{'name': 'sda', 'sysfs_dev': '8:0', 'status': 'available',
+                       'devices': [{'name': 'sda', 'sysfs_dev': '8:0', 'stable_id': 'wwid:wwn-xyz', 'status': 'available',
                                     'health': 'passed', 'temperature_c': 34, 'reason': 'smartctl_reported'}]}
             snapshot.write_text(json.dumps(payload))
             kwargs = dict(udev_root=root / 'udev', proc_root=root / 'proc',
@@ -133,6 +133,10 @@ class B010UdevSmartTests(unittest.TestCase):
             disk = module.inventory(root / 'sys', **kwargs)['disks'][0]
             self.assertEqual(disk['smart']['health'], 'passed')
             self.assertEqual(disk['smart']['temperature_c'], 34)
+            payload['devices'][0]['stable_id'] = 'wwid:another-disk'
+            snapshot.write_text(json.dumps(payload))
+            self.assertEqual(module.inventory(root / 'sys', **kwargs)['disks'][0]['smart']['health'], 'unknown')
+            payload['devices'][0]['stable_id'] = 'wwid:wwn-xyz'
             payload['devices'][0]['sysfs_dev'] = '8:99'
             snapshot.write_text(json.dumps(payload))
             self.assertEqual(module.inventory(root / 'sys', **kwargs)['disks'][0]['smart']['health'], 'unknown')
