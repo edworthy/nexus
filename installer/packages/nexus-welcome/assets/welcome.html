@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Welcome to Project Nexus</title>
+<style>
+:root{color-scheme:light;--ink:#173b58;--muted:#6d849a;--panel:#ffffffeb;--line:#c9dae9;--sky:#e2f1fe;--blue:#297db7;--green:#148568}*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(circle at 12% -20%,#fff,transparent 45%),linear-gradient(145deg,#b6d9f5,#e8f6ff 52%,#bfdced);font-family:Inter,"Segoe UI",system-ui,sans-serif;color:var(--ink);display:flex;align-items:center;justify-content:center;padding:32px}
+main{max-width:990px;width:100%;border:1px solid #fff8;border-radius:23px;overflow:hidden;background:var(--panel);box-shadow:0 24px 65px #21496643,0 2px 10px #28527b26}
+header{padding:34px 40px;background:linear-gradient(125deg,#15395e,#2474ad 57%,#1b4a73);color:white;position:relative}
+header:before{content:"";pointer-events:none;position:absolute;inset:0;background:linear-gradient(165deg,#ffffff1e 0 35%,transparent 36%)}
+.brand{position:relative;display:flex;align-items:center;gap:15px}.mark{display:grid;place-items:center;background:#ffffff24;border:1px solid #ffffff7c;border-radius:15px;width:52px;height:52px;font-size:31px;font-weight:750}.name{font-size:29px;font-weight:730;line-height:1}.tag{margin:7px 0 0;font-size:11px;letter-spacing:.13em;color:#c2e4ff}h1{font-size:30px;position:relative;margin:28px 0 6px;letter-spacing:-.03em}header p{position:relative;font-size:14px;color:#dbf1ff;margin:0;max-width:660px;line-height:1.6}
+section{padding:28px 36px 38px}.status{display:flex;align-items:center;gap:9px;border:1px solid #9dccdd;background:linear-gradient(125deg,#e9fcf5,#e4f2fc);padding:12px 14px;border-radius:10px;font-size:13px;color:#286082}.status b{color:var(--green)}.dot{height:9px;width:9px;border-radius:50%;background:#1aa77c;box-shadow:0 0 0 4px #21c59120}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:20px}.card{border-radius:13px;border:1px solid var(--line);background:linear-gradient(120deg,#fff,#f1f8fe);padding:20px;box-shadow:inset 0 1px white,0 3px 12px #21537b0c}.card h2{font-size:16px;margin:0 0 8px;display:flex;align-items:center;gap:9px}.card p{font-size:12.5px;line-height:1.65;color:var(--muted);min-height:48px}.card a,.btn{display:inline-flex;align-items:center;gap:7px;padding:9px 14px;border-radius:8px;border:1px solid #2076af;background:linear-gradient(#4da1db,#2276b3);color:#fff;font-size:12px;font-weight:700;text-decoration:none}.card a:hover,.btn:hover{filter:brightness(1.08)}.note{font-size:12px;color:var(--muted);line-height:1.65;margin:20px 0 0}
+footer{background:#edf5fb;border-top:1px solid var(--line);padding:15px 36px;color:#5b7b93;font-size:11px;display:flex;gap:14px;justify-content:space-between}
+@media(max-width:670px){body{padding:12px}header{padding:25px}section{padding:22px}.grid{grid-template-columns:1fr}.card p{min-height:0}footer{flex-direction:column}}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--ink:#e5f3fc;--muted:#b0c8d9;--panel:#17364aec;--line:#416179;--sky:#244968}body{background:linear-gradient(140deg,#091e34,#1b4563 62%,#0a253f)}.card{background:linear-gradient(120deg,#20445e,#1b3951)}.status{background:#204f5f;border-color:#48748a;color:#d9edfc}.status b{color:#7ce3b2}footer{background:#16374c;color:#aecbdf}.note{color:#abc7dd}}
+</style>
+</head>
+<body><main>
+<header><div class="brand"><div class="mark" aria-hidden="true">N</div><div><div class="name">Nexus</div><div class="tag">THE HOME SERVER. REIMAGINED.</div></div></div>
+<h1>Welcome to your new server.</h1><p>Built on Debian 13.8 GNOME. A familiar home server experience with modular updates and a path to better backup, recovery, storage and applications.</p></header>
+<section><div class="status"><span class="dot"></span><span><b>Foundation installed.</b> This is a pre-alpha system. Backup engines and disk recovery are not connected by default.</span></div>
+<div class="grid">
+<article class="card"><h2>▣ Nexus Recovery</h2><p>Inspect real host health data and the safe iPXE network-boot menu. Localhost access only; no TFTP or restore actions are enabled.</p><a href="http://127.0.0.1:8765/">Open local console</a></article>
+<article class="card"><h2>◈ Nexus Glass Console</h2><p>Explore the interactive design prototype covering backups, live network traffic and recovery workflows. This preview is not connected to the host.</p><a href="https://raw.githack.com/edworthy/nexus/main/docs/prototype/index.html">View prototype ↗</a></article>
+<article class="card"><h2>▤ Get updates</h2><p>Debian receives normal security updates through APT. Nexus modules are packaged independently and can be upgraded with future DEB releases.</p><a href="https://github.com/edworthy/nexus">Open GitHub ↗</a></article>
+<article class="card"><h2>♙ System management</h2><p>Use Debian GNOME Settings, Software or Terminal. All additional services such as Docker, UrBackup and KVM are opt-in modules for later releases.</p><a href="https://www.debian.org/doc/">Debian documentation ↗</a></article>
+</div>
+<p class="note"><strong>Safety:</strong> The Calamares installer is responsible for selecting and confirming the installation disk. Nexus does not silently reformat disks, set up router DHCP, expose an administrative interface to the internet or store encryption keys. Local console: <code>http://127.0.0.1:8765/</code>.</p></section>
+<footer><span>Nexus Installer v0.1.0-alpha · Debian Trixie</span><span>Community pre-alpha · no automated bare-metal restore</span></footer>
+</main></body></html>

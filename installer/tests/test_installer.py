@@ -1,0 +1,135 @@
+"""Offline verification of Nexus Trixie ISO pipeline (does not build an ISO)."""
+import hashlib
+import os
+import pathlib
+import subprocess
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+BUILDER = ROOT / "installer/build-iso.sh"
+
+
+class InstallerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory(prefix="nexus-installer-test-")
+        cls.base = pathlib.Path(cls.tmp.name)
+        cls.env = os.environ.copy()
+        cls.env["NEXUS_WORKDIR"] = str(cls.base / "workspace")
+        subprocess.run([str(BUILDER), "--prepare"], env=cls.env, check=True, capture_output=True, text=True)
+        cls.work = cls.base / "workspace"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_local_packages_built(self):
+        for name in ["nexus-recovery_0.1.0-1_all.deb", "nexus-welcome_0.1.0-1_all.deb"]:
+            self.assertTrue((self.work / "dist" / name).is_file(), name)
+            self.assertTrue((self.work / "live/config/packages.chroot" / name).is_file(), name)
+
+    def test_debian_control_metadata(self):
+        for name in ["nexus-recovery", "nexus-welcome"]:
+            result = subprocess.run(
+                ["dpkg-deb", "-f", str(self.work / "dist" / (name + "_0.1.0-1_all.deb"))],
+                check=True, capture_output=True, text=True,
+            )
+            self.assertIn("Package: " + name, result.stdout)
+            self.assertIn("Architecture: all", result.stdout)
+        control = subprocess.check_output(
+            ["dpkg-deb", "-f", str(self.work / "dist/nexus-welcome_0.1.0-1_all.deb")], text=True
+        )
+        self.assertIn("Depends: xdg-utils, bash", control)
+
+    def test_debian_baseline(self):
+        metadata = (self.work / "live/config/includes.chroot/etc/nexus-release").read_text()
+        self.assertIn('DEBIAN_BASELINE="13.8.0"', metadata)
+        self.assertIn('DEBIAN_CODENAME="trixie"', metadata)
+
+    def test_installer_and_gnome_listed(self):
+        packages = (self.work / "live/config/package-lists/desktop.list.chroot").read_text().splitlines()
+        for expected in ["task-gnome-desktop", "calamares-settings-debian", "live-boot", "live-config", "network-manager"]:
+            self.assertIn(expected, packages)
+
+    def test_firmware_area_listed(self):
+        src = BUILDER.read_text()
+        self.assertIn("main non-free-firmware", src)
+        packages = (self.work / "live/config/package-lists/firmware.list.chroot").read_text()
+        self.assertIn("firmware-iwlwifi", packages)
+
+    def test_first_login_launcher_packaged(self):
+        package = str(self.work / "dist/nexus-welcome_0.1.0-1_all.deb")
+        listing = subprocess.check_output(["dpkg-deb", "-c", package], text=True)
+        for path in ["./usr/bin/nexus-welcome", "./etc/xdg/autostart/nexus-welcome.desktop", "./usr/share/nexus/welcome/index.html"]:
+            self.assertIn(path, listing)
+
+    def test_welcome_launcher_is_user_scoped_and_one_time(self):
+        import io
+        import tarfile
+        package = str(self.work / "dist/nexus-welcome_0.1.0-1_all.deb")
+        data = subprocess.check_output(["dpkg-deb", "--fsys-tarfile", package])
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as tar:
+            contents = tar.extractfile("./usr/bin/nexus-welcome").read().decode()
+        self.assertIn("XDG_STATE_HOME", contents)
+        self.assertIn("welcome-shown", contents)
+        self.assertIn("boot=live", contents)
+        self.assertIn("xdg-open", contents)
+        self.assertNotIn("sudo ", contents)
+
+    def test_welcome_page_labels_unimplemented_modules(self):
+        import io
+        import tarfile
+        package = str(self.work / "dist/nexus-welcome_0.1.0-1_all.deb")
+        data = subprocess.check_output(["dpkg-deb", "--fsys-tarfile", package])
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as tar:
+            html = tar.extractfile("./usr/share/nexus/welcome/index.html").read().decode()
+        self.assertIn("Debian 13.8", html)
+        self.assertIn("pre-alpha", html)
+        self.assertIn("UrBackup", html)
+        self.assertIn("not connected", html)
+        self.assertIn("http://127.0.0.1:8765/", html)
+
+    def test_loopback_admin_only(self):
+        package = str(self.work / "dist/nexus-recovery_0.1.0-1_all.deb")
+        config = subprocess.check_output(["dpkg-deb", "--fsys-tarfile", package])
+        import io
+        import json
+        import tarfile
+        with tarfile.open(fileobj=io.BytesIO(config), mode="r:") as tar:
+            obj = json.load(tar.extractfile("./etc/nexus-recovery/config.json"))
+        self.assertEqual(obj["admin_host"], "127.0.0.1")
+        self.assertEqual(obj["boot_host"], "127.0.0.1")
+
+    def test_no_disk_or_dhcp_changes_in_nexus_hooks(self):
+        for path in [ROOT / "installer/hooks/0950-nexus-enable.hook.chroot", ROOT / "installer/packages/nexus-welcome/build-deb.sh"]:
+            text = path.read_text()
+            for bad in ["mkfs.ext4", "wipefs --all", "sgdisk --zap-all", "dhcpd -", "parted --script"]:
+                self.assertNotIn(bad, text)
+
+    def test_chroot_hook_enables_local_service(self):
+        script = self.work / "live/config/hooks/live/0950-nexus-enable.hook.chroot"
+        self.assertTrue(script.is_file())
+        self.assertIn("systemctl enable nexus-recovery.service", script.read_text())
+        self.assertNotIn("systemctl start", script.read_text())
+
+    def test_package_hashes(self):
+        sums = (self.work / "dist/SHA256SUMS").read_text().splitlines()
+        self.assertEqual(len(sums), 2)
+        for line in sums:
+            digest, filename = line.split(maxsplit=1)
+            path = self.work / "dist" / filename.lstrip("*")
+            self.assertEqual(digest, hashlib.sha256(path.read_bytes()).hexdigest())
+
+    def test_no_iso_falsely_reported(self):
+        self.assertFalse(list((self.work / "dist").glob("*.iso")))
+        self.assertIn("ISO is not built", (self.work / "BUILD-INFO.txt").read_text())
+
+    def test_shell_syntax(self):
+        scripts = [BUILDER, ROOT / "installer/packages/nexus-welcome/build-deb.sh", ROOT / "installer/hooks/0950-nexus-enable.hook.chroot"]
+        for script in scripts:
+            subprocess.run(["bash", "-n", str(script)], check=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

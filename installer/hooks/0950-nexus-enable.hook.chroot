@@ -1,0 +1,10 @@
+#!/bin/sh
+# Build-time only. Enable a safe, loopback-bound service for the installed OS.
+# This does not start the daemon in the build chroot, and makes no network changes.
+set -eu
+if [ -f /lib/systemd/system/nexus-recovery.service ] || [ -f /usr/lib/systemd/system/nexus-recovery.service ]; then
+  systemctl enable nexus-recovery.service
+else
+  echo 'Nexus recovery systemd unit is missing in image' >&2
+  exit 1
+fi

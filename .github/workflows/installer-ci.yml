@@ -1,0 +1,32 @@
+name: Nexus installer package checks
+on:
+  push:
+    paths:
+      - installer/**
+      - services/nexus-recovery/**
+      - .github/workflows/installer-ci.yml
+  pull_request:
+    paths:
+      - installer/**
+      - services/nexus-recovery/**
+      - .github/workflows/installer-ci.yml
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check ISO builder and stage Debian packages (no ISO, no root)
+        run: |
+          bash -n installer/build-iso.sh
+          ./installer/build-iso.sh --check
+          ./installer/build-iso.sh --prepare
+      - name: Validate installer source and package contents
+        run: python3 -m unittest discover -s installer/tests -v
+      - name: Validate recovery module
+        run: python3 -m unittest discover -s services/nexus-recovery/tests -v
+      - name: Upload staged Debian packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-test-debs
+          path: out/nexus-installer/dist/*.deb
+          if-no-files-found: error

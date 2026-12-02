@@ -1,0 +1,17 @@
+# Nexus Installer: upstream Debian GNOME/Calamares root filesystem.
+# Keep all GNOME installation tasks in Debian-managed packages.
+task-gnome-desktop
+calamares
+calamares-settings-debian
+live-boot
+live-config
+live-config-systemd
+sudo
+network-manager
+xdg-utils
+ca-certificates
+curl
+iproute2
+smartmontools
+openssh-client
+linux-image-amd64

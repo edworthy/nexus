@@ -1,0 +1,7 @@
+# Debian 13 firmware packages come from main / non-free-firmware.
+# Include common Wi-Fi/GPU/SoF firmware; do not require proprietary drivers.
+firmware-iwlwifi
+firmware-realtek
+firmware-atheros
+firmware-amd-graphics
+firmware-sof-signed

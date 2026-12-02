@@ -1,0 +1,4 @@
+Project Nexus integration scripts and welcome screen are project-authored pre-alpha materials.
+Copyright (c) 2026 Project Nexus contributors.
+License is not yet selected: do not redistribute commercially until licensing is settled.
+Debian, GNOME, Calamares and other upstream projects remain separately licensed.
