@@ -98,6 +98,10 @@ For a first prototype, link to the official installer rather than constructing a
 - [ ] Backup repository and server database survive Nexus and UrBackup updates.
 - [ ] Test matrix records filesystem and snapshot limitations.
 
+## PXE network restore coordination
+
+The optional [Nexus network recovery subsystem](NETWORK_RECOVERY.md) will use netboot.xyz/iPXE to boot separately validated rescue environments. Installing UrBackup's server or portable clients alone does **not** enable PXE or bare-metal recovery. The current UrBackup Restore Stick must be retested for iPXE UEFI compatibility and successful blank-disk restoration before its PXE entry is offered without an experimental warning. Keep USB/ISO fallback.
+
 ## Official references
 
 - Download client/server: https://www.urbackup.org/download.html
