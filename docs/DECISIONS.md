@@ -11,7 +11,7 @@ Decisions below record the current project direction as of 2026-12-02. Status is
 ## ADR-002 — Modular Debian packages (Accepted, planning)
 
 **Decision:** Distribute a lightweight meta package and core/web package, with feature packages that install only on opt-in.  
-**Reason:** avoid maintaining a custom installer ISO or requiring all services on every host.  
+**Reason:** preserve modular package/update architecture; the optional Debian live-build ISO adds a convenient full-system installation path without changing the package model.  
 **Consequences:** package relationships and maintainer scripts need thorough testing.
 
 ## ADR-003 — Glass Console (Accepted, planning)
@@ -77,3 +77,15 @@ See [UrBackup integration](URBACKUP_INTEGRATION.md).
 **Risks:** network/DHCP conflicts, unauthenticated TFTP/HTTP, unverified boot images, UEFI/Secure Boot, sensitive keys, unattended disk erasure. All need explicit mitigations and lab tests.
 
 See [NETWORK_RECOVERY.md](NETWORK_RECOVERY.md).
+
+## ADR-013 — Debian 13.8 GNOME/Calamares ISO build (Accepted, initial implementation)
+
+**Decision:** Supply a complete, bootable installation image assembled from **Debian 13.8 / Trixie**, GNOME and upstream **Calamares**, using Debian **live-build**. Maintain modular `.deb` packages and existing Debian APT updates; do not fork Debian. Support GNOME installation media in addition to a future headless DEB path.
+
+**Initial implementation:** [installer/](../installer/README.md) builds `nexus-recovery` and `nexus-welcome` packages and stages GNOME live ISO configuration offline. The image will be built on a connected Debian 13 builder; no ISO has yet been generated or boot-tested. The first alpha excludes unimplemented UrBackup, storage provisioning, Docker, VM management and full Nexus Core.
+
+**Safety:** Leave all disk partitioning/account creation to the verified upstream Calamares installer; no silent changes to disks, DHCP, firewall or network access. Services remain localhost-bound and no default account is introduced by Nexus.
+
+**Verification gates:** complete ISO build + checksums; fresh UEFI and BIOS virtual-machine boot/install/reboot; first-login welcome, recovery service, upgrade and filesystem privacy tests.
+
+**Note:** targeting the `trixie` package archive uses updates after 13.8 as they arrive; a pinned point-in-time 13.8 snapshot build is a separate reproducibility task.
