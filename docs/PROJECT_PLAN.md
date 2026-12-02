@@ -2,6 +2,12 @@
 
 **Status:** Pre-alpha, 2 December 2026. **Product:** Debian-based home server delivered as modular Debian packages, with a Debian 13.8 GNOME/Calamares live installation ISO builder; Nexus remains on Debian, not a fork.
 
+## Definitive feature and build tracking
+
+This master architecture document describes **what** Nexus will do. The granular implementation order, dependencies and acceptance evidence are maintained in [Build-by-build plan B001–B041](BUILD_BY_BUILD.md), while the [99-feature inventory](FEATURE_INVENTORY.md) and [release quality gates](RELEASE_GATES.md) define coverage. [planning/builds.json](../planning/builds.json) is the machine-readable execution tracker; [master issue #16](https://github.com/edworthy/nexus/issues/16) records release-train progress.
+
+**Immediate critical path:** B001 (ISO build/VM boot) → B002/B003 (profiles/packages) → B004/B005/B006 (core/helper/auth) → B007–B010 (UI/telemetry/safe inventory) → B011 (safe backup repository) → B012 (UrBackup). This is a dependency-driven order; feature labels 0.2/0.3/0.4 are still the planned release trains, not a mandate to delay basic read-only storage until 0.4.
+
 ## 1. North star
 
 Recreate the best of the original Windows Home Server (WHS): unattended computer backups, straightforward full-system recovery, shared folders, helpful health notifications and administration understandable to non-specialists. Add Linux, Docker, modern filesystems and KVM guests. Provide one coherent, polished Glass Console, not a collection of unrelated web dashboards.
@@ -180,13 +186,18 @@ Directory names are **proposed**, not existing code.
 
 ## 13. Immediate implementation order
 
-1. Document architecture and security trust boundaries.
-2. Establish repository skeleton and CI.
-3. Implement core health endpoint, systemd service and Debian package.
-4. Integrate Glass Console with real read-only metrics.
-5. Add authenticated first-run experience.
-6. Ship Genesis alpha for Debian 13 VM validation.
-7. Begin UrBackup integration and paired Windows/Linux test clients.
+The following is the actual next execution order from [B001–B041](BUILD_BY_BUILD.md), replacing the earlier concept-only checklist.
+
+1. **B001:** Produce a real Debian 13.8 installation ISO using Ubuntu 26.04 Docker builder; prove UEFI + BIOS install/reboot.
+2. **B002:** Validate GNOME first-login and headless installation profiles.
+3. **B003:** Implement upgradeable, safe Debian packaging and preserve configuration.
+4. **B004:** Decide Core runtime/adapter boundary and deliver versioned core API.
+5. **B005–B006:** Narrow privileged helper, owner authentication, HTTPS and audited consent.
+6. **B007–B010:** Connect Glass UI to actual hardware/network telemetry, including read-only disk inventory.
+7. **B011–B012:** Create safe backup destination and integrate real UrBackup server.
+8. **B013 onward:** Cross-platform client backups and restore, followed by network recovery and guarded Drive Extender writes.
+
+All build statuses begin **planned** until the specific acceptance gate is passed; existing prototypes are partial assets rather than signed-off builds.
 
 ## 14. Success measures
 
