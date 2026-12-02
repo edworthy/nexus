@@ -2,6 +2,8 @@
 
 **Status:** Proposed. Update as prototypes validate or disprove assumptions.
 
+**Build integration note:** [Feature inventory](FEATURE_INVENTORY.md), [granular build execution](BUILD_BY_BUILD.md) and [release quality gates](RELEASE_GATES.md) track the accepted implementation sequence. The ASP.NET Core backend remains a **proposed** architecture choice; B004 must explicitly resolve interoperability with the existing Python recovery and Guardian components before expanding a single authenticated service platform.
+
 ## Overview
 
 ```text
