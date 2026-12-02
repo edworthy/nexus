@@ -67,3 +67,13 @@ Decisions below record the current project direction as of 2026-12-02. Status is
 **Consequences:** Nexus needs a verified server artifact catalog or signed APT repo for automatic server updates (installing a downloaded local DEB alone does not subscribe to upgrades); snapshot compatibility, database migrations, restore tests, update approval and release/licensing audits remain essential.
 
 See [UrBackup integration](URBACKUP_INTEGRATION.md).
+
+## ADR-012 — Optional netboot.xyz/iPXE recovery (Accepted, planning)
+
+**Decision:** Add a modular `nexus-recovery` service with locally hosted netboot.xyz custom menus and iPXE for wired network rescue. Preserve existing router DHCP by default, and keep USB fallback. Linux PXE recovery uses supported ReaR `OUTPUT=PXE` artifacts; Windows UrBackup network boot remains gated by end-to-end tests with the current restore image. macOS remains a separate Apple recovery workflow.
+
+**Reason:** enable convenient WHS-style disk recovery without local USB media while reusing proven restore engines rather than inventing one.
+
+**Risks:** network/DHCP conflicts, unauthenticated TFTP/HTTP, unverified boot images, UEFI/Secure Boot, sensitive keys, unattended disk erasure. All need explicit mitigations and lab tests.
+
+See [NETWORK_RECOVERY.md](NETWORK_RECOVERY.md).
