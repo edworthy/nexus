@@ -1,6 +1,10 @@
 # Project: Nexus — Delivery roadmap
 
-These are **feature gates, not promised release dates**. All phases begin unimplemented unless an issue/PR says otherwise.
+These are **feature gates, not promised release dates**. Existing pre-alpha prototypes/components are recorded separately; a release train becomes complete only after its end-to-end test gate passes.
+
+**Execution plan:** [B001–B041 with dependencies and pass gates](BUILD_BY_BUILD.md) · [99 feature requirements](FEATURE_INVENTORY.md) · [Release QA standards](RELEASE_GATES.md) · [Build tracker JSON](../planning/builds.json) · [Master issue #16](https://github.com/edworthy/nexus/issues/16).
+
+**First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
 | Version | Codename | Objective | Acceptance gate |
 |---|---|---|---|
