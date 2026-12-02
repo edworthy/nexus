@@ -1,4 +1,4 @@
-name: Nexus B008 Connected Glass telemetry UI
+name: Nexus B010 Connected Glass disk inventory UI
 on:
   push:
     paths:
@@ -46,13 +46,13 @@ jobs:
           web/nexus-web/packaging/build-deb.sh "$RUNNER_TEMP/nexus-b007-debs"
           services/nexus-auth/packaging/build-deb.sh "$RUNNER_TEMP/nexus-b007-repeated"
           web/nexus-web/packaging/build-deb.sh "$RUNNER_TEMP/nexus-b007-repeated"
-          cmp "$RUNNER_TEMP/nexus-b007-debs/nexus-auth_0.1.0-4_all.deb" "$RUNNER_TEMP/nexus-b007-repeated/nexus-auth_0.1.0-4_all.deb"
-          cmp "$RUNNER_TEMP/nexus-b007-debs/nexus-web_0.1.0-3_all.deb" "$RUNNER_TEMP/nexus-b007-repeated/nexus-web_0.1.0-3_all.deb"
-          python3 installer/qa/package_audit.py "$RUNNER_TEMP/nexus-b007-debs/nexus-auth_0.1.0-4_all.deb" "$RUNNER_TEMP/nexus-b007-debs/nexus-web_0.1.0-3_all.deb"
+          cmp "$RUNNER_TEMP/nexus-b007-debs/nexus-auth_0.1.0-5_all.deb" "$RUNNER_TEMP/nexus-b007-repeated/nexus-auth_0.1.0-5_all.deb"
+          cmp "$RUNNER_TEMP/nexus-b007-debs/nexus-web_0.1.0-4_all.deb" "$RUNNER_TEMP/nexus-b007-repeated/nexus-web_0.1.0-4_all.deb"
+          python3 installer/qa/package_audit.py "$RUNNER_TEMP/nexus-b007-debs/nexus-auth_0.1.0-5_all.deb" "$RUNNER_TEMP/nexus-b007-debs/nexus-web_0.1.0-4_all.deb"
       - name: Upload compiled Console and Debian DEBs
         uses: actions/upload-artifact@v4
         with:
-          name: nexus-B007-glass-console-prealpha
+          name: nexus-B010-glass-console-prealpha
           path: |
             ${{ runner.temp }}/nexus-b007-debs/*.deb
             web/nexus-web/dist/**
