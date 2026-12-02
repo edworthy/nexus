@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="740" viewBox="0 0 1200 740" role="img" aria-labelledby="title desc">
+<title id="title">HomeServer NX Classic Glass prototype visual preview</title>
+<desc id="desc">Illustrative view of the interactive prototype, showing blue glass navigation, server metrics, storage pool, device backups, health and applications. This design uses sample data.</desc>
+<defs>
+ <linearGradient id="screen" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#edf7fe"/><stop offset="1" stop-color="#d7e9f7"/></linearGradient>
+ <linearGradient id="header" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0b2d56"/><stop offset=".53" stop-color="#226da9"/><stop offset="1" stop-color="#0b3156"/></linearGradient>
+ <linearGradient id="selected" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#bceaff78"/><stop offset="1" stop-color="#84c4ef38"/></linearGradient>
+ <linearGradient id="card" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffffff"/><stop offset="1" stop-color="#eef8ff"/></linearGradient>
+ <linearGradient id="button" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#46a5e6"/><stop offset="1" stop-color="#236eab"/></linearGradient>
+ <filter id="shadow" x="-10%" y="-10%" width="130%" height="130%"><feDropShadow dx="0" dy="12" stdDeviation="15" flood-color="#0c2e50" flood-opacity=".22"/></filter>
+</defs>
+<rect width="1200" height="740" fill="#c6ddf1"/>
+<circle cx="180" cy="10" r="400" fill="#e7f7ff" opacity=".58"/>
+<rect x="30" y="26" width="1140" height="686" rx="18" fill="url(#screen)" stroke="#c2e2ff" filter="url(#shadow)"/>
+<rect x="30" y="26" width="1140" height="139" rx="18" fill="url(#header)"  />
+<rect x="30" y="145" width="1140" height="20" rx="0" fill="url(#header)"  />
+<rect x="47" y="40" width="40" height="40" rx="9" fill="#ffffff29" stroke="#ffffff70" />
+<text x="55" y="66" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="29" fill="#d4f5ff" font-weight="700" >⌂</text>
+<text x="98" y="59" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="27" fill="#ffffff" font-weight="650" >HomeServer</text>
+<rect x="263" y="39" width="42" height="28" rx="5" fill="#a3d9ff24" stroke="#bfe9ff60" />
+<text x="272" y="59" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="20" fill="#d9eeff" font-weight="650" >NX</text>
+<text x="99" y="77" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="9" fill="#cfebff" font-weight="600" letter-spacing="1.6">HOME SERVER CONSOLE</text>
+<rect x="965" y="46" width="185" height="29" rx="6" fill="#5cdda022" stroke="#8ee4c877" />
+<rect x="980" y="58" width="8" height="8" rx="4" fill="#73e3a4"  />
+<text x="998" y="65" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13" fill="#e4fff0" font-weight="550" >Network healthy</text>
+<rect x="49" y="91" width="131" height="64" rx="9" fill="url(#selected)" stroke="#a5dbfc85" />
+<rect x="94" y="97" width="37" height="35" rx="9" fill="#c8eaff22" stroke="#c8eaff70" />
+<text x="112.5" y="120" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="25" fill="#c8eaff" font-weight="700" text-anchor="middle">▦</text>
+<text x="114" y="146" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11.2" fill="#fff" font-weight="650" text-anchor="middle">Overview</text>
+<rect x="231" y="97" width="37" height="35" rx="9" fill="#c8edff22" stroke="#c8edff70" />
+<text x="249.5" y="120" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="25" fill="#c8edff" font-weight="700" text-anchor="middle">▣</text>
+<text x="251" y="146" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11.2" fill="#dbeeff" font-weight="500" text-anchor="middle">Computers &amp; Backup</text>
+<rect x="368" y="97" width="37" height="35" rx="9" fill="#ffdf9c22" stroke="#ffdf9c70" />
+<text x="386.5" y="120" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="25" fill="#ffdf9c" font-weight="700" text-anchor="middle">♙</text>
+<text x="388" y="146" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11.2" fill="#dbeeff" font-weight="500" text-anchor="middle">User Accounts</text>
+<rect x="505" y="97" width="37" height="35" rx="9" fill="#f4cb8222" stroke="#f4cb8270" />
+<text x="523.5" y="120" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="25" fill="#f4cb82" font-weight="700" text-anchor="middle">▱</text>
+<text x="525" y="146" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11.2" fill="#dbeeff" font-weight="500" text-anchor="middle">Shared Folders</text>
+<rect x="642" y="97" width="37" height="35" rx="9" fill="#cedfea22" stroke="#cedfea70" />
+<text x="660.5" y="120" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="25" fill="#cedfea" font-weight="700" text-anchor="middle">▤</text>
+<text x="662" y="146" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11.2" fill="#dbeeff" font-weight="500" text-anchor="middle">Server Storage</text>
+<rect x="779" y="97" width="37" height="35" rx="9" fill="#88d6ff22" stroke="#88d6ff70" />
+<text x="797.5" y="120" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="25" fill="#88d6ff" font-weight="700" text-anchor="middle">◈</text>
+<text x="799" y="146" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11.2" fill="#dbeeff" font-weight="500" text-anchor="middle">Applications</text>
+<rect x="916" y="97" width="37" height="35" rx="9" fill="#c9b8ff22" stroke="#c9b8ff70" />
+<text x="934.5" y="120" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="25" fill="#c9b8ff" font-weight="700" text-anchor="middle">⬡</text>
+<text x="936" y="146" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11.2" fill="#dbeeff" font-weight="500" text-anchor="middle">Virtual Machines</text>
+<rect x="1053" y="97" width="37" height="35" rx="9" fill="#a7edc622" stroke="#a7edc670" />
+<text x="1071.5" y="120" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="25" fill="#a7edc6" font-weight="700" text-anchor="middle">◇</text>
+<text x="1073" y="146" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11.2" fill="#dbeeff" font-weight="500" text-anchor="middle">Network Health</text>
+<rect x="31" y="164" width="1138" height="43" rx="0" fill="#f1f8fe"  />
+<rect x="46" y="173" width="104" height="26" rx="5" fill="url(#button)" stroke="#237cb9" />
+<text x="59" y="191" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" fill="#fff" font-weight="650" >↻  Refresh</text>
+<text x="1030" y="191" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" fill="#52708b" font-weight="500" >⌕  Local console</text>
+<text x="53" y="252" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="28" fill="#183d61" font-weight="650" >Server overview</text>
+<text x="54" y="276" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="14" fill="#728ca2" font-weight="400" >Everything at home. All in one place.</text>
+<rect x="1027" y="236" width="120" height="25" rx="6" fill="#ffffffbe" stroke="#acc8dc" />
+<text x="1041" y="253" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" fill="#55748e" font-weight="500" >ⓘ  Sample data</text>
+<rect x="50" y="293" width="266" height="112" rx="11" fill="url(#card)" stroke="#d2e3f2" />
+<rect x="63" y="309" width="17" height="17" rx="4" fill="#408fd422"  />
+<text x="87" y="323" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13" fill="#698096" font-weight="550" >Processor</text>
+<text x="67" y="363" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="27" fill="#173957" font-weight="650" >12%</text>
+<text x="67" y="387" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" fill="#617c90" font-weight="400" >42°C · Intel Core i5</text>
+<path d="M238 367l12-9 13 6 12-23 12 10 10-22" fill="none" stroke="#408fd4" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="328" y="293" width="266" height="112" rx="11" fill="url(#card)" stroke="#d2e3f2" />
+<rect x="341" y="309" width="17" height="17" rx="4" fill="#9278d422"  />
+<text x="365" y="323" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13" fill="#698096" font-weight="550" >Memory</text>
+<text x="345" y="363" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="27" fill="#173957" font-weight="650" >9.4 / 32 GB</text>
+<text x="345" y="387" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" fill="#617c90" font-weight="400" >29% memory in use</text>
+<path d="M516 367l12-9 13 6 12-23 12 10 10-22" fill="none" stroke="#9278d4" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="606" y="293" width="266" height="112" rx="11" fill="url(#card)" stroke="#d2e3f2" />
+<rect x="619" y="309" width="17" height="17" rx="4" fill="#26a88622"  />
+<text x="643" y="323" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13" fill="#698096" font-weight="550" >Protected computers</text>
+<text x="623" y="363" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="27" fill="#173957" font-weight="650" >4 / 4</text>
+<text x="623" y="387" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" fill="#617c90" font-weight="400" >Every device backed up</text>
+<path d="M794 367l12-9 13 6 12-23 12 10 10-22" fill="none" stroke="#26a886" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="884" y="293" width="266" height="112" rx="11" fill="url(#card)" stroke="#d2e3f2" />
+<rect x="897" y="309" width="17" height="17" rx="4" fill="#359ac922"  />
+<text x="921" y="323" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13" fill="#698096" font-weight="550" >Applications</text>
+<text x="901" y="363" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="27" fill="#173957" font-weight="650" >4 running</text>
+<text x="901" y="387" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" fill="#617c90" font-weight="400" >Docker demo</text>
+<path d="M1072 367l12-9 13 6 12-23 12 10 10-22" fill="none" stroke="#359ac9" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="50" y="425" width="680" height="174" rx="12" fill="url(#card)" stroke="#d5e5f2" />
+<rect x="50" y="425" width="680" height="42" rx="12" fill="#e8f3fcdc"  />
+<rect x="50" y="457" width="680" height="10" rx="0" fill="#e8f3fcdc"  />
+<path d="M50 467H730" stroke="#d9e8f4"/>
+<text x="66" y="452" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="18" fill="#287bb2" font-weight="650" >▤</text>
+<text x="93" y="452" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="15" fill="#244562" font-weight="650" >Server storage</text>
+<text x="71" y="502" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="32" fill="#1e4669" font-weight="650" >15.2 TB</text>
+<text x="190" y="501" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="15" fill="#71899f" font-weight="400" >used of 24 TB raw</text>
+<text x="586" y="499" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="15" fill="#198d65" font-weight="650" >8.8 TB available</text>
+<rect x="71" y="517" width="637" height="19" rx="5" fill="#e1ecf6"  />
+<rect x="71" y="517" width="186" height="19" rx="3" fill="#438fd1"  />
+<rect x="71" y="518" width="186" height="7" rx="3" fill="#ffffff36"  />
+<rect x="260" y="517" width="117" height="19" rx="3" fill="#83bae3"  />
+<rect x="260" y="518" width="117" height="7" rx="3" fill="#ffffff36"  />
+<rect x="380" y="517" width="80" height="19" rx="3" fill="#9f8bcd"  />
+<rect x="380" y="518" width="80" height="7" rx="3" fill="#ffffff36"  />
+<rect x="463" y="517" width="35" height="19" rx="3" fill="#65c4b2"  />
+<rect x="463" y="518" width="35" height="7" rx="3" fill="#ffffff36"  />
+<text x="75" y="557" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" fill="#4888bd" font-weight="500" >● Shared files</text>
+<text x="205" y="557" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" fill="#769bbd" font-weight="500" >● Backups</text>
+<text x="305" y="557" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" fill="#8b77bd" font-weight="500" >● Duplication</text>
+<text x="442" y="557" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" fill="#3c9c8a" font-weight="500" >● Other</text>
+<text x="550" y="557" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="12" fill="#97adbf" font-weight="500" >● Available</text>
+<rect x="71" y="569" width="194" height="24" rx="7" fill="#edf7fb" stroke="#d2e5f2" />
+<text x="85" y="585" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" fill="#476885" font-weight="500" >▤  Drive 1 · 4 TB     ●</text>
+<rect x="278" y="569" width="194" height="24" rx="7" fill="#edf7fb" stroke="#d2e5f2" />
+<text x="292" y="585" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" fill="#476885" font-weight="500" >▤  Drive 2 · 8 TB     ●</text>
+<rect x="485" y="569" width="223" height="24" rx="7" fill="#edf7fb" stroke="#d2e5f2" />
+<text x="499" y="585" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="11" fill="#476885" font-weight="500" >▤  Drive 3 · 12 TB    ●</text>
+<rect x="746" y="425" width="404" height="174" rx="12" fill="url(#card)" stroke="#d5e5f2" />
+<rect x="746" y="425" width="404" height="42" rx="12" fill="#e8f3fcdc"  />
+<rect x="746" y="457" width="404" height="10" rx="0" fill="#e8f3fcdc"  />
+<path d="M746 467H1150" stroke="#d9e8f4"/>
+<text x="762" y="452" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="18" fill="#287bb2" font-weight="650" >♧</text>
+<text x="789" y="452" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="15" fill="#244562" font-weight="650" >Network health</text>
+<text x="765" y="494" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="29" fill="#188862" font-weight="700" >✓</text>
+<text x="803" y="491" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="21" fill="#167452" font-weight="650" >All systems healthy</text>
+<text x="766" y="516" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13" fill="#688297" font-weight="400" >Your server and devices are in good shape.</text>
+<text x="766" y="550" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13" fill="#698096" font-weight="400" >Storage pool</text>
+<text x="1054" y="550" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13" fill="#188861" font-weight="650" >Healthy</text>
+<text x="766" y="577" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13" fill="#698096" font-weight="400" >Computer backups</text>
+<text x="1044" y="577" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13" fill="#188861" font-weight="650" >Up to date</text>
+<rect x="50" y="613" width="680" height="77" rx="12" fill="url(#card)" stroke="#d5e5f2" />
+<rect x="50" y="613" width="680" height="42" rx="12" fill="#e8f3fcdc"  />
+<rect x="50" y="645" width="680" height="10" rx="0" fill="#e8f3fcdc"  />
+<path d="M50 655H730" stroke="#d9e8f4"/>
+<text x="66" y="640" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="18" fill="#287bb2" font-weight="650" >▣</text>
+<text x="93" y="640" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="15" fill="#244562" font-weight="650" >Computers &amp; backup</text>
+<text x="71" y="674" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="14" fill="#284963" font-weight="650" >▣  Desktop-PC</text>
+<text x="295" y="674" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13" fill="#728a9e" font-weight="400" >Windows 11 Pro</text>
+<text x="545" y="674" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13" fill="#168961" font-weight="650" >● Protected</text>
+<rect x="746" y="613" width="404" height="77" rx="12" fill="url(#card)" stroke="#d5e5f2" />
+<rect x="746" y="613" width="404" height="42" rx="12" fill="#e8f3fcdc"  />
+<rect x="746" y="645" width="404" height="10" rx="0" fill="#e8f3fcdc"  />
+<path d="M746 655H1150" stroke="#d9e8f4"/>
+<text x="762" y="640" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="18" fill="#287bb2" font-weight="650" >◈</text>
+<text x="789" y="640" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="15" fill="#244562" font-weight="650" >Applications</text>
+<text x="770" y="674" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="14" fill="#41729a" font-weight="650" >◈  Jellyfin</text>
+<text x="918" y="674" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="14" fill="#41729a" font-weight="650" >◈  Home Assistant</text>
+<rect x="30" y="693" width="1140" height="19" rx="0" fill="url(#header)"  />
+<text x="52" y="707" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" fill="#d3edff" font-weight="500" >●  Design preview</text>
+<text x="950" y="707" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="10" fill="#d3edff" font-weight="500" >Classic Glass · v0.2</text>
+</svg>
