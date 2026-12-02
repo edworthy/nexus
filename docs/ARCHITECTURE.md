@@ -4,6 +4,15 @@
 
 **Build integration note:** [Feature inventory](FEATURE_INVENTORY.md), [granular build execution](BUILD_BY_BUILD.md) and [release quality gates](RELEASE_GATES.md) track the accepted implementation sequence. **B004 accepted a Python 3 standard-library Core API (ADR-005)**, with SQLite schema tracking and read-only module detection. This replaces the earlier proposed ASP.NET Core runtime. Authentication, HTTPS and privileged operations remain B005/B006, and the diagrams below depict the **target** end state rather than functionality already shipped.
 
+### Implemented B005 privilege boundary (pre-alpha)
+
+- Unprivileged, read-only B004 `nexus-core` continues at `127.0.0.1:8767` and **does not** have permission to connect to the B005 privileged helper.
+- B005 `nexus-helper` is a separate, **opt-in** root service with a private `AF_UNIX` socket. `SO_PEERCRED` allows **root UID 0 only** until an authenticated broker is built in B006.
+- Strict fixed-action protocol: plan → exact operator consent + single-use expiring token → one `systemctl try-restart nexus-recovery.service`; no user-controlled executable, flags, disk target, file path or DNS target.
+- Fsynced append-only **hash-chain audit log** detects accidental/malicious alteration, but is not immutable against a compromised root account; independent signed/WORM audit is future work.
+- No new HTTP/remote management, no automatic DNS/DHCP changes, no filesystem formatting, mounting or replication.
+- See [B005 design and package](../services/nexus-helper/README.md) and [security acceptance matrix](B005_QA.md). Full installed-VM validation remains outstanding.
+
 ## Overview
 
 ```text

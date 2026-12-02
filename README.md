@@ -15,6 +15,14 @@ Nexus is divided into **41 individually test-gated builds** across the existing 
 
 An early **read-only disk inventory and safe backup destination** is scheduled before UrBackup; advanced mixed-drive mergerfs balancing and real Guardian duplication remain in Storage 0.4. All versions remain planned milestones without promised dates.
 
+## B005 — Secure Operations helper (implemented; VM QA pending)
+
+**[Source and usage](services/nexus-helper/README.md)** · **[B005 security test checklist](docs/B005_QA.md)** · **[Helper CI](https://github.com/edworthy/nexus/actions/workflows/helper-ci.yml)** · **[Issue #18](https://github.com/edworthy/nexus/issues/18)**
+
+The next modular Debian component, `nexus-helper_0.1.0-1_all.deb`, adds a **root-only, local Unix-domain socket** with peer UID authentication, a strictly allowlisted two-step dry-run/approval protocol, and a hash-chained **tamper-evident** audit trail. The *only permitted system change* in B005 is an explicitly approved `systemctl try-restart nexus-recovery.service`. No raw commands, disks, filesystem paths, mount/format/copy operations, DHCP changes or TCP listeners are accepted.
+
+The package **does not enable or start its root service automatically**. B004 Core remains an unprivileged read-only HTTP service and **cannot access** the root-only socket; B006 must introduce authenticated owner authorization and a carefully reviewed broker before any web action may be privileged. The audit is application-append-only and detects tampering, **not root-immutable/WORM storage**. Local verification: **31 helper tests + 30 Core regressions passed**, package audit passed, and two helper DEB builds were byte-identical. A real Debian 13 systemd/permission/restart test is still required; B005 is **implemented/unverified**, not released as trusted production infrastructure.
+
 ## B004 — Nexus Core API and database (implemented; Debian VM QA pending)
 
 **[Core service and build guide](services/nexus-core/README.md)** · **[B004 acceptance checklist](docs/B004_QA.md)** · **[Core CI](https://github.com/edworthy/nexus/actions/workflows/core-ci.yml)** · **[Core issue #2](https://github.com/edworthy/nexus/issues/2)**

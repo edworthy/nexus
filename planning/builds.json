@@ -115,10 +115,11 @@
       ],
       "deliverable": "Allowlisted operations over authenticated local socket, typed dry-run plans, consent tokens and immutable audit entries.",
       "acceptance_gate": "Negative tests reject arbitrary commands, symlink/UUID substitutions and unauthorised writes.",
-      "tracking_issue": 2,
-      "status": "planned",
-      "evidence_url": null,
-      "artifact_url": null
+      "tracking_issue": 18,
+      "status": "implemented_unverified",
+      "evidence_url": "https://github.com/edworthy/nexus/blob/main/docs/B005_QA.md",
+      "artifact_url": null,
+      "implementation_note": "Root-only AF_UNIX SO_PEERCRED helper DEB, explicit one-time approval for fixed Recovery try-restart, tamper-evident application append-only audit. 31 helper tests + 30 Core regressions and package audit pass locally; real Debian VM and upstream build-gate validation outstanding; audit not root immutable; Core HTTP cannot invoke helper."
     },
     {
       "id": "B006",

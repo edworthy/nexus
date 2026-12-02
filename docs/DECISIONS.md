@@ -107,3 +107,13 @@ See [NETWORK_RECOVERY.md](NETWORK_RECOVERY.md).
 **Risk gate:** Reject any unattended disk formatting/evacuation, router DHCP rewrites, public remote listening, unverified 2x/3x copy claims, or universal bare-metal restore promises. Revisit this ADR whenever the build sequence or supported OS matrix materially changes.
 
 **Tracking:** [Master GitHub issue #16](https://github.com/edworthy/nexus/issues/16).
+
+## ADR-016 — Root-only consented operations boundary (Accepted at B005, pre-alpha)
+
+**Decision:** isolate privileged actions in an independent, opt-in `nexus-helper` Python service accessed over a `0600` Unix-domain socket inside a `0700` root-owned runtime directory. Authenticate callers using kernel `SO_PEERCRED`; **UID 0 only** until B006 establishes an explicitly authorised Core-side broker. No general-purpose shell command endpoint, configurable service targets or directory/disk actions. Only an exact, manually consented `systemctl try-restart nexus-recovery.service` action is available.
+
+**Safety:** a plan is a dry run; application requires a short-lived, random, single-use token and exact typed consent, verified before execution and recorded in an fsynced hash-chain log. The log is tamper-evident but **not immutable against root**; an externally signed/WORM audit destination remains a future requirement. B005's installer does **not** auto-enable its root daemon.
+
+**Reason:** avoids connecting the unauthenticated B004 Core API to privileged shell or disk operations, while permitting a reviewable, testable capability boundary before B006 authentication and later storage actions.
+
+**Remaining gates:** installed Debian 13 systemd permissions, service control, audit failure drills, package lifecycle and security review on disposable VMs. [Source](../services/nexus-helper/README.md) · [B005 QA](B005_QA.md) · [Issue #18](https://github.com/edworthy/nexus/issues/18).

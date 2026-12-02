@@ -32,7 +32,7 @@ A build only becomes **Done** when its PR/commit, versioned source, artefact(s),
 | **B002** | 0.1 | Desktop and headless install profiles | B001 | Both profiles reboot into services and owner-onboarding entry; headless dependency audit clean. | [#17](https://github.com/edworthy/nexus/issues/17) |
 | **B003** | 0.1 | Safe DEB lifecycle and reproducible build chain | B001 | Fresh install/upgrade/remove in VM preserves user data; no service start in image chroot, no unintended disk changes. | [#3](https://github.com/edworthy/nexus/issues/3) |
 | **B004** | 0.1 | Nexus Core technology decision and API skeleton | B003 | API contract/schema tests, cold start/reboot, missing modules gracefully reported. | [#2](https://github.com/edworthy/nexus/issues/2) |
-| **B005** | 0.1 | Narrow privileged helper and audited actions | B004 | Negative tests reject arbitrary commands, symlink/UUID substitutions and unauthorised writes. | [#2](https://github.com/edworthy/nexus/issues/2) |
+| **B005** | 0.1 | Narrow privileged helper and audited actions | B004 | Negative tests reject arbitrary commands, symlink/UUID substitutions and unauthorised writes. | [#18](https://github.com/edworthy/nexus/issues/18) |
 | **B006** | 0.1 | First-run owner, authentication and HTTPS | B004,B005 | Unauthenticated protected calls denied; no default password or public listener. | [#5](https://github.com/edworthy/nexus/issues/5) |
 | **B007** | 0.1 | Connected Classic Glass web application | B004,B006 | No fake green statuses in production; missing modules and API errors visible; light/dark and mobile smoke tests. | [#4](https://github.com/edworthy/nexus/issues/4) |
 | **B008** | 0.1 | Real host telemetry and diagnostics | B004,B007 | Actual host API values match reference counters; permissions and stale/error states tested. | [#4](https://github.com/edworthy/nexus/issues/4) |
@@ -116,11 +116,13 @@ Get a usable Debian installation with secure Core, local administration, real te
 
 #### B005 — Narrow privileged helper and audited actions
 
-**Depends on:** B004 · **Tracking:** [#2](https://github.com/edworthy/nexus/issues/2) · **Status:** Planned
+**Depends on:** B004 · **Tracking:** [#18](https://github.com/edworthy/nexus/issues/18) · **Status:** Implemented / unverified (Debian VM + B001–B004 gates pending)
 
-**Deliver:** Allowlisted operations over authenticated local socket, typed dry-run plans, consent tokens and immutable audit entries.
+**Implemented:** Independent `nexus-helper_0.1.0-1_all.deb`, root-only `SO_PEERCRED` local Unix socket, strict fixed action allowlist, two-phase expiring single-use plan/consent, append-only **tamper-evident** audit records, systemd sandbox and opt-in start. The only permitted mutation is an approved `systemctl try-restart nexus-recovery.service`; zero disk/storage/DHCP/HTTP operations. The pre-auth Core web service **cannot** reach the helper. 31 helper and 30 Core local tests pass.
 
-**Pass gate:** Negative tests reject arbitrary commands, symlink/UUID substitutions and unauthorised writes.
+**Deliver:** Allowlisted operations over authenticated local socket, typed dry-run plans, consent tokens and append-only tamper-evident audit entries; future externally anchored immutable audit is a separate later requirement.
+
+**Pass gate:** Negative tests reject arbitrary commands, symlink/UUID substitutions and unauthorised writes **and** a real Debian 13 VM demonstrates root-only access, optional startup and approved restart behaviour. Offline tests alone do not satisfy Done.
 
 #### B006 — First-run owner, authentication and HTTPS
 

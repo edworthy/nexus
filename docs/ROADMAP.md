@@ -20,6 +20,22 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 ## Version 0.1 checklist
 
+### B005 Secure Operations helper — pre-alpha
+
+- [x] Separate opt-in root-owned systemd package with private AF_UNIX socket; no HTTP access or Core write endpoint.
+- [x] Fixed, schema-validated root-only peer credentials; rejects network, shell, disk/UUID and arbitrary service targets.
+- [x] Two-phase, time-limited single-use consent restricted to `systemctl try-restart nexus-recovery.service`; plans never execute.
+- [x] Application-append-only hash chain and fsync audit; refuses corrupt logs, but **not** immutable against root compromise.
+- [x] Reproducible Debian package, safe conffile and no automatic service enable on install.
+- [x] 31 B005 tests + 30 B004 Core regressions passed locally; combined package auditor passed.
+- [ ] Test root socket, actual service restart, non-root rejection and log integrity on disposable Debian 13 GNOME/headless VMs.
+- [ ] Complete B001–B004 dependencies and record systemd security review before marking B005 Done.
+- [ ] B006 must implement a separate authenticated owner/session broker; HTTP Core has **no** privileged endpoint today.
+
+[Implementation guide](../services/nexus-helper/README.md) · [QA gate](B005_QA.md) · [Issue #18](https://github.com/edworthy/nexus/issues/18).
+
+
+
 ### B004 Nexus Core API and configuration schema
 
 - [x] Accept Python stdlib + SQLite Core runtime and document ADR-005 with boundaries to Recovery and Guardian.
