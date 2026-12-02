@@ -91,3 +91,15 @@ See [NETWORK_RECOVERY.md](NETWORK_RECOVERY.md).
 **Verification gates:** complete ISO build + checksums; fresh UEFI and BIOS virtual-machine boot/install/reboot; first-login welcome, recovery service, upgrade and filesystem privacy tests.
 
 **Note:** targeting the `trixie` package archive uses updates after 13.8 as they arrive; a pinned point-in-time 13.8 snapshot build is a separate reproducibility task.
+
+## ADR-014 — Gated, build-by-build delivery plan (Accepted, planning)
+
+**Decision:** Maintain one complete [99-requirement feature inventory](FEATURE_INVENTORY.md), a [41-build dependency sequence](BUILD_BY_BUILD.md) (B001–B041), a [machine-readable tracker](../planning/builds.json) and [test/claims release gates](RELEASE_GATES.md). Each B-number is a QA-controlled increment rather than a promised date or a public semver release.
+
+**Critical path:** Prove Debian 13.8 ISO + install first (B001); harden Core/helper/auth, connect UI/telemetry, provide safe disk inventory and backup target, then integrate UrBackup, restore workflows, Drive Extender, applications and optional connectivity.
+
+**Rationale:** Disciplined incremental delivery prevents a mock UI, reported file replicas, bootable menu or passing unit tests from being mistaken for a secure, restorable home-server product. Optional modules do not block Core availability, but must be advertised as unsupported until their own evidence is linked.
+
+**Risk gate:** Reject any unattended disk formatting/evacuation, router DHCP rewrites, public remote listening, unverified 2x/3x copy claims, or universal bare-metal restore promises. Revisit this ADR whenever the build sequence or supported OS matrix materially changes.
+
+**Tracking:** [Master GitHub issue #16](https://github.com/edworthy/nexus/issues/16).
