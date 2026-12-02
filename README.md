@@ -114,7 +114,7 @@ The interactive preview link is served through **RawGitHack**, a third-party sta
 - **Backup:** integrate UrBackup for Windows, macOS, Debian/Ubuntu, Arch Linux and Fedora clients, plus optional macOS Time Machine shares and ReaR for verified Linux recovery.
 - **Networking:** live host bandwidth and history, with opt-in whole-network source/destination flow insights through compatible routers and collectors.
 - **Recovery:** optional self-hosted netboot.xyz/iPXE network-boot menu for tested ReaR Linux rescue and a future verified Windows UrBackup restore environment; USB rescue remains available. See [network recovery design](docs/NETWORK_RECOVERY.md).
-- **Storage:** start with safe discovery and Samba shares; add ZFS and, later, an explicitly qualified mergerfs/SnapRAID option for mixed-size drives.
+- **Drive Extender:** WHS-style single expandable mixed-size storage pool using mergerfs, guarded balancing and safe disk addition/removal; separately tested per-share duplication, optional SnapRAID parity, and alternative ZFS protection. See [Drive Extender design](docs/DRIVE_EXTENDER.md).
 - **Applications:** native Docker Engine and Compose, installed as an optional module.
 - **Virtualisation:** optional KVM/QEMU + libvirt management, including supported Windows guests.
 - **Local first:** work without a cloud account; remote access is opt-in and secured.
@@ -127,7 +127,7 @@ The interactive preview link is served through **RawGitHack**, a third-party sta
 | 0.1 | **Genesis** | Debian installer package, running NX/Nexus core service, authenticated Glass Console, real read-only server metrics |
 | 0.2 | **Protection** | UrBackup client management for Windows, macOS, Arch, Fedora and Debian/Ubuntu; Time Machine option, schedules and restores |
 | 0.3 | **Recovery** | netboot.xyz/iPXE recovery menu, verified ReaR Linux PXE restore, Windows UrBackup evaluation and USB fallback |
-| 0.4 | **Storage** | Disks, SMART, shares/permissions, safe storage provisioning and protection reporting |
+| 0.4 | **Drive Extender** | Mixed-drive mergerfs pooling, add/remove, rebalance, optional parity and validated per-folder copy policies |
 | 0.5 | **Applications** | Docker/Compose management and curated app templates |
 | 0.6 | **Virtualisation** | KVM/libvirt VM lifecycle, storage and backup/restore workflows |
 | 0.7 | **Connected** | Off-site copies, notifications, secure remote access and update UX |
