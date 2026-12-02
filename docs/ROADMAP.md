@@ -72,6 +72,22 @@ See [installer source](../installer/README.md). The alpha is **not** a complete 
 
 ## Version 0.4 checklist — Drive Extender
 
+### Guardian 0.7 prototype and read-only planner
+
+- [x] Editable requested 1x, 2x, 3x per ordinary share in Glass Console Storage and Shared Folders.
+- [x] Add/lost disk what-if preview, reporting reduced physical capacity, reported copies and hypothetical new placements.
+- [x] Python policy-engine dry-run on supplied sample data; physical-disk independence and conservative reserve checks.
+- [x] Automated storage policy tests via GitHub Actions.
+- [ ] Read actual physical inventory + copy catalogue and verify integrity (not just reported locations).
+- [ ] Select/test real duplication backend and atomic, resumable multi-copy repair worker.
+- [ ] SMART-aware reviewed evacuation proposals and offsite backup awareness.
+- [ ] Verify folder 2x/3x against an actual failed disk in a disposable VM.
+- [ ] Add Nexus storage package to Debian installer only after safe write-path QA.
+
+See [Guardian design](GUARDIAN_PROTECTION.md) and [issue #15](https://github.com/edworthy/nexus/issues/15).
+
+
+
 - [ ] Read-only physical disk inventory, SMART/temperature, serial/UUID, capacity and membership labels.
 - [ ] Samba share create/edit/remove with ACL rights, no hidden writable pools.
 - [ ] Install `nexus-storage` optional Debian package without formatting or mounting unapproved disks.
