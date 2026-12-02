@@ -150,8 +150,8 @@
       "tracking_issue": 4,
       "status": "implemented_unverified",
       "evidence_url": "https://github.com/edworthy/nexus/blob/main/docs/B007_QA.md",
-      "artifact_url": null,
-      "implementation_note": "React/TypeScript Classic Glass with HTTPS same-origin B006 Auth gateway and live Core capability status; no fake backup, Guardian or network health. Static whitelist/CSP, account viewer/owner, local-only service. 60 Auth/static tests and 5 web package tests passed offline; Github React workflow executing; VM/browser, transitive lockfile, upstream gates outstanding."
+      "artifact_url": "https://github.com/edworthy/nexus/actions/runs/46955045119",
+      "implementation_note": "Source and CI-tested React 19/TypeScript Classic Glass with B006 same-origin HTTPS, account/role UI and truthful Core capabilities. 60 Auth/static Python, 5 web archive and 11 React tests passed; locked npm ci workflow and reproducible audited DEBs green (run #46955045119). Actual Debian 13 GNOME/headless VM browser, packaging upgrade, accessibility/security review and B001-B006 VM prerequisites remain open."
     },
     {
       "id": "B008",
