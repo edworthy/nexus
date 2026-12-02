@@ -12,6 +12,7 @@ trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 mkdir -p "$DEST" "$WORK/DEBIAN" "$WORK/usr/lib/nexus-core" "$WORK/usr/bin" \
   "$WORK/lib/systemd/system" "$WORK/etc/nexus-core" "$WORK/usr/share/doc/nexus-core"
 install -m 0644 "$ROOT/src/nexus_core.py" "$WORK/usr/lib/nexus-core/nexus_core.py"
+install -m 0644 "$ROOT/src/nexus_telemetry.py" "$WORK/usr/lib/nexus-core/nexus_telemetry.py"
 cat > "$WORK/DEBIAN/control" <<EOF
 Package: nexus-core
 Version: $VERSION
@@ -20,7 +21,7 @@ Priority: optional
 Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
 Depends: python3 (>= 3.11), systemd, init-system-helpers
-Description: Nexus Core local API and guarded SQLite state (pre-alpha)
+Description: Nexus Core local API, guarded SQLite and read-only host telemetry
  Supplies a read-only, local-only versioned API and a private SQLite
  configuration schema. This alpha does not expose remote administration,
  perform privileged writes, manage backups, or modify disk contents.

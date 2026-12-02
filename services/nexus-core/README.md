@@ -48,7 +48,7 @@ All POST/PUT/PATCH/DELETE requests are refused with `405`; no CORS/credentials/d
 
 The B004 capability catalogue covers Core, Recovery, UrBackup, Drive Extender, Guardian, network flows, applications and VMs. The Recovery adapter reads **only** the existing local Recovery status JSON. If reachable, it is labelled **`detected_unverified`**—not "PXE configured" or "bare-metal recovery tested". Guardian's existing policy planner remains a separate **dry-run** tool, not a replication daemon. Missing optional packages cannot stop Core from starting.
 
-B005's audited, allowlisted root Helper and B006's local HTTPS owner/session gateway now exist as separate optional services; neither permits HTTP root actions, and this B004 Core remains read-only. Next is B007's connected Glass login interface. This unprivileged Core is an API foundation, **not** a complete secure management server.
+Next: B005 audited, allowlisted privileged helper; B006 first owner login, HTTPS and authenticated sessions; B007 connected Glass interface. This unprivileged Core is an API foundation, **not** a complete secure management server.
 
 ## Validation checklist
 
@@ -61,3 +61,14 @@ B005's audited, allowlisted root Helper and B006's local HTTPS owner/session gat
 - [ ] Add an authenticated front-end (B006/B007) before enabling remote management.
 
 [Core issue #2](https://github.com/edworthy/nexus/issues/2) · [B004 build plan](../../docs/BUILD_BY_BUILD.md) · [Architecture decisions](../../docs/DECISIONS.md)
+
+## B008 real host telemetry integration (source built; VM QA pending)
+
+**`nexus-core_0.1.0-2_all.deb`** adds `nexus_telemetry.py`, loaded from a fixed sibling path because Core's Debian systemd unit runs `python3 -I`. Run the B008 tests in `docs/B008_QA.md`. After installing on disposable Debian 13 hardware:
+
+```sh
+curl -fsS http://127.0.0.1:8767/api/v1/metrics
+curl -fsS http://127.0.0.1:8767/api/v1/diagnostics
+```
+
+Real kernel CPU deltas (first sample *warming_up*), memory, uptime, root filesystem, optional hwmon/thermal sensors, OS/kernel, and fixed Nexus systemd active states are returned as **read-only local** JSON. `diagnostics` excludes raw logs/identifiers and redacts raw sensor names. No IP/MAC, personal files or disk SMART are collected; B010 handles physical disk inventory, B009 traffic history. Calls are intended for the B006/B008 same-origin Auth gateway, not public reverse proxy. The **VM upgrade and browser acceptance tests remain outstanding**.

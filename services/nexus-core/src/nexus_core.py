@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Nexus Core B004: local-only, read-only pre-auth API with guarded SQLite migrations.
 
-This bootstrap is deliberately NOT the authenticated/privileged server (B005/B006).
+This bootstrap remains unprivileged with no write endpoints. B008 reads only fixed Linux counters and sensors.
 No disk management, backup writes, network provisioning, or mutable HTTP API.
 """
 from __future__ import annotations
@@ -23,6 +23,17 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import urlopen
+# The Debian unit runs Python with -I: script directories are deliberately not
+# on sys.path. Load the read-only companion from this fixed package location.
+from importlib.util import module_from_spec, spec_from_file_location
+_telemetry_file = Path(__file__).with_name('nexus_telemetry.py')
+_telemetry_spec = spec_from_file_location('_nexus_telemetry', _telemetry_file)
+if _telemetry_spec is None or _telemetry_spec.loader is None:
+    raise RuntimeError('Nexus telemetry module missing')
+_telemetry_module = module_from_spec(_telemetry_spec)
+_telemetry_spec.loader.exec_module(_telemetry_module)
+LinuxTelemetry = _telemetry_module.LinuxTelemetry
+support_bundle = _telemetry_module.support_bundle
 
 VERSION = '0.1.0-alpha.1'
 API_VERSION = 'v1'
@@ -205,11 +216,12 @@ def discover_capabilities(recovery_probe=None) -> list[dict]:
     return items
 
 
-def make_server(config: dict, recovery_probe=None) -> ThreadingHTTPServer:
+def make_server(config: dict, recovery_probe=None, telemetry=None) -> ThreadingHTTPServer:
     if config['bind_host'] != '127.0.0.1':
         raise ValueError('Nexus Core API is loopback-only until B006')
     db = config['database_path']
     port = config['bind_port']
+    collector = telemetry if telemetry is not None else LinuxTelemetry()
 
     class Handler(BaseHTTPRequestHandler):
         server_version = 'NexusCore/' + VERSION
@@ -266,6 +278,14 @@ def make_server(config: dict, recovery_probe=None) -> ThreadingHTTPServer:
                                              'mode': 'local_read_only_pre_auth',
                                              'authentication': 'not_implemented',
                                              'privileged_operations': 'disabled'}, head=head)
+            if url.path in ('/api/v1/metrics', '/api/v1/diagnostics'):
+                if not database_status(db):
+                    return self.json_result(503, {'error': 'database_unavailable'}, head=head)
+                try:
+                    metrics = collector.sample()
+                except (OSError, ValueError, RuntimeError):
+                    return self.json_result(503, {'error': 'telemetry_unavailable'}, head=head)
+                return self.json_result(200, metrics if url.path.endswith('/metrics') else support_bundle(metrics), head=head)
             if url.path == '/api/v1/capabilities':
                 if not database_status(db):
                     return self.json_result(503, {'error': 'database_unavailable'}, head=head)

@@ -54,3 +54,9 @@ For UI development only, Vite serves at `http://127.0.0.1:5173/console/`; its de
 - No CORS, unprotected Core proxy, unauthenticated module data, root-helper broker, disk management, or simulated live performance metrics.
 
 [QA checklist](../../docs/B007_QA.md) · [Build plan](../../docs/BUILD_BY_BUILD.md) · [UI issue #4](https://github.com/edworthy/nexus/issues/4) · [B006 Auth](../../services/nexus-auth/README.md)
+
+## B008 host telemetry dashboard (source built; browser QA pending)
+
+The Overview page now fetches `private/metrics` in the same authenticated HTTPS session as module status. It displays actual CPU delta percentage (initial sample displays **Sampling…**), `/proc` RAM and uptime, root-filesystem usage, OS/kernel, Nexus service states, and temperature sensors when Linux exposes them. An unavailable metric never becomes `0` or a healthy badge. The network traffic visualization and Guardian protections remain **planned** and separate.
+
+Owners can download a redacted JSON support report from the fixed `private/diagnostics` route; viewers cannot. No passwords, user names, IP/MAC, serials, logs or sensor identifiers are included in the report. App assets still have no root backend, remote listener, third-party tracker or privileged API. See [B008 QA](../../docs/B008_QA.md). Run `npm ci`, `npm run typecheck`, `npm test`, `npm run build` before building the updated Debian `nexus-web_0.1.0-2_all.deb`.

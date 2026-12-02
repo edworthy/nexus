@@ -63,6 +63,8 @@ def audit_package(path):
             raise ValueError('Missing Core systemd service')
         if 'usr/lib/nexus-core/nexus_core.py' not in data:
             raise ValueError('Missing Core Python service')
+        if 'usr/lib/nexus-core/nexus_telemetry.py' not in data:
+            raise ValueError('Missing read-only Core telemetry module')
         for script in ('postinst', 'prerm', 'postrm'):
             if script not in control:
                 raise ValueError(f'Missing Core lifecycle script: {script}')

@@ -400,6 +400,34 @@ def core_capabilities():
         connection.close()
 
 
+def core_telemetry(path):
+    """Fixed loopback GET. No caller-controlled URL or arbitrary proxying."""
+    if path not in ('/api/v1/metrics', '/api/v1/diagnostics'):
+        raise ValueError('Core telemetry endpoint not allowlisted')
+    connection = http.client.HTTPConnection(CORE_HOST, CORE_PORT, timeout=1.5)
+    try:
+        connection.request('GET', path, headers={'Host': '127.0.0.1:8767'})
+        response = connection.getresponse()
+        body = response.read(65537)
+        if response.status != 200 or len(body) > 65536 or not response.getheader('Content-Type', '').startswith('application/json'):
+            raise OSError('Core telemetry unavailable')
+        result = json.loads(body)
+        if not isinstance(result, dict):
+            raise ValueError('Unexpected Core response')
+        if path.endswith('/metrics'):
+            if result.get('source') != 'linux_kernel_read_only' or result.get('data_simulated') is not False or result.get('scope') != 'nexus_host_only':
+                raise ValueError('Untrusted telemetry contract')
+        else:
+            if (result.get('format') != 'nexus-redacted-support-bundle-v1' or
+                result.get('contains_secrets') is not False or result.get('contains_network_identifiers') is not False):
+                raise ValueError('Unsafe support bundle contract')
+        return result
+    except (OSError, TimeoutError, ValueError, json.JSONDecodeError, ConnectionError):
+        return None
+    finally:
+        connection.close()
+
+
 def make_server(config, store, *, tls_context):
     if config['bind_host'] != '127.0.0.1' or tls_context is None:
         raise AuthError('Nexus Auth requires localhost HTTPS')
@@ -609,6 +637,14 @@ def make_server(config, store, *, tls_context):
                 if path == '/api/v1/private/capabilities':
                     capabilities = core_capabilities()
                     return self.respond(200, capabilities, head=head) if capabilities is not None else self.respond(503, {'error': 'core_unavailable'}, head=head)
+                if path == '/api/v1/private/metrics':
+                    metrics = core_telemetry('/api/v1/metrics')
+                    return self.respond(200, metrics, head=head) if metrics is not None else self.respond(503, {'error': 'metrics_unavailable'}, head=head)
+                if path == '/api/v1/private/diagnostics':
+                    if user['role'] != 'owner':
+                        return self.respond(403, {'error': 'owner_required'}, head=head)
+                    report = core_telemetry('/api/v1/diagnostics')
+                    return self.respond(200, report, head=head) if report is not None else self.respond(503, {'error': 'diagnostics_unavailable'}, head=head)
                 return self.respond(404, {'error': 'not_found'}, head=head)
             if method == 'POST':
                 if not store.healthy():

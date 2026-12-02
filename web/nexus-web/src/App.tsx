@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
   api, ApiError, confidence, capabilityLabel,
-  type ActivityRecord, type Capability, type Me, type UserRecord
+  type ActivityRecord, type Capability, type Me, type UserRecord, type HostTelemetry
 } from './api';
 
 type Page = 'overview' | 'backups' | 'recovery' | 'storage' | 'network' | 'apps' | 'virtualisation' | 'users' | 'settings';
@@ -98,7 +98,50 @@ function ModulePage({ id, cap }: { id: string; cap?: Capability }) {
   return <div className="content-stack"><Tile className="module-hero"><div className="module-hero-top"><span className="eyebrow">MODULE · {content.milestone}</span><Status cap={cap}/></div><h2>{content.title}</h2><p>{content.summary}</p><div className="notice"><Icon name="alert" size={20}/><div><strong>Live integration is not available in this build.</strong><br/>This screen never substitutes demo figures for actual host or backup status. {cap?.state === 'detected_unverified' ? 'The Recovery service responds, but no restore has been validated.' : 'The provider has not been integrated.'}</div></div></Tile>
     <Tile><div className="tile-title"><span><Icon name="sparkles"/> Planned capabilities</span><span className="tag">Roadmap {content.milestone}</span></div><div className="feature-list">{content.details.map(x=><div key={x}><span className="empty-circle"/>{x}<span className="feature-qualifier">Planned</span></div>)}</div></Tile></div>;
 }
-function Overview({ modules, checked, error, onNavigate }: { modules: Capability[] | null; checked: Date | null; error: string | null; onNavigate: (p: Page)=>void }) {
+function percentage(value: number | null | undefined, status: string): string {
+  if (status === 'warming_up') return 'Sampling…';
+  return status === 'available' && typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100
+    ? `${value.toFixed(1)}%` : 'Unavailable';
+}
+function sizeText(bytes: number | null | undefined): string {
+  return typeof bytes === 'number' && Number.isFinite(bytes) && bytes >= 0
+    ? `${(bytes / 1073741824).toFixed(1)} GiB` : 'Unavailable';
+}
+function durationText(seconds: number | null | undefined): string {
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds < 0) return 'Unavailable';
+  const days = Math.floor(seconds / 86400), hours = Math.floor(seconds % 86400 / 3600), mins = Math.floor(seconds % 3600 / 60);
+  return days ? `${days}d ${hours}h` : `${hours}h ${mins}m`;
+}
+function HostSnapshot({ metrics, message, owner, onDownload }: { metrics: HostTelemetry | null;
+  message: string | null; owner: boolean; onDownload: () => void }) {
+  const valid = metrics?.source === 'linux_kernel_read_only' && metrics.scope === 'nexus_host_only' && metrics.data_simulated === false;
+  const cpu = valid ? metrics.cpu : undefined;
+  const memory = valid ? metrics.memory : undefined;
+  const uptime = valid ? metrics.uptime : undefined;
+  const storage = valid ? metrics.root_filesystem : undefined;
+  const tiles = [
+    { name: 'CPU load', label: cpu ? percentage(cpu.usage_percent, cpu.status) : 'Unavailable', note: cpu?.logical_cores ? `${cpu.logical_cores} logical cores` : 'Live kernel sample' },
+    { name: 'Memory used', label: memory ? percentage(memory.usage_percent, memory.status) : 'Unavailable', note: memory?.status === 'available' ? `${sizeText(memory.used_bytes)} of ${sizeText(memory.total_bytes)}` : 'Memory reading unavailable' },
+    { name: 'Uptime', label: uptime?.status === 'available' ? durationText(uptime.seconds) : 'Unavailable', note: 'Since last OS boot' },
+    { name: 'System filesystem', label: storage?.status === 'available' ? percentage(storage.usage_percent, storage.status) : 'Unavailable', note: storage?.status === 'available' ? `${sizeText(storage.available_bytes)} available on /` : 'Root filesystem only' }
+  ];
+  return <Tile className="telemetry-panel"><div className="tile-title"><span><Icon name="server"/> Live host readings</span><span className="tag">B008 · Read-only Linux data</span></div>
+    {message ? <div className="error-note" role="status"><Icon name="alert" size={16}/>{message}</div> : null}
+    <div className="telemetry-grid" aria-label="Live host telemetry">{tiles.map(tile=><div className="telemetry-tile" key={tile.name}><span className="telemetry-label">{tile.name}</span><strong className="telemetry-value">{tile.label}</strong><small>{tile.note}</small></div>)}</div>
+    <p className="telemetry-system small-muted">{valid ? `${metrics.system?.os || 'OS unavailable'} · Kernel ${metrics.system?.kernel || 'unavailable'} · ${metrics.system?.architecture || 'architecture unknown'}` : 'Operating system details unavailable'}</p>
+    <div className="telemetry-bottom"><div className="telemetry-sensors"><strong>Temperatures</strong>{valid && metrics.temperatures?.status === 'available' && metrics.temperatures.readings.length > 0
+      ? <div className="telemetry-readings">{metrics.temperatures.readings.slice(0,6).map((sensor,i)=><span key={`${sensor.label}-${i}`}>{sensor.label}: <strong>{Number.isFinite(sensor.celsius) ? sensor.celsius.toFixed(1) + '°C' : 'Unavailable'}</strong></span>)}</div>
+      : <p className="small-muted">No accessible temperature sensors. This does not imply a cool or healthy system.</p>}</div>
+      <div className="telemetry-services"><strong>Nexus services</strong>{valid ? <div className="telemetry-readings">{Object.entries(metrics.services || {}).map(([name,state])=><span key={name}>{name}: <strong>{state === 'active' ? 'Running' : state === 'inactive' ? 'Inactive' : state === 'failed' ? 'Failed' : 'Unknown'}</strong></span>)}</div>
+        : <p className="small-muted">Service status unavailable.</p>}</div></div>
+    <div className="telemetry-foot"><span>{valid ? `Host-only sample · ${metrics.sampled_at}` : 'No verified host readings'} · No SMART or drive identities until B010</span>
+      {owner && <button type="button" className="btn btn-subtle btn-small" onClick={onDownload}>Download redacted support report</button>}
+    </div>
+  </Tile>;
+}
+function Overview({ modules, checked, error, telemetry, telemetryError, owner, onDownload, onNavigate }:
+ { modules: Capability[] | null; checked: Date | null; error: string | null; telemetry: HostTelemetry | null;
+   telemetryError: string | null; owner: boolean; onDownload: () => void; onNavigate: (p: Page)=>void }) {
   const get = (id: string) => modules?.find(x=>x.id===id);
   const highlights: { id: string; icon: IconName; title: string; desc: string; page: Page }[] = [
     { id: 'core', icon: 'server', title: 'Nexus Core', desc: 'Local configuration & capability service', page: 'overview' },
@@ -108,6 +151,7 @@ function Overview({ modules, checked, error, onNavigate }: { modules: Capability
   ];
   return <div className="content-stack"><div className="overview-banner"><div><span className="eyebrow bright">NEXUS GENESIS · PRE-ALPHA</span><h2>Your server, clearly.</h2><p>One home for your backups, storage and recovery—with honest status from the services actually connected.</p><div className="banner-sub"><Icon name="shield" size={16}/> Local management only · No public listener</div></div><div className="banner-motif" aria-hidden="true"><Icon name="sparkles" size={94}/></div></div>
     <ErrorMessage message={error}/>
+    <HostSnapshot metrics={telemetry} message={telemetryError} owner={owner} onDownload={onDownload}/>
     <div className="section-top"><div><span className="eyebrow">SERVER SNAPSHOT</span><h3>Platform health</h3></div><span className="last-checked"><Icon name="clock" size={16}/> Last checked {timeLabel(checked)}</span></div>
     <div className="stat-grid">{highlights.map(item => <button type="button" className="stat-card tile" key={item.id} onClick={()=>onNavigate(item.page)}><div className="stat-icon"><Icon name={item.icon} size={22}/></div><div className="stat-name">{item.title}</div><div className="stat-desc">{item.desc}</div><div className="stat-bottom"><Status cap={get(item.id)}/><Icon name="arrow" size={17}/></div></button>)}</div>
     <div className="lower-grid"><Tile><div className="tile-title"><span><Icon name="network"/> Live network traffic</span><span className="tag">B009</span></div><div className="pending-visual" aria-hidden="true"><span/><span/><span/><span/><span/><span/><span/><span/><span/><span/><span/></div><p className="small-muted">Real RX/TX samples and historical charts are not yet connected. No sample throughput is presented as live traffic.</p><button className="text-action" onClick={()=>onNavigate('network')}>View network roadmap <Icon name="arrow" size={16}/></button></Tile>
@@ -149,6 +193,8 @@ export default function App(){
   const [page,setPage]=useState<Page>('overview');
   const [dark,setDark]=useState(false);
   const [modules,setModules]=useState<Capability[]|null>(null);
+  const [telemetry,setTelemetry]=useState<HostTelemetry|null>(null);
+  const [telemetryError,setTelemetryError]=useState<string|null>(null);
   const [checked,setChecked]=useState<Date|null>(null);
   const [apiError,setApiError]=useState<string|null>(null);
   const [refreshing,setRefreshing]=useState(false);
@@ -159,13 +205,43 @@ export default function App(){
   useEffect(()=>{void initialize();},[initialize]);
   const refresh=useCallback(async()=>{
     setRefreshing(true);
-    try{const result=await api.capabilities();if(!Array.isArray(result.data))throw new Error('Invalid Core response');setModules(result.data);setChecked(new Date());setApiError(null);}
-    catch(e){setModules(null);setChecked(null);setApiError(e instanceof ApiError && e.status===401?'Your login has expired. Sign in again.':'Nexus Core is unavailable. No module status can be verified.');if(e instanceof ApiError&&e.status===401){setSession(null);setPhase('login');}}
-    finally{setRefreshing(false);}
+    try {
+      const [caps, metrics] = await Promise.allSettled([api.capabilities(), api.metrics()]);
+      if (caps.status === 'fulfilled' && Array.isArray(caps.value.data)) {
+        setModules(caps.value.data); setChecked(new Date()); setApiError(null);
+      } else {
+        setModules(null);setChecked(null);setApiError('Nexus Core is unavailable. No module status can be verified.');
+      }
+      if (metrics.status === 'fulfilled' && metrics.value && typeof metrics.value === 'object' && metrics.value.source === 'linux_kernel_read_only' &&
+          metrics.value.scope === 'nexus_host_only' && metrics.value.data_simulated === false) {
+        setTelemetry(metrics.value);setTelemetryError(null);
+      } else {
+        setTelemetry(null);setTelemetryError('Host telemetry unavailable — no readings are being inferred.');
+      }
+      if ((caps.status === 'rejected' && caps.reason instanceof ApiError && caps.reason.status === 401) ||
+          (metrics.status === 'rejected' && metrics.reason instanceof ApiError && metrics.reason.status === 401)) {
+        setSession(null);setPhase('login');setTelemetry(null);setModules(null);
+      }
+    } finally { setRefreshing(false); }
   },[]);
   useEffect(()=>{if(phase!=='ready')return;void refresh();const timer=window.setInterval(()=>void refresh(),30000);return()=>window.clearInterval(timer);},[phase,refresh]);
   async function login(user:string,password:string){await api.login(user,password);const me=await api.me();setSession(me);setPhase('ready');setPage('overview');}
-  async function logout(){if(session){try{await api.logout(session.csrf);}catch{/* Local session still cleared in UI; server cookie expires independently. */}}setSession(null);setModules(null);setChecked(null);setPhase('login');}
+  async function downloadSupport(){
+    if (session?.role !== 'owner') return;
+    try {
+      const bundle = await api.diagnostics();
+      if (bundle.format !== 'nexus-redacted-support-bundle-v1' || bundle.contains_secrets !== false || bundle.contains_network_identifiers !== false) {
+        throw new Error('Unexpected support report format');
+      }
+      const blob = new Blob([JSON.stringify(bundle,null,2) + '\n'], {type:'application/json'});
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;link.download = `nexus-support-${new Date().toISOString().slice(0,10)}.json`;
+      document.body.appendChild(link);link.click();link.remove();
+      window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+    } catch { setTelemetryError('Could not download the redacted support report. Nexus Core may be unavailable.'); }
+  }
+  async function logout(){if(session){try{await api.logout(session.csrf);}catch{/* Local session still cleared in UI; server cookie expires independently. */}}setSession(null);setModules(null);setTelemetry(null);setChecked(null);setPhase('login');}
   if(phase==='loading')return <Loading/>;
   if(phase==='setup')return <Setup/>;
   if(phase==='offline')return <Offline message={startupError}/>;
@@ -182,8 +258,8 @@ export default function App(){
     </aside>
     <div className="workspace"><header className="topbar"><div className="topbar-text"><span className="eyebrow">NEXUS / {current.group}</span><h1>{current.name}</h1></div><div className="topbar-actions"><span className="secure-indicator"><Icon name="lock" size={15}/> LOCAL HTTPS</span><button className="icon-button" onClick={()=>setDark(x=>!x)} aria-label={dark?'Switch to light theme':'Switch to dark theme'}><Icon name={dark?'sun':'moon'}/></button><button className="btn btn-light" disabled={refreshing} onClick={()=>void refresh()}><Icon name="refresh" size={17}/><span>{refreshing?'Checking…':'Refresh'}</span></button></div></header>
       <main id="main-content" tabIndex={-1} className="main-content">
-        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} onNavigate={setPage}/>:page==='users'?<UserAdmin me={session}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap}/></>}
-      </main><footer className="footer"><span><Icon name="shield" size={15}/> Project Nexus · Local console · No sample data presented as live</span><span>Build B007 · Connection {checked?'checked':'unverified'}</span></footer>
+        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='users'?<UserAdmin me={session}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap}/></>}
+      </main><footer className="footer"><span><Icon name="shield" size={15}/> Project Nexus · Local console · No sample data presented as live</span><span>Build B008 · Connection {checked?'checked':'unverified'}</span></footer>
     </div>
   </div>;
 }

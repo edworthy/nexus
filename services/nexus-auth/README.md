@@ -77,3 +77,7 @@ The built-in roles are **owner** (view capabilities, manage viewer accounts and 
 - Initial unit/package/HTTPS tests do not validate actual Debian 13 GNOME/headless install/reboot, DynamicUser filesystem mapping, full package upgrade or browser behaviour. [B006 QA checklist](../../docs/B006_QA.md).
 
 **Trust boundary:** locally authenticated and role-restricted API; **not** a remotely deployable production admin gateway. [Build plan](../../docs/BUILD_BY_BUILD.md) | [B006 issue #5](https://github.com/edworthy/nexus/issues/5).
+
+## B008 authenticated telemetry and redacted support report (source built)
+
+Auth 0.1.0-3 adds exact allowlisted upstream reads for Core `/api/v1/metrics` and `/api/v1/diagnostics`, available on HTTPS `/api/v1/private/metrics` (owner/viewer) and `/api/v1/private/diagnostics` (**owner-only**). The upstream is always `127.0.0.1:8767`, no client-selected target, and Core's response must declare real Linux samples and a safe redacted report contract. Unavailable Core returns HTTP 503. **Auth does not expose B005's root helper or any write routes.** Existing owner accounts and private certificates are preserved on package upgrade; installed Debian VM validation remains pending. See [B008 QA](../../docs/B008_QA.md).

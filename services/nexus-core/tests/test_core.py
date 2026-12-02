@@ -14,6 +14,7 @@ import threading
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE / 'src'))
 spec = importlib.util.spec_from_file_location('nexus_core', HERE / 'src/nexus_core.py')
 core = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(core)

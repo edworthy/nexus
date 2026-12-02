@@ -7,6 +7,16 @@ export type Capability = { id: string; name: string; state: string; description:
 export type CapabilitiesReply = { api_version: string; data: Capability[] };
 export type UserRecord = { username: string; role: Role };
 export type ActivityRecord = { timestamp: number; action: string; actor: string; subject: string };
+export type HostReading = { status: 'available' | 'unavailable' | 'warming_up'; usage_percent?: number | null; seconds?: number | null;
+  total_bytes?: number | null; available_bytes?: number | null; used_bytes?: number | null;
+  swap_total_bytes?: number | null; swap_used_bytes?: number | null; path?: string; logical_cores?: number | null };
+export type HostTelemetry = { api_version: 'v1'; source: 'linux_kernel_read_only'; scope: 'nexus_host_only';
+  sampled_at: string; data_simulated: false; system: { os: string; kernel: string; architecture: string }; cpu: HostReading; memory: HostReading; uptime: HostReading;
+  root_filesystem: HostReading; temperatures: { status: 'available' | 'unavailable'; readings: { label: string; celsius: number; source: string }[] };
+  services: Record<string, string>; unavailable: string[]; privileged_actions: false };
+export type RedactedDiagnostics = { format: 'nexus-redacted-support-bundle-v1'; contains_secrets: false;
+  contains_network_identifiers: false; telemetry: HostTelemetry; generated_at: string };
+
 
 export class ApiError extends Error {
   constructor(public readonly status: number, public readonly code: string) {
@@ -44,6 +54,8 @@ export const api = {
   logout: (csrf: string) => request<{ status: string }>('auth/logout', 'POST', {}, csrf),
   password: (csrf: string, current_password: string, new_password: string) => request<{ status: string }>('auth/password', 'POST', { current_password, new_password }, csrf),
   capabilities: () => request<CapabilitiesReply>('private/capabilities'),
+  metrics: () => request<HostTelemetry>('private/metrics'),
+  diagnostics: () => request<RedactedDiagnostics>('private/diagnostics'),
   users: () => request<{ users: UserRecord[] }>('admin/users'),
   events: () => request<{ events: ActivityRecord[]; immutable: boolean }>('admin/audit'),
   createViewer: (csrf: string, username: string, password: string) => request<{ status: string }>('admin/users', 'POST', { username, password, role: 'viewer' }, csrf),

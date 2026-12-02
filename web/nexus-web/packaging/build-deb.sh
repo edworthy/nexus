@@ -1,11 +1,11 @@
 #!/bin/sh
-# B007 compiled UI package. No install scripts, daemons, or credentials.
+# B008 compiled UI package. No install scripts, daemons, or credentials.
 set -eu
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 REPO=$(CDPATH='' cd -- "$ROOT/../.." && pwd)
 DEST=${1:-"$ROOT/dist-deb"}
 . "$REPO/installer/packaging/versions.env"
-VERSION=${NEXUS_WEB_VERSION:-0.1.0-1}
+VERSION=${NEXUS_WEB_VERSION:-0.1.0-2}
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$NEXUS_BUILD_EPOCH}
 WEB="$ROOT/dist"
 [ -f "$WEB/index.html" ] || { echo 'Build the React/TypeScript UI with npm run build first' >&2; exit 2; }
@@ -45,7 +45,7 @@ Section: web
 Priority: optional
 Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
-Depends: nexus-auth (>= 0.1.0-2)
+Depends: nexus-auth (>= 0.1.0-3)
 Description: Nexus Classic Glass compiled React console (B007 pre-alpha)
  Serves a local HTTPS login and read-only module dashboard through the
  existing Nexus Auth gateway. Does not ship credentials, sample data,
