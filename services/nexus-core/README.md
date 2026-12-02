@@ -1,0 +1,63 @@
+# Nexus Core — B004 (pre-alpha)
+
+**Implemented source and DEB; real Debian 13 installed-VM QA pending.** The first single-process Nexus Core is a **Python 3 standard-library** API with guarded SQLite migrations, accurate per-module capability reporting, and a systemd service which can run without Recovery/Guardian/Docker/UrBackup. This resolves the earlier proposed ASP.NET Core backend for Genesis: existing Recovery and Guardian code is Python, and adding .NET now would add a large runtime and duplicate integration patterns. We can revisit based on benchmarks, but **only one component will own authentication and system configuration**.
+
+## Build on Ubuntu 26.04 or Debian 13
+
+From the Nexus repository root:
+
+```sh
+python3 -m unittest discover -s services/nexus-core/tests -v
+./services/nexus-core/packaging/build-deb.sh ./out/nexus-core
+python3 installer/qa/package_audit.py out/nexus-core/nexus-core_0.1.0-1_all.deb
+```
+
+The result is `nexus-core_0.1.0-1_all.deb`. This package is **not yet integrated into the ISO** pending B001–B003 installed-VM validation. Install only on a disposable Debian 13 system:
+
+```sh
+sudo apt install ./out/nexus-core/nexus-core_0.1.0-1_all.deb
+systemctl status nexus-core --no-pager
+curl -fsS http://127.0.0.1:8767/api/v1/about
+curl -fsS http://127.0.0.1:8767/api/v1/capabilities
+nexus-core-status
+```
+
+The service is **localhost-only**. There is no remote web console, login, HTTPS endpoint or privileged command interface in this build. Do not expose or reverse proxy the unauthenticated pre-alpha API to another machine or the public internet.
+
+## API contract (read-only)
+
+| Endpoint | Purpose | Important limit |
+|---|---|---|
+| `GET /healthz` | Process liveness, plain text | Not a database integrity or module health check |
+| `GET /readyz` | DB version/integrity readiness | `503` when missing/corrupt/unrecognised |
+| `GET /api/v1/health` | JSON readiness and current schema | Does not imply any backup/restoration succeeded |
+| `GET /api/v1/about` | Version, schema, security state | Explicit `authentication: not_implemented` |
+| `GET /api/v1/capabilities` | Typed module states, no fake healthy services | Recovery adapter only checks its fixed localhost endpoint |
+
+All POST/PUT/PATCH/DELETE requests are refused with `405`; no CORS/credentials/default accounts; strict loopback binding; reject unapproved Host headers and arbitrary query parameters. No module can register arbitrary executable code or user-provided URLs.
+
+## SQLite migrations and safety
+
+- Database lives at `/var/lib/nexus-core/state.sqlite3` under a systemd-managed private `StateDirectory=`, with DB file mode 0600. WAL and foreign-key constraints enabled.
+- Schema v1 creates a migrations ledger and `settings`, schema v2 adds future `module_preferences`. **No HTTP API mutates them yet.**
+- Migrations are transactional, recorded with SHA-256 checksums, and validated on startup. Older DBs receive a separate local SQLite backup before migration. Unknown future schemas or mismatched migration ledgers stop startup; **never silently reset or downgrade an existing database**.
+- This local pre-upgrade snapshot is not an independent disaster recovery backup. Later B038 adds export/offsite restoration and B040 adds signed migration/rollback procedure.
+- Operator-edited `/etc/nexus-core/config.json` is a Debian conffile. On package removal, the service stops, but its `/var/lib/nexus-core` data is **not** automatically deleted by package scripts.
+
+## Module boundaries
+
+The B004 capability catalogue covers Core, Recovery, UrBackup, Drive Extender, Guardian, network flows, applications and VMs. The Recovery adapter reads **only** the existing local Recovery status JSON. If reachable, it is labelled **`detected_unverified`**—not "PXE configured" or "bare-metal recovery tested". Guardian's existing policy planner remains a separate **dry-run** tool, not a replication daemon. Missing optional packages cannot stop Core from starting.
+
+Next: B005 audited, allowlisted privileged helper; B006 first owner login, HTTPS and authenticated sessions; B007 connected Glass interface. This unprivileged Core is an API foundation, **not** a complete secure management server.
+
+## Validation checklist
+
+- [x] Local API unit/integration tests, POST rejection, unknown hosts and missing module tests.
+- [x] SQLite v1→v2 migration, preservation, checksum, future-schema and corruption tests.
+- [x] Reproducible, conffile-aware Debian package and safe systemd lifecycle script tests.
+- [ ] Install/upgrade/remove in GNOME and headless Debian 13 VMs; verify service starts only when configured and never binds a LAN interface.
+- [ ] Power-loss/kill interruption followed by DB integrity and migration recovery.
+- [ ] B001/B002/B003 installer and package acceptance gates passed.
+- [ ] Add an authenticated front-end (B006/B007) before enabling remote management.
+
+[Core issue #2](https://github.com/edworthy/nexus/issues/2) · [B004 build plan](../../docs/BUILD_BY_BUILD.md) · [Architecture decisions](../../docs/DECISIONS.md)

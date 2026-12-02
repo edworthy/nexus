@@ -1,0 +1,145 @@
+#!/bin/sh
+# B004: reproducible local-only Nexus Core DEB, safe Debian service helpers.
+set -eu
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+REPO=$(CDPATH='' cd -- "$ROOT/../.." && pwd)
+DEST=${1:-"$ROOT/dist"}
+. "$REPO/installer/packaging/versions.env"
+VERSION=${NEXUS_CORE_VERSION:-0.1.0-1}
+export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$NEXUS_BUILD_EPOCH}
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT HUP INT TERM
+mkdir -p "$DEST" "$WORK/DEBIAN" "$WORK/usr/lib/nexus-core" "$WORK/usr/bin" \
+  "$WORK/lib/systemd/system" "$WORK/etc/nexus-core" "$WORK/usr/share/doc/nexus-core"
+install -m 0644 "$ROOT/src/nexus_core.py" "$WORK/usr/lib/nexus-core/nexus_core.py"
+cat > "$WORK/DEBIAN/control" <<EOF
+Package: nexus-core
+Version: $VERSION
+Section: admin
+Priority: optional
+Architecture: all
+Maintainer: Project Nexus <noreply@github.com>
+Depends: python3 (>= 3.11), systemd, init-system-helpers
+Description: Nexus Core local API and guarded SQLite state (pre-alpha)
+ Supplies a read-only, local-only versioned API and a private SQLite
+ configuration schema. This alpha does not expose remote administration,
+ perform privileged writes, manage backups, or modify disk contents.
+EOF
+cat > "$WORK/etc/nexus-core/config.json" <<'EOF'
+{
+  "bind_host": "127.0.0.1",
+  "bind_port": 8767,
+  "database_path": "/var/lib/nexus-core/state.sqlite3"
+}
+EOF
+cat > "$WORK/lib/systemd/system/nexus-core.service" <<'EOF'
+[Unit]
+Description=Project Nexus Core local API (read-only pre-alpha)
+Documentation=https://github.com/edworthy/nexus/blob/main/services/nexus-core/README.md
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /usr/lib/nexus-core/nexus_core.py --config /etc/nexus-core/config.json
+Restart=on-failure
+RestartSec=3s
+DynamicUser=yes
+StateDirectory=nexus-core
+StateDirectoryMode=0700
+ReadOnlyPaths=/etc/nexus-core
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0077
+Environment=PYTHONDONTWRITEBYTECODE=1
+
+[Install]
+WantedBy=multi-user.target
+EOF
+cat > "$WORK/usr/bin/nexus-core-status" <<'PY'
+#!/usr/bin/python3
+"""Nexus Core diagnostics. Never sets module state or requires sudo."""
+import json
+import sys
+from urllib.error import URLError
+from urllib.request import urlopen
+
+try:
+    with urlopen('http://127.0.0.1:8767/api/v1/capabilities', timeout=2) as reply:
+        if reply.status != 200:
+            raise OSError('Nexus Core API is unavailable')
+        payload = json.loads(reply.read(65536))
+        for item in payload['data']:
+            print('{:<18} {}'.format(item['id'], item['state']))
+except (OSError, ValueError, KeyError, URLError) as exc:
+    print('Nexus Core unavailable: {}'.format(exc), file=sys.stderr)
+    sys.exit(1)
+PY
+chmod 0755 "$WORK/usr/bin/nexus-core-status"
+cat > "$WORK/usr/share/doc/nexus-core/copyright" <<'EOF'
+Nexus Core pre-alpha. No additional third-party Python runtime dependencies.
+The Debian base system and upstream dependency licenses apply.
+EOF
+cat > "$WORK/DEBIAN/conffiles" <<'EOF'
+/etc/nexus-core/config.json
+EOF
+cat > "$WORK/DEBIAN/postinst" <<'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+  if command -v deb-systemd-helper >/dev/null 2>&1; then
+    deb-systemd-helper unmask nexus-core.service >/dev/null || true
+    if [ -z "${2:-}" ]; then
+      deb-systemd-helper enable nexus-core.service >/dev/null || true
+    elif deb-systemd-helper --quiet was-enabled nexus-core.service; then
+      deb-systemd-helper enable nexus-core.service >/dev/null || true
+    else
+      deb-systemd-helper update-state nexus-core.service >/dev/null || true
+    fi
+  fi
+  # Live-build chroots must not start services. Upgrades never force-start a
+  # stopped service. Respect policy-rc.d through the standard Debian helper.
+  if [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
+    command -v systemctl >/dev/null 2>&1 && systemctl --system daemon-reload >/dev/null 2>&1 || true
+    if [ -z "${2:-}" ]; then
+      deb-systemd-invoke start nexus-core.service >/dev/null || true
+    else
+      deb-systemd-invoke try-restart nexus-core.service >/dev/null || true
+    fi
+  fi
+fi
+exit 0
+EOF
+cat > "$WORK/DEBIAN/prerm" <<'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = remove ] && [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
+  deb-systemd-invoke stop nexus-core.service >/dev/null || true
+fi
+exit 0
+EOF
+cat > "$WORK/DEBIAN/postrm" <<'EOF'
+#!/bin/sh
+set -e
+if [ "$1" = remove ] && command -v deb-systemd-helper >/dev/null 2>&1; then
+  deb-systemd-helper mask nexus-core.service >/dev/null || true
+fi
+if [ "$1" = purge ] && command -v deb-systemd-helper >/dev/null 2>&1; then
+  deb-systemd-helper purge nexus-core.service >/dev/null || true
+fi
+# Never remove /var/lib/nexus-core: user config/state remains the operator's.
+exit 0
+EOF
+chmod 0755 "$WORK/DEBIAN/postinst" "$WORK/DEBIAN/prerm" "$WORK/DEBIAN/postrm"
+dpkg-deb --root-owner-group --build "$WORK" "$DEST/nexus-core_${VERSION}_all.deb" >/dev/null
+printf 'Built %s\n' "$DEST/nexus-core_${VERSION}_all.deb"

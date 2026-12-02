@@ -13,6 +13,7 @@ ETC_ALLOWED = {
     'nexus-recovery': {'etc/nexus-recovery/config.json', 'etc/nexus-recovery/images.json'},
     'nexus-welcome': {'etc/xdg/autostart/nexus-welcome.desktop'},
     'nexus-headless': {'etc/profile.d/90-nexus-headless.sh'},
+    'nexus-core': {'etc/nexus-core/config.json'},
 }
 
 
@@ -54,6 +55,27 @@ def audit_package(path):
     conffiles = set(lines.decode().splitlines()) if lines else set()
     if conffiles != {'/' + x for x in etc_files}:
         raise ValueError(f'Conffiles do not match /etc payload for {name}: {sorted(conffiles)}')
+    if name == 'nexus-core':
+        if 'lib/systemd/system/nexus-core.service' not in data:
+            raise ValueError('Missing Core systemd service')
+        if 'usr/lib/nexus-core/nexus_core.py' not in data:
+            raise ValueError('Missing Core Python service')
+        for script in ('postinst', 'prerm', 'postrm'):
+            if script not in control:
+                raise ValueError(f'Missing Core lifecycle script: {script}')
+            body = control[script][1].decode()
+            if any(s in body for s in ('rm -rf', 'mkfs.', 'wipefs', 'parted ', 'systemctl enable --now')):
+                raise ValueError('Unsafe Core lifecycle script')
+        post = control['postinst'][1].decode()
+        if 'deb-systemd-invoke try-restart' not in post or '[ -d /run/systemd/system ]' not in post:
+            raise ValueError('Core upgrades must not start services during image construction')
+        settings = json.loads(data['etc/nexus-core/config.json'][1])
+        if settings.get('bind_host') != '127.0.0.1' or settings.get('bind_port') != 8767:
+            raise ValueError('Core must be local-only by default')
+        unit = data['lib/systemd/system/nexus-core.service'][1].decode()
+        for token in ('DynamicUser=yes', 'ProtectSystem=strict', 'StateDirectory=nexus-core'):
+            if token not in unit:
+                raise ValueError('Core service missing minimum security setting: ' + token)
     if name == 'nexus-recovery':
         if 'lib/systemd/system/nexus-recovery.service' not in data:
             raise ValueError('Missing recovery systemd service')

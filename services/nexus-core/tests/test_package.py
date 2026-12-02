@@ -1,0 +1,92 @@
+"""No-host-mutation Debian archive packaging and service hardening checks."""
+import io
+import json
+import pathlib
+import subprocess
+import tarfile
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+BUILD = ROOT / 'packaging/build-deb.sh'
+
+
+def output(*args):
+    return subprocess.check_output(args)
+
+
+def members(data):
+    with tarfile.open(fileobj=io.BytesIO(data), mode='r:') as archive:
+        return {m.name.removeprefix('./'): archive.extractfile(m).read() if m.isfile() else None
+                for m in archive.getmembers()}
+
+
+class PackageTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.out = pathlib.Path(cls.tmp.name)
+        subprocess.run(['sh', str(BUILD), str(cls.out)], check=True, capture_output=True)
+        cls.package = cls.out / 'nexus-core_0.1.0-1_all.deb'
+        cls.data = members(output('dpkg-deb', '--fsys-tarfile', str(cls.package)))
+        cls.control = members(output('dpkg-deb', '--ctrl-tarfile', str(cls.package)))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_binary_exists(self):
+        self.assertTrue(self.package.is_file())
+        self.assertGreater(self.package.stat().st_size, 3000)
+
+    def test_package_metadata(self):
+        self.assertEqual(output('dpkg-deb', '-f', str(self.package), 'Package').decode().strip(), 'nexus-core')
+        self.assertEqual(output('dpkg-deb', '-f', str(self.package), 'Version').decode().strip(), '0.1.0-1')
+        self.assertEqual(output('dpkg-deb', '-f', str(self.package), 'Architecture').decode().strip(), 'all')
+
+    def test_installed_service_and_cli(self):
+        self.assertIn('lib/systemd/system/nexus-core.service', self.data)
+        self.assertIn('usr/bin/nexus-core-status', self.data)
+        self.assertIn('usr/lib/nexus-core/nexus_core.py', self.data)
+        self.assertNotIn('var/lib/nexus-core/state.sqlite3', self.data)
+
+    def test_config_registered_as_conffile(self):
+        self.assertEqual(self.control['conffiles'].decode().strip(), '/etc/nexus-core/config.json')
+        conf = json.loads(self.data['etc/nexus-core/config.json'])
+        self.assertEqual(conf['bind_host'], '127.0.0.1')
+        self.assertEqual(conf['bind_port'], 8767)
+
+    def test_systemd_hardening_and_state_dir(self):
+        unit = self.data['lib/systemd/system/nexus-core.service'].decode()
+        for token in ('DynamicUser=yes', 'StateDirectory=nexus-core', 'StateDirectoryMode=0700',
+                      'ProtectSystem=strict', 'ProtectHome=yes', 'NoNewPrivileges=yes',
+                      'UMask=0077', 'CapabilityBoundingSet=', 'ExecStart=/usr/bin/python3 -I'):
+            with self.subTest(token=token):
+                self.assertIn(token, unit)
+        self.assertNotIn('0.0.0.0', unit)
+
+    def test_lifecycle_scripts_no_wipe_or_forced_restart(self):
+        for name in ('postinst', 'prerm', 'postrm'):
+            self.assertIn(name, self.control)
+            script = self.control[name].decode()
+            for forbidden in ('rm -rf', 'mkfs.', 'wipefs', 'parted ', 'systemctl enable --now'):
+                self.assertNotIn(forbidden, script)
+            subprocess.run(['sh', '-n'], input=script.encode(), check=True)
+        postinst = self.control['postinst'].decode()
+        self.assertIn('deb-systemd-invoke try-restart nexus-core.service', postinst)
+        self.assertIn('[ -d /run/systemd/system ]', postinst)
+
+    def test_reproducibility(self):
+        with tempfile.TemporaryDirectory() as target:
+            subprocess.run(['sh', str(BUILD), target], check=True, capture_output=True)
+            self.assertEqual(self.package.read_bytes(), (pathlib.Path(target) / self.package.name).read_bytes())
+
+    def test_nonprivileged_state_cli(self):
+        script = self.data['usr/bin/nexus-core-status'].decode()
+        self.assertIn('127.0.0.1:8767', script)
+        self.assertNotIn('sudo ', script)
+        self.assertNotIn('password', script)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""Nexus Core B004: local-only, read-only pre-auth API with guarded SQLite migrations.
+
+This bootstrap is deliberately NOT the authenticated/privileged server (B005/B006).
+No disk management, backup writes, network provisioning, or mutable HTTP API.
+"""
+from __future__ import annotations
+
+import argparse
+from contextlib import closing
+import hashlib
+import ipaddress
+import json
+import logging
+import os
+import signal
+import sqlite3
+import stat
+import threading
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlsplit
+from urllib.request import urlopen
+
+VERSION = '0.1.0-alpha.1'
+API_VERSION = 'v1'
+LATEST_SCHEMA = 2
+LOG = logging.getLogger('nexus-core')
+DEFAULT_CONFIG = {
+    'bind_host': '127.0.0.1',
+    'bind_port': 8767,
+    'database_path': '/var/lib/nexus-core/state.sqlite3',
+}
+# Tables are for future configuration/module state, not an authenticated API yet.
+MIGRATIONS = (
+    (1, (
+        'CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, checksum TEXT NOT NULL, applied_at TEXT NOT NULL)',
+        'CREATE TABLE settings (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL)',
+    )),
+    (2, (
+        'CREATE TABLE module_preferences (module_id TEXT PRIMARY KEY NOT NULL, enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0, 1)), updated_at TEXT NOT NULL)',
+    )),
+)
+CAPABILITIES = (
+    ('core', 'Nexus Core', 'Local versioned API, module discovery and settings schema'),
+    ('recovery', 'Network Recovery', 'Existing separate recovery service; restore not verified'),
+    ('backup', 'UrBackup', 'Backup engine not integrated'),
+    ('storage', 'Drive Extender', 'mergerfs provisioning not implemented'),
+    ('guardian', 'Guardian', 'Dry-run planner exists in source, no verified replication'),
+    ('network_flows', 'Network Insights', 'Gateway flow collector not integrated'),
+    ('applications', 'Applications', 'Docker management not implemented'),
+    ('virtualisation', 'Virtual Machines', 'KVM control not implemented'),
+)
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec='seconds')
+
+
+def checksum(statements: tuple[str, ...]) -> str:
+    return hashlib.sha256('\n'.join(statements).encode('utf-8')).hexdigest()
+
+
+def load_config(filename: str | None = None) -> dict:
+    result = DEFAULT_CONFIG.copy()
+    if filename:
+        value = json.loads(Path(filename).read_text(encoding='utf-8'))
+        if not isinstance(value, dict) or set(value) - set(DEFAULT_CONFIG):
+            raise ValueError('Unknown Nexus Core configuration keys')
+        result.update(value)
+    # No remote API until B006 authentication, HTTPS and CSRF protections.
+    if result['bind_host'] != '127.0.0.1':
+        raise ValueError('Nexus Core must bind to 127.0.0.1 until authentication is implemented')
+    port = result['bind_port']
+    if type(port) is not int or not 1024 <= port <= 65535:
+        raise ValueError('bind_port must be an unprivileged integer')
+    db = result['database_path']
+    if not isinstance(db, str) or not db or not Path(db).is_absolute() or '\x00' in db:
+        raise ValueError('database_path must be an absolute filesystem path')
+    return result
+
+
+def _assert_path(path: Path) -> None:
+    if path.is_symlink() or path.parent.is_symlink():
+        raise ValueError('Refusing to open a symlinked database path')
+    if path.exists() and not path.is_file():
+        raise ValueError('Database target must be a regular file')
+    if path.parent.exists() and not path.parent.is_dir():
+        raise ValueError('Database parent must be a directory')
+
+
+def _open_db(path: Path, *, readonly: bool = False) -> sqlite3.Connection:
+    _assert_path(path)
+    if readonly:
+        uri = 'file:' + quote(str(path), safe='/') + '?mode=ro'
+        conn = sqlite3.connect(uri, uri=True, timeout=5.0)
+    else:
+        conn = sqlite3.connect(str(path), timeout=5.0)
+        conn.execute('PRAGMA journal_mode=WAL')
+        conn.execute('PRAGMA synchronous=FULL')
+    conn.execute('PRAGMA foreign_keys=ON')
+    conn.execute('PRAGMA busy_timeout=5000')
+    return conn
+
+
+def verify_schema(conn: sqlite3.Connection) -> int:
+    version = int(conn.execute('PRAGMA user_version').fetchone()[0])
+    if version > LATEST_SCHEMA:
+        raise ValueError('Database schema is newer than this Nexus Core; refusing downgrade')
+    if version == 0:
+        names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
+        if names:
+            raise ValueError('Unversioned existing tables; refusing to overwrite')
+        return 0
+    try:
+        record = dict(conn.execute('SELECT version, checksum FROM schema_migrations'))
+    except sqlite3.OperationalError as exc:
+        raise ValueError('Schema migration ledger is missing') from exc
+    for v, statements in MIGRATIONS:
+        if v <= version and record.get(v) != checksum(statements):
+            raise ValueError('Migration history missing or checksum mismatched at version ' + str(v))
+    if any(v > version for v in record):
+        raise ValueError('Migration ledger references a future version')
+    return version
+
+
+def initialize_database(database_path: str) -> dict:
+    path = Path(database_path)
+    _assert_path(path)
+    path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+    _assert_path(path)
+    if not path.exists():
+        # Atomically create private DB inode before SQLite writes data.
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+        os.close(fd)
+    with closing(_open_db(path)) as conn:
+        version = verify_schema(conn)
+        # Backup an existing schema before upgrading. sqlite backup is consistent
+        # even if WAL exists. It is not a substitute for off-host backups.
+        if 0 < version < LATEST_SCHEMA:
+            timestamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+            name = path.with_name(path.name + '.before-v' + str(LATEST_SCHEMA) + '-' + timestamp)
+            if name.exists() or name.is_symlink():
+                raise ValueError('Refusing to overwrite a previous migration backup')
+            with closing(sqlite3.connect(str(name))) as backup_conn:
+                conn.backup(backup_conn)
+            os.chmod(name, 0o600)
+        for target, sql in MIGRATIONS:
+            if target <= version:
+                continue
+            conn.execute('BEGIN IMMEDIATE')
+            try:
+                for stmt in sql:
+                    conn.execute(stmt)
+                conn.execute('INSERT INTO schema_migrations (version, checksum, applied_at) VALUES (?, ?, ?)',
+                             (target, checksum(sql), now_utc()))
+                conn.execute('PRAGMA user_version=' + str(target))
+                conn.execute('COMMIT')
+            except (sqlite3.Error, OSError):
+                conn.execute('ROLLBACK')
+                raise
+        checked = verify_schema(conn)
+        if checked != LATEST_SCHEMA:
+            raise ValueError('Migration did not reach expected schema version')
+    os.chmod(path, stat.S_IRUSR | stat.S_IWUSR)
+    return {'schema_version': LATEST_SCHEMA, 'database': str(path), 'status': 'ready'}
+
+
+def database_status(database_path: str) -> bool:
+    try:
+        with closing(_open_db(Path(database_path), readonly=True)) as conn:
+            return verify_schema(conn) == LATEST_SCHEMA and conn.execute('PRAGMA quick_check').fetchone()[0] == 'ok'
+    except (ValueError, OSError, sqlite3.Error):
+        return False
+
+
+def probe_recovery() -> bool:
+    # Fixed loopback endpoint: never use a user-selected target URL (SSRF).
+    try:
+        with urlopen('http://127.0.0.1:8765/api/v1/status', timeout=0.4) as response:
+            if response.status != 200 or response.headers.get_content_type() != 'application/json':
+                return False
+            data = json.loads(response.read(32 * 1024))
+            return isinstance(data, dict) and data.get('recovery_tested') is False and 'images_approved' in data
+    except (URLError, HTTPError, TimeoutError, ValueError, json.JSONDecodeError, OSError):
+        return False
+
+
+def discover_capabilities(recovery_probe=None) -> list[dict]:
+    probe = recovery_probe if recovery_probe is not None else probe_recovery
+    try:
+        recovery_reachable = bool(probe())
+    except Exception:
+        recovery_reachable = False
+    items = []
+    for identifier, title, description in CAPABILITIES:
+        state = ('ready_local_api' if identifier == 'core'
+                 else 'detected_unverified' if identifier == 'recovery' and recovery_reachable
+                 else 'not_connected' if identifier == 'recovery' else 'not_integrated')
+        items.append({'id': identifier, 'name': title, 'state': state,
+                      'description': description, 'actions_enabled': False,
+                      'data_verified': identifier == 'core'})
+    return items
+
+
+def make_server(config: dict, recovery_probe=None) -> ThreadingHTTPServer:
+    if config['bind_host'] != '127.0.0.1':
+        raise ValueError('Nexus Core API is loopback-only until B006')
+    db = config['database_path']
+    port = config['bind_port']
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = 'NexusCore/' + VERSION
+        sys_version = ''
+
+        def log_message(self, fmt, *args):
+            LOG.info('%s %s', self.address_string(), fmt % args)
+
+        def respond(self, status, body: bytes, content_type: str, *, head: bool = False) -> None:
+            self.send_response(status)
+            self.send_header('Content-Type', content_type)
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('X-Frame-Options', 'DENY')
+            self.send_header('Content-Security-Policy', "default-src 'none'")
+            self.end_headers()
+            if not head:
+                self.wfile.write(body)
+
+        def json_result(self, status, value, *, head=False):
+            self.respond(status, json.dumps(value, separators=(',', ':'), sort_keys=True).encode('utf-8'),
+                         'application/json; charset=utf-8', head=head)
+
+        def do_GET(self):
+            self.route(head=False)
+
+        def do_HEAD(self):
+            self.route(head=True)
+
+        def route(self, *, head=False):
+            # Host validation limits browser DNS rebinding against unauthenticated
+            # local-only endpoints. No CORS or authorization bypass is enabled.
+            host = self.headers.get('Host', '')
+            if host and host not in ('localhost', '127.0.0.1',
+                                     'localhost:' + str(port), '127.0.0.1:' + str(port)):
+                return self.json_result(403, {'error': 'host_not_allowed'}, head=head)
+            url = urlsplit(self.path)
+            if url.query or url.fragment:
+                return self.json_result(400, {'error': 'unexpected_query'}, head=head)
+            if url.path == '/healthz':
+                return self.respond(200, b'OK\n', 'text/plain; charset=utf-8', head=head)
+            if url.path == '/readyz':
+                ready = database_status(db)
+                return self.json_result(200 if ready else 503, {'status': 'ready' if ready else 'not_ready'}, head=head)
+            if url.path == '/api/v1/health':
+                ready = database_status(db)
+                return self.json_result(200 if ready else 503,
+                                        {'api_version': API_VERSION, 'status': 'ready' if ready else 'not_ready',
+                                         'schema_version': LATEST_SCHEMA if ready else None}, head=head)
+            if url.path == '/api/v1/about':
+                return self.json_result(200, {'api_version': API_VERSION, 'service': 'nexus-core',
+                                             'version': VERSION, 'schema_version': LATEST_SCHEMA,
+                                             'mode': 'local_read_only_pre_auth',
+                                             'authentication': 'not_implemented',
+                                             'privileged_operations': 'disabled'}, head=head)
+            if url.path == '/api/v1/capabilities':
+                if not database_status(db):
+                    return self.json_result(503, {'error': 'database_unavailable'}, head=head)
+                return self.json_result(200, {'api_version': API_VERSION,
+                                              'data': discover_capabilities(recovery_probe)}, head=head)
+            return self.json_result(404, {'error': 'not_found'}, head=head)
+
+        def do_POST(self):
+            self.respond(405, b'{"error":"read_only"}', 'application/json; charset=utf-8')
+
+        do_PUT = do_POST
+        do_PATCH = do_POST
+        do_DELETE = do_POST
+
+    server = ThreadingHTTPServer((config['bind_host'], port), Handler)
+    server.daemon_threads = True
+    return server
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description='Nexus Core B004: local-only read-only API')
+    parser.add_argument('--config', default='/etc/nexus-core/config.json')
+    parser.add_argument('--init-db-only', action='store_true', help='Initialize/validate SQLite and exit')
+    args = parser.parse_args(argv)
+    try:
+        cfg = load_config(args.config)
+        result = initialize_database(cfg['database_path'])
+        if args.init_db_only:
+            print(json.dumps(result, sort_keys=True))
+            return 0
+        logging.basicConfig(level=logging.INFO, format='%(levelname)s %(message)s')
+        server = make_server(cfg)
+        LOG.info('Nexus Core bound to http://127.0.0.1:%d; authentication and writes disabled', cfg['bind_port'])
+        stopped = threading.Event()
+
+        def shutdown(_sig, _frame):
+            stopped.set()
+
+        signal.signal(signal.SIGINT, shutdown)
+        signal.signal(signal.SIGTERM, shutdown)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            stopped.wait()
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=2)
+        return 0
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        LOG.error('Nexus Core startup failed: %s', exc)
+        return 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

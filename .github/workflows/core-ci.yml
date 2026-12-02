@@ -1,0 +1,41 @@
+name: Nexus Core B004 checks
+on:
+  push:
+    paths:
+      - 'services/nexus-core/**'
+      - 'installer/packaging/versions.env'
+      - 'installer/qa/package_audit.py'
+      - '.github/workflows/core-ci.yml'
+  pull_request:
+    paths:
+      - 'services/nexus-core/**'
+      - 'installer/packaging/versions.env'
+      - 'installer/qa/package_audit.py'
+      - '.github/workflows/core-ci.yml'
+permissions:
+  contents: read
+jobs:
+  core-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify source compilation and API/SQLite tests
+        run: |
+          python3 -m py_compile services/nexus-core/src/nexus_core.py
+          python3 -m unittest discover -s services/nexus-core/tests -v
+      - name: Build and audit Core Debian package
+        run: |
+          mkdir -p "$RUNNER_TEMP/nexus-core-build"
+          services/nexus-core/packaging/build-deb.sh "$RUNNER_TEMP/nexus-core-build"
+          python3 installer/qa/package_audit.py "$RUNNER_TEMP/nexus-core-build/nexus-core_0.1.0-1_all.deb"
+      - name: Verify reproducible Core Debian package
+        run: |
+          mkdir -p "$RUNNER_TEMP/nexus-core-repeat"
+          services/nexus-core/packaging/build-deb.sh "$RUNNER_TEMP/nexus-core-repeat"
+          cmp "$RUNNER_TEMP/nexus-core-build/nexus-core_0.1.0-1_all.deb" "$RUNNER_TEMP/nexus-core-repeat/nexus-core_0.1.0-1_all.deb"
+      - name: Upload Debian package for disposable VM install
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-core-B004-prealpha
+          path: ${{ runner.temp }}/nexus-core-build/nexus-core_0.1.0-1_all.deb
+          if-no-files-found: error
