@@ -3,11 +3,13 @@ on:
   push:
     paths:
       - installer/**
+      - update-live-iso.sh
       - services/nexus-recovery/**
       - .github/workflows/installer-ci.yml
   pull_request:
     paths:
       - installer/**
+      - update-live-iso.sh
       - services/nexus-recovery/**
       - .github/workflows/installer-ci.yml
 jobs:
@@ -15,6 +17,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Verify one-command Live ISO update wrapper
+        run: |
+          bash -n update-live-iso.sh
+          bash update-live-iso.sh --help | grep 'Update sources and rebuild GNOME Live ISO'
+          if bash update-live-iso.sh --profile not-a-profile >/dev/null 2>&1; then
+            echo 'Invalid profile was accepted' >&2
+            exit 1
+          fi
       - name: Check ISO builder and stage Debian packages (no ISO, no root)
         run: |
           bash -n installer/build-iso.sh
