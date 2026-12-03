@@ -28,7 +28,8 @@ BASE = {
 }
 POLICY = json.dumps({'policies': {'Homepage': {
     'URL': 'https://127.0.0.1:8768/console/',
-    'StartPage': 'homepage', 'Locked': False}}})
+    'StartPage': 'homepage', 'Locked': False},
+    'OverrideFirstRunPage':'', 'OverridePostUpdatePage':''}})
 DESKTOP = {'firefox-esr':'140', 'gdm3':'48', 'gnome-shell':'48',
            'gnome-session':'48', 'calamares':'3.3'}
 def fixture(profile='gnome'):
