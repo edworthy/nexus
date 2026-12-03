@@ -38,6 +38,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          bash -n installer/build-iso.sh
           python3 -m unittest discover -s installer/tests -v
           python3 -m unittest discover -s services/nexus-recovery/tests -v
           python3 -m unittest discover -s services/nexus-core/tests -v
