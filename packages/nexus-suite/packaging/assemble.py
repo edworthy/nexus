@@ -200,6 +200,8 @@ def assemble(components: Path, staging: Path, repo: Path, versions: dict[str, st
         (assets / "assets/nexus-console.desktop").read_bytes())
     put(staging, "usr/bin/nexus-suite-setup",
         (assets / "assets/nexus-suite-setup").read_bytes(), 0o755)
+    put(staging, "usr/bin/nexus-console",
+        (assets / "assets/nexus-console").read_bytes(), 0o755)
     put(staging, "usr/share/doc/nexus-suite/README.Debian",
         (assets / "README.Debian").read_bytes())
     put(staging, "usr/share/doc/nexus-suite/component-versions.json",
