@@ -30,6 +30,7 @@ REQUIRED_FILES = {
     "usr/lib/nexus-auth/nexus_auth.py",
     "usr/lib/nexus-helper/nexus_helper.py",
     "usr/bin/nexus-suite-setup",
+    "usr/bin/nexus-console",
     "usr/bin/nexus-auth-setup",
     "usr/share/nexus-web/index.html",
     "usr/share/applications/nexus-console.desktop",
@@ -71,8 +72,18 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
     if output("dpkg-deb", "-f", str(package), "Architecture").decode().strip() != "all":
         raise ValueError("Expected architecture-independent package")
     deps = output("dpkg-deb", "-f", str(package), "Depends").decode()
-    if "firefox-esr" not in deps or "python3" not in deps or "openssl" not in deps:
-        raise ValueError("Missing clean-Debian installation dependency")
+    if "python3" not in deps or "openssl" not in deps:
+        raise ValueError("Missing required runtime dependencies")
+    # Browser is a recommendation, not a hard runtime dependency: Firefox
+    # ESR is in Debian 13 and Ubuntu's supported Firefox uses the snap package.
+    if "firefox-esr" in deps or "firefox" in deps:
+        raise ValueError("Firefox must not block headless or Ubuntu installation")
+    recommends = output("dpkg-deb", "-f", str(package), "Recommends").decode()
+    if "firefox-esr | firefox" not in recommends:
+        raise ValueError("Expected Debian ESR or Ubuntu Firefox recommendation")
+    provides = output("dpkg-deb", "-f", str(package), "Provides").decode()
+    if not all(name + " (= " in provides for name in EXPECTED_MODULES):
+        raise ValueError("Missing versioned providers for modular Nexus upgrades")
     for forbidden in ("libreoffice", "gnome-core", "task-gnome-desktop"):
         if forbidden in deps:
             raise ValueError("Unwanted heavy desktop dependency " + forbidden)
@@ -109,6 +120,14 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
         raise ValueError("Missing local owner setup path")
     if data["usr/bin/nexus-suite-setup"][0].mode & 0o111 == 0:
         raise ValueError("Setup helper not executable")
+    launcher = data["usr/bin/nexus-console"][1].decode()
+    if "https://127.0.0.1:8768/console/" not in launcher or "firefox-esr" not in launcher or "firefox" not in launcher:
+        raise ValueError("Console launcher must choose Firefox ESR or Firefox")
+    if not data["usr/bin/nexus-console"][0].mode & 0o111:
+        raise ValueError("Console launcher must be executable")
+    shortcut = data["usr/share/applications/nexus-console.desktop"][1].decode()
+    if "Exec=/usr/bin/nexus-console" not in shortcut:
+        raise ValueError("Console desktop shortcut must use portable launcher")
 
     for unit in NEXUS_SERVICES:
         raw = data["lib/systemd/system/" + unit][1].decode()
@@ -152,7 +171,7 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
             raise ValueError("Component provenance mismatch")
     return {
         "result": "nexus_suite_archive_integrity_and_policy_verified",
-        "validation_level": "archive_only_clean_system_install_not_yet_verified",
+        "validation_level": "archive_only_requires_apt_and_real_system_testing",
         "version": version,
         "package": package.name,
         "bytes": package.stat().st_size,
