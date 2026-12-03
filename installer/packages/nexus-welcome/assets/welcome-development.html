@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Welcome to Nexus Development</title>
+<style>
+:root{color-scheme:light;--ink:#163650;--muted:#486279;--blue:#276caa;--line:#c8dbea;--panel:#fff}
+*{box-sizing:border-box}
+body{font:15px/1.55 system-ui,Arial,sans-serif;margin:0;min-height:100vh;padding:clamp(14px,4vw,42px);background:linear-gradient(135deg,#c4e2f5,#e5f4fb 65%,#afcfe9);color:var(--ink)}
+main{max-width:950px;margin:auto;background:var(--panel);border:1px solid var(--line);border-radius:22px;overflow:hidden;box-shadow:0 22px 60px #1e4b6b30}
+header{background:linear-gradient(120deg,#163b61,#267caf);color:#fff;padding:30px clamp(22px,4vw,44px)}
+.eyebrow{font-size:11px;font-weight:750;letter-spacing:.13em;text-transform:uppercase;color:#bfdef4}
+h1{font-size:clamp(24px,4vw,35px);line-height:1.16;margin:15px 0 8px}
+header p{max-width:670px;color:#e3eff9;margin:0}
+section{padding:25px clamp(20px,4vw,40px)}
+.notice{padding:14px;border:1px solid #9ec9db;border-radius:12px;background:#ebf6fc;margin-bottom:19px}
+.notice strong{display:block;font-size:14px;margin-bottom:2px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+article{border:1px solid var(--line);border-radius:13px;padding:19px;background:#f8fbfe}
+article h2{margin:0 0 6px;font-size:17px}
+article p{font-size:13px;color:var(--muted);margin:6px 0 15px}
+a.action{display:inline-block;padding:9px 13px;border-radius:8px;color:#fff;background:#2068a6;font-size:12px;font-weight:750;text-decoration:none}
+a.action:hover{background:#145187}
+code{font-size:.92em;overflow-wrap:anywhere}
+.notice,.footer{font-size:13px}
+.footer{margin-top:18px;color:var(--muted)}
+@media(max-width:650px){.grid{grid-template-columns:1fr}article{padding:16px}}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--ink:#e3f1fb;--muted:#bdd3e4;--panel:#142f43;--line:#41637c}body{background:linear-gradient(130deg,#07192a,#16384e)}article{background:#173a53}.notice{background:#194456;border-color:#427991}a.action{background:#2875b5}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="eyebrow">Nexus · Debian 13.8 · Development ISO</div>
+<h1>Your home server. Ready to explore.</h1>
+<p>This installation includes the Nexus Core, Classic Glass web assets, recovery status, monitoring and read-only disk inventory. Some services require local setup, and backup/storage automation is still under development.</p></header>
+<section>
+<div class="notice" role="note"><strong>Development preview — not a protected backup server</strong>
+The system does not yet provide verified backup jobs, disk pooling, Guardian copies or remote administration. No feature should be treated as complete unless its acceptance checks have passed.</div>
+<div class="grid">
+<article><h2>1 · Set up the Glass Console</h2>
+<p>From a local Terminal run <code>sudo systemctl enable --now nexus-auth</code> then <code>sudo nexus-auth-setup</code> to create the first owner. No password is pre-installed, and setup expires after 15 minutes.</p>
+<a class="action" href="https://127.0.0.1:8768/console/">Open local HTTPS console</a></article>
+<article><h2>2 · Inspect your server</h2>
+<p>Core reports CPU, memory, uptime, network counters and disk observations. The local Recovery service currently shows status only; full restoration is not implemented.</p>
+<a class="action" href="http://127.0.0.1:8765/">Recovery status</a></article>
+<article><h2>3 · Develop and upgrade</h2>
+<p>Future Nexus components are installed as independent Debian packages, without reinstalling the OS. Debian security updates use normal APT; there is no signed automatic Nexus update repository yet.</p>
+<a class="action" href="file:///usr/share/doc/nexus-development/UPGRADE.md">Development and upgrade guide</a></article>
+<article><h2>4 · Review security boundaries</h2>
+<p>Auth and Core listen on localhost. Privileged Helper and SMART polling are disabled until explicitly enabled. Do not forward the management endpoints to another computer or the Internet.</p>
+<a class="action" href="https://github.com/edworthy/nexus">Source and issue tracker</a></article>
+</div>
+<p class="footer">Use a disposable disk or VM for this pre-alpha image. Debian's installer controls disk changes and asks for explicit confirmation. Test ISO boot, installation, reboot and upgrades before using valuable data.</p>
+</section>
+</main>
+</body>
+</html>
