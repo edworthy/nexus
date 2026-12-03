@@ -17,11 +17,11 @@ An early **read-only disk inventory and safe backup destination** is scheduled b
 
 ## Nexus Suite — single-file Debian installer (preferred development path)
 
-The current preference is **a complete `nexus-suite_0.1.0~alpha3-1_all.deb` for a clean Debian 13.8 GNOME install**, instead of iterating on the Live ISO. The [suite source/build instructions](packages/nexus-suite/README.md) and [one-file .deb CI](.github/workflows/suite-ci.yml) are separate from the shelved ISO work.
+The current preference is **a complete `nexus-suite_0.1.0~alpha3-2_all.deb` for a clean Debian 13.8 GNOME install**, instead of iterating on the Live ISO. The [suite source/build instructions](packages/nexus-suite/README.md) and [one-file .deb CI](.github/workflows/suite-ci.yml) are separate from the shelved ISO work.
 
-This one real Debian package consolidates Recovery, Core, HTTPS Auth, Secure Helper, compiled Classic Glass and the Welcome launcher. Firefox ESR is the only browser explicitly required, defaulting to the localhost Glass Console. Core/Recovery start locally after install; `sudo nexus-suite-setup` creates the first owner and enables HTTPS Auth. Secure Helper and root SMART probe remain off by default. No backups, pool writes or restores are implemented or claimed.
+This one real Debian package consolidates Recovery, Core, HTTPS Auth, Secure Helper, compiled Classic Glass and the Welcome launcher. Firefox ESR (Debian) or Firefox (Ubuntu) is recommended, not required for Core; the desktop shortcut uses the available Firefox to open the localhost Glass Console. Core/Recovery start locally after install; `sudo nexus-suite-setup` creates the first owner and enables HTTPS Auth. Secure Helper and root SMART probe remain off by default. No backups, pool writes or restores are implemented or claimed.
 
-Once the verified artifact is downloaded, use `sudo apt install ./nexus-suite_0.1.0~alpha3-1_all.deb`, then `sudo nexus-suite-setup`. The Debian OS stays installed across later suite `.deb` upgrades. This consolidated archive conflicts with the old separate Nexus packages; do not migrate existing Nexus installs without dedicated testing.
+Once the verified artifact is downloaded, use `sudo apt install ./nexus-suite_0.1.0~alpha3-2_all.deb`, then `sudo nexus-suite-setup`. The Debian OS stays installed across later suite `.deb` upgrades. This consolidated archive conflicts with the old separate Nexus packages; simulate and review APT's removal plan before migrating any existing Nexus installation, and back up state first. The fix for Ubuntu's missing firefox-esr is packaged in alpha3 revision 2.
 
 ## One-command Live ISO refresh
 
