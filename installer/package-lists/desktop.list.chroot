@@ -1,6 +1,16 @@
-# Nexus Installer: upstream Debian GNOME/Calamares root filesystem.
-# Keep all GNOME installation tasks in Debian-managed packages.
-task-gnome-desktop
+# Nexus Live ISO: minimal GNOME shell and a SINGLE graphical browser.
+# Do NOT install task-gnome-desktop or gnome-core: they pull in many apps.
+# Keep GNOME settings, terminal, file manager and Calamares for safe testing.
+gdm3
+gnome-session
+gnome-shell
+gnome-control-center
+gnome-terminal
+nautilus
+gnome-keyring
+adwaita-icon-theme
+xdg-desktop-portal-gnome
+firefox-esr
 calamares
 calamares-settings-debian
 live-boot
