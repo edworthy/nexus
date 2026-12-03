@@ -118,6 +118,9 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
     setup = data["usr/bin/nexus-suite-setup"][1].decode()
     if "systemctl enable --now nexus-auth.service" not in setup or "nexus-auth-setup" not in setup:
         raise ValueError("Missing local owner setup path")
+    if ("systemctl unmask nexus-core.service nexus-recovery.service" not in setup or
+            "systemctl enable --now nexus-core.service nexus-recovery.service" not in setup):
+        raise ValueError("First-run setup must recover local read-only services after modular replacement")
     if data["usr/bin/nexus-suite-setup"][0].mode & 0o111 == 0:
         raise ValueError("Setup helper not executable")
     launcher = data["usr/bin/nexus-console"][1].decode()
