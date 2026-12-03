@@ -226,7 +226,7 @@ EOF
   (cd "$LIVE/config/packages.chroot" && sha256sum ./*.deb > "$DIST/SHA256SUMS-$PROFILE-$BUNDLE")
   if [ "$BUNDLE" = base ]; then
     # Preserve B001/B002's historical checksum output/contract unchanged.
-    (cd "$DIST" && sha256sum ./*.deb > SHA256SUMS)
+    (cd "$DIST" && sha256sum "nexus-recovery_${NEXUS_RECOVERY_VERSION}_all.deb" "$PROFILE_PACKAGE" > SHA256SUMS)
   fi
   printf '%s\n' "$VERSION" > "$DIST/nexus-$PROFILE-$BUNDLE-version.txt"
   printf '\nPrepared offline installer inputs at %s\n' "$WORKDIR"
