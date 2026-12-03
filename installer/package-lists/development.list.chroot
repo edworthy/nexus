@@ -1,9 +1,5 @@
-# Opt-in, pre-alpha Nexus development ISO baseline.
-# Add only small, auditable build tools. No Docker daemon or SSH server by default.
-# Node/npm are for developing new local Glass builds, NOT used by running Nexus Web.
-git
+# Development bundle installs Nexus services and Glass, not a development
+# workstation toolchain. Keep the Live ISO small and install Git/Node/npm
+# *after* installation only when needed for source development.
+# Python3 is a runtime dependency of Nexus Core and Auth DEBs.
 python3
-dpkg-dev
-nodejs
-npm
-ca-certificates

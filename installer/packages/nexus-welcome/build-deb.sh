@@ -9,9 +9,11 @@ command -v dpkg-deb >/dev/null 2>&1 || { echo 'Missing dpkg-deb' >&2; exit 2; }
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$NEXUS_BUILD_EPOCH}
 VERSION=$NEXUS_WELCOME_VERSION
 WELCOME_ASSET="$HERE/assets/welcome.html"
+DEPENDENCIES="xdg-utils, bash"
 if [ "${NEXUS_WELCOME_DEVELOPMENT:-0}" = 1 ]; then
   VERSION=$NEXUS_WELCOME_DEV_VERSION
   WELCOME_ASSET="$HERE/assets/welcome-development.html"
+  DEPENDENCIES="xdg-utils, bash, firefox-esr"
 fi
 mkdir -p "$OUT"
 TMP=$(mktemp -d)
@@ -24,7 +26,7 @@ Section: admin
 Priority: optional
 Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
-Depends: xdg-utils, bash
+Depends: $DEPENDENCIES
 Recommends: nexus-recovery
 Description: Nexus GNOME welcome screen and recovery console shortcut
  Provides a non-privileged first-login welcome page and launcher for the
@@ -87,6 +89,25 @@ NoDisplay=true
 OnlyShowIn=GNOME;
 X-GNOME-Autostart-enabled=true
 EOF
+# Firefox reads /etc/firefox/policies/policies.json on Linux (ESR included).
+# Ship as a dpkg conffile only in the opt-in development GNOME profile, so
+# the homepage is preserved on later system installations and updates.
+if [ "${NEXUS_WELCOME_DEVELOPMENT:-0}" = 1 ]; then
+  mkdir -p "$TMP/etc/firefox/policies"
+  cp "$HERE/assets/firefox-policies.json" "$TMP/etc/firefox/policies/policies.json"
+  printf '%s\n' '/etc/firefox/policies/policies.json' >> "$TMP/DEBIAN/conffiles"
+  cat > "$TMP/usr/share/applications/nexus-console.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Nexus Glass Console
+Comment=Open the local Nexus HTTPS console in Firefox
+Icon=firefox-esr
+Exec=firefox-esr https://127.0.0.1:8768/console/
+Terminal=false
+Categories=System;Network;
+StartupNotify=true
+EOF
+fi
 cp "$WELCOME_ASSET" "$TMP/usr/share/nexus/welcome/index.html"
 cp "$HERE/LICENSE-NOTICE.txt" "$TMP/usr/share/doc/nexus-welcome/copyright"
 chmod 0755 "$TMP/usr/bin/nexus-welcome"

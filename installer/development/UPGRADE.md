@@ -27,19 +27,21 @@ sudo nexus-auth-setup
 
 Choose a new owner username and a strong password (minimum 14 characters). This account is separate from the Debian user. Complete the setup promptly: the one-time bootstrap token expires after 15 minutes; restart the Auth service locally if it expires and retry. The locally generated TLS certificate is self-signed. Verify it before trusting in the local browser.
 
+The minimal GNOME image includes **Firefox ESR** as its only graphical web browser. Firefox's start page is `https://127.0.0.1:8768/console/`; first-run and upgrade tabs are suppressed. In a **Live session**, before opening Firefox use `sudo systemctl start nexus-auth` and `sudo nexus-auth-setup` in Terminal to create a temporary owner. In an installed system, use `sudo systemctl enable --now nexus-auth` followed by `sudo nexus-auth-setup`. The generated HTTPS certificate is self-signed: independently check its certificate fingerprint before allowing an exception. Without Auth setup, Firefox may display a connection error; this is not an unlocked or anonymous Console.
+
 In GNOME, open `https://127.0.0.1:8768/console/` **on that same machine**. On headless installations, the web interface is included but no remote browser, SSH or VPN is enabled by default. Follow a separately reviewed VPN/SSH tunnel procedure before attempting remote access; do not expose 8767/8768 on the LAN or Internet.
 
 The opt-in `nexus-helper` service is root-only and disconnected from the web console; it is not needed for day-to-day read-only operation. The opt-in `nexus-disk-probe.timer` executes bounded SMART queries as root, and also starts disabled. See `/usr/share/doc/nexus-development/UPGRADE.md` and `docs/B010_QA.md` in the source checkout before enabling.
 
 ## Develop from this installed system
 
-Install or use the included development tools (`git`, `python3`, `dpkg-dev`, `nodejs`, `npm`), then clone the repository. To use **the version currently under development** rather than main, check out the associated build branch; do not assume main contains unmerged B010 changes.
+The Live ISO deliberately contains **no office suite, IDE or Node/npm development toolchain**. For developing on an installed Debian system, install Git and `dpkg-dev` separately (`sudo apt install git dpkg-dev`). To compile Classic Glass, install a compatible Node.js 22/npm toolchain from a trusted source. Then clone the repository on your installed disk; the tested integrated baseline is now on `main`.
 
 ```sh
 git clone https://github.com/edworthy/nexus.git
 cd nexus
 git fetch origin
-git checkout build/nexus-development-iso
+git switch main
 python3 -m unittest discover -s services/nexus-core/tests -v
 python3 -m unittest discover -s services/nexus-auth/tests -v
 (cd web/nexus-web && npm ci --no-audit --no-fund && npm run build)

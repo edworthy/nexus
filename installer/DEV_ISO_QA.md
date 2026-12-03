@@ -14,7 +14,7 @@
 | Debian package | Source revision | Default behaviour |
 |---|---|---|
 | nexus-recovery | 0.1.0-3 | Loopback read-only recovery status (not working restores) |
-| nexus-welcome (GNOME development) | 0.1.0-2 | First-login overview and explicit account setup |
+| nexus-welcome (GNOME development) | 0.1.0-3 | First-login overview and explicit account setup |
 | nexus-headless (headless only) | 0.1.0-1 | Local CLI and login hint |
 | nexus-core | 0.1.0-4 | Loopback Core API, SQLite, actual host telemetry, network history and disk observations |
 | nexus-helper | 0.1.0-1 | Root-only control socket, remains **disabled** |
@@ -42,6 +42,15 @@ sudo ./installer/build-iso.sh --verify-iso --profile gnome --bundle development
 Expected file is `out/nexus-installer/dist/nexus-13.8.0-gnome-amd64-0.1.0-alpha2-development.iso` with `.sha256` and `.qa.json`. For headless, replace `gnome` with `headless`.
 
 On a fresh GitHub Actions runner the `development-iso.yml` workflow builds both profiles, compiles Web, audits all six DEBs, checks xorriso boot records and inspects `var/lib/dpkg/status` **inside the live squashfs** to prove the expected versions actually exist. A boot screenshot or live-squashfs package check is not proof of an installed OS.
+
+## Minimal Live GNOME and browser acceptance
+
+- [ ] Inspect the ISO's SquashFS `/var/lib/dpkg/status`: `firefox-esr`, `gdm3`, `gnome-session`, `gnome-shell` and `calamares` are installed.
+- [ ] No `task-gnome-desktop`, `gnome-core`, `libreoffice*`, other office suites, `chromium*`, `epiphany-browser*` or an installed development Node/npm toolchain.
+- [ ] Firefox reads `/etc/firefox/policies/policies.json`, opens `https://127.0.0.1:8768/console/` as its homepage and does not show Firefox's welcome/update tab. Homepage stays user-changeable.
+- [ ] Live boot: start `nexus-auth` and run `nexus-auth-setup` locally, verify the TLS certificate and authenticate via Firefox. Closing Firefox must not terminate Nexus services.
+- [ ] GNOME settings, Terminal, Files, networking and Calamares remain usable with the reduced package list.
+- [ ] Installed GNOME: Firefox homepage and Console shortcut survive first reboot and later `nexus-welcome` upgrades. Do not automatically expose remote access.
 
 ## Required installed-VM acceptance gates
 

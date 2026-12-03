@@ -49,8 +49,13 @@ class InstallerTests(unittest.TestCase):
 
     def test_installer_and_gnome_listed(self):
         packages = (self.work / "live/config/package-lists/desktop.list.chroot").read_text().splitlines()
-        for expected in ["task-gnome-desktop", "calamares-settings-debian", "live-boot", "live-config", "network-manager"]:
+        for expected in ["gdm3", "gnome-session", "gnome-shell", "gnome-control-center",
+                         "gnome-terminal", "nautilus", "firefox-esr", "calamares-settings-debian",
+                         "live-boot", "live-config", "network-manager"]:
             self.assertIn(expected, packages)
+        for unwanted in ["task-gnome-desktop", "gnome-core", "gnome", "libreoffice",
+                         "epiphany-browser", "chromium", "nodejs", "npm"]:
+            self.assertNotIn(unwanted, packages)
 
     def test_firmware_area_listed(self):
         src = BUILDER.read_text()

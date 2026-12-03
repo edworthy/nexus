@@ -11,7 +11,7 @@ Nexus Core/UrBackup/ZFS/Docker/KVM are **planned optional components** and not p
 
 ## Integrated development ISO (alpha2; installer QA pending)
 
-For an installable **all-current-modules preview**, use `--bundle development` with either profile. The default `--bundle base` retains the original Recovery + Welcome/Headless ISO unchanged. The development image stages **six** packages: Recovery, Core, Auth, Helper, Web, and the profile-specific Welcome/Headless package. It also includes the optional local developer toolchain. The root Helper and SMART probe stay disabled until explicit opt-in; Auth requires an independently enrolled first owner. The HTTP services remain loopback-only.
+For an installable **all-current-modules preview**, use `--bundle development` with either profile. The default `--bundle base` retains the original Recovery + Welcome/Headless ISO unchanged. The development image stages **six** packages: Recovery, Core, Auth, Helper, Web, and the profile-specific Welcome/Headless package. The GNOME Live filesystem is intentionally minimal: GNOME Shell, Settings, Terminal, Files, Calamares and **Firefox ESR as the only graphical browser**. No office suite, secondary browser or Node/npm development toolchain is installed. Firefox's system-wide, user-editable homepage opens the local Nexus Console; starting Auth and enrolling an owner are still required for access. The root Helper and SMART probe stay disabled until explicit opt-in; Auth requires an independently enrolled first owner. The HTTP services remain loopback-only.
 
 ```sh
 (cd web/nexus-web && npm ci --no-audit --no-fund && npm run build)
@@ -23,6 +23,14 @@ sudo ./installer/build-iso.sh --verify-iso --profile gnome --bundle development
 Expected successful output: `out/nexus-installer/dist/nexus-13.8.0-gnome-amd64-0.1.0-alpha2-development.iso`. Use `--profile headless` for the console variant. See **[Development ISO and real-VM gates](DEV_ISO_QA.md)** and **[In-place upgrade steps](development/UPGRADE.md)**. The GitHub Actions job verifies Debian boot structure, staging archives and installed Nexus package versions **inside the live SquashFS**; it does **not** claim that Calamares/Debian Installer has installed or rebooted an OS. Headless package persistence particularly requires real Debian Installer validation.
 
 Automatic signed Nexus APT repository updates are **not** implemented. After installing once, upgrade packages in place with reviewed local DEBs, preserving operator data and configuration through standard Debian package lifecycle rules. The GNOME Welcome guide reflects the integrated local HTTPS console and required owner setup without implying backup/restore services work yet.
+
+### Firefox and minimal desktop (development GNOME)
+
+`task-gnome-desktop`, `gnome-core` and office suites are excluded in favour of an explicit minimal GNOME package list. The development `nexus-welcome` DEB supplies a Firefox ESR policy at `/etc/firefox/policies/policies.json` and a **Nexus Glass Console** launcher. Firefox opens `https://127.0.0.1:8768/console/` as the default homepage without first-run/update tabs. The user may change the homepage later.
+
+To **test the Console inside a Live USB/VM**, open Terminal and run `sudo systemctl start nexus-auth && sudo nexus-auth-setup`, then open Firefox. The owner is temporary and must be re-enrolled after a stateless Live reboot. A self-signed HTTPS certificate warning is expected; verify the local certificate before trusting it. No public network binding or bypass of authentication is enabled.
+
+The full ISO CI now inspects the assembled SquashFS to assert Firefox and GNOME are present, office packages and alternative browsers are absent, and the Firefox policy points to the correct local URL. Live-boot and installed-system GUI acceptance remain separate checks.
 
 ## Installation profiles (B002)
 

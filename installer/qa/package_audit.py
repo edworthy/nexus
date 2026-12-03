@@ -52,7 +52,21 @@ def audit_package(path):
             raise ValueError(f'SUID/SGID permission forbidden: {target}')
         if target.startswith('etc/') and member.isfile():
             etc_files.add(target)
-    if etc_files != ETC_ALLOWED[name]:
+    expected_etc = ETC_ALLOWED[name].copy()
+    if name == 'nexus-welcome' and version == '0.1.0-3':
+        expected_etc.add('etc/firefox/policies/policies.json')
+        browser = json.loads(data['etc/firefox/policies/policies.json'][1])
+        homepage = browser.get('policies', {}).get('Homepage', {})
+        if (homepage.get('URL') != 'https://127.0.0.1:8768/console/' or
+            homepage.get('StartPage') != 'homepage' or
+            homepage.get('Locked') is not False):
+            raise ValueError('GNOME development Firefox policy is not the local Nexus Console homepage')
+        dependencies = run('dpkg-deb', '-f', str(path), 'Depends').decode()
+        if 'firefox-esr' not in dependencies:
+            raise ValueError('Development Welcome must depend on Firefox ESR')
+        if 'usr/share/applications/nexus-console.desktop' not in data:
+            raise ValueError('Missing Nexus Console Firefox shortcut')
+    if etc_files != expected_etc:
         raise ValueError(f'Unexpected /etc package files: {sorted(etc_files)}')
     lines = control.get('conffiles', (None, b''))[1]
     conffiles = set(lines.decode().splitlines()) if lines else set()
