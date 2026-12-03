@@ -97,7 +97,9 @@ def inspect(status: str, release: str, versions: str, profile: str,
         browser_homepage = homepage.get('URL')
         if (browser_homepage != 'https://127.0.0.1:8768/console/' or
             homepage.get('StartPage') != 'homepage' or
-            homepage.get('Locked') is not False):
+            homepage.get('Locked') is not False or
+            browser_policy['policies'].get('OverrideFirstRunPage') != '' or
+            browser_policy['policies'].get('OverridePostUpdatePage') != ''):
             raise ValueError('Firefox must open the local Nexus Console and remain editable')
     else:
         if 'firefox-esr' in installed and installed['firefox-esr'].get('Status') == 'install ok installed':
