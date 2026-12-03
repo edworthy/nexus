@@ -15,6 +15,14 @@ Nexus is divided into **41 individually test-gated builds** across the existing 
 
 An early **read-only disk inventory and safe backup destination** is scheduled before UrBackup; advanced mixed-drive mergerfs balancing and real Guardian duplication remain in Storage 0.4. All versions remain planned milestones without promised dates.
 
+## Nexus Suite — single-file Debian installer (preferred development path)
+
+The current preference is **a complete `nexus-suite_0.1.0~alpha3-1_all.deb` for a clean Debian 13.8 GNOME install**, instead of iterating on the Live ISO. The [suite source/build instructions](packages/nexus-suite/README.md) and [one-file .deb CI](.github/workflows/suite-ci.yml) are separate from the shelved ISO work.
+
+This one real Debian package consolidates Recovery, Core, HTTPS Auth, Secure Helper, compiled Classic Glass and the Welcome launcher. Firefox ESR is the only browser explicitly required, defaulting to the localhost Glass Console. Core/Recovery start locally after install; `sudo nexus-suite-setup` creates the first owner and enables HTTPS Auth. Secure Helper and root SMART probe remain off by default. No backups, pool writes or restores are implemented or claimed.
+
+Once the verified artifact is downloaded, use `sudo apt install ./nexus-suite_0.1.0~alpha3-1_all.deb`, then `sudo nexus-suite-setup`. The Debian OS stays installed across later suite `.deb` upgrades. This consolidated archive conflicts with the old separate Nexus packages; do not migrate existing Nexus installs without dedicated testing.
+
 ## One-command Live ISO refresh
 
 On Ubuntu 26.04 with Docker and Node.js/npm installed, clone the repo once and run:
