@@ -81,7 +81,7 @@ def inspect(status: str, release: str, versions: str, profile: str,
                 raise ValueError('Minimal GNOME image missing ' + required)
         banned_prefixes = ('libreoffice', 'openoffice', 'onlyoffice', 'calligra',
                            'abiword', 'gnumeric', 'epiphany-browser', 'chromium', 'wps-office')
-        banned_exact = ('task-gnome-desktop', 'gnome-core', 'gnome')
+        banned_exact = ('task-gnome-desktop', 'gnome-core', 'gnome', 'nodejs', 'npm')
         for name, info in installed.items():
             if info.get('Status') != 'install ok installed':
                 continue
