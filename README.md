@@ -15,6 +15,20 @@ Nexus is divided into **41 individually test-gated builds** across the existing 
 
 An early **read-only disk inventory and safe backup destination** is scheduled before UrBackup; advanced mixed-drive mergerfs balancing and real Guardian duplication remain in Storage 0.4. All versions remain planned milestones without promised dates.
 
+## One-command Live ISO refresh
+
+On Ubuntu 26.04 with Docker and Node.js/npm installed, clone the repo once and run:
+
+```bash
+git clone https://github.com/edworthy/nexus.git
+cd nexus
+bash update-live-iso.sh
+```
+
+This safely fast-forwards a clean `main` checkout, recompiles Classic Glass, rebuilds the latest GNOME **development Live ISO**, and checks its SHA-256. Use `bash update-live-iso.sh --test` to launch it in a **diskless QEMU VM** (install `qemu-system-x86` first), or `--profile headless` for the console image. If you're developing with uncommitted changes, the script preserves them and builds the current checkout instead. `--no-pull` always skips Git updates.
+
+The resulting ISO is under `out/nexus-installer/dist/`. Replacing a Live ISO on USB needs a separate deliberate action (e.g., copying a replacement image onto an existing Ventoy USB, or re-flashing the USB). **This script never writes to a USB drive or changes an installed Debian OS.** Any changes made in a non-persistent live session are lost at reboot. Only verified, real installed-system test results can qualify the pre-alpha ISO for wider use.
+
 ## Nexus integrated development ISO — 0.1.0-alpha2 (build verification pending)
 
 **[Development ISO and acceptance guide](installer/DEV_ISO_QA.md)** · **[Installed-system upgrade guide](installer/development/UPGRADE.md)** · **[GitHub development image workflow](.github/workflows/development-iso.yml)**
