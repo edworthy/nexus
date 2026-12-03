@@ -28,7 +28,8 @@ def expected_versions(config: str, profile: str) -> dict[str, str]:
     packages = (*BASE_COMPONENTS, PROFILE_COMPONENT[profile])
     expected = {}
     for package in packages:
-        key = 'NEXUS_' + package.removeprefix('nexus-').upper().replace('-', '_') + '_VERSION'
+        key = ('NEXUS_WELCOME_DEV_VERSION' if package == 'nexus-welcome' else
+               'NEXUS_' + package.removeprefix('nexus-').upper().replace('-', '_') + '_VERSION')
         if key not in mapping:
             raise ValueError('Missing version manifest key: ' + key)
         expected[package] = mapping[key]
