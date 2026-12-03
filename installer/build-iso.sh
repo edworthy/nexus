@@ -61,7 +61,7 @@ if [ "$BUNDLE" = development ]; then
   VERSION=0.1.0-alpha2
 fi
 DIST="$WORKDIR/dist"
-ISO_NAME="nexus-${BASELINE}-${PROFILE}-amd64-${VERSION}${BUNDLE:+}.iso"
+ISO_NAME="nexus-${BASELINE}-${PROFILE}-amd64-${VERSION}.iso"
 if [ "$BUNDLE" = development ]; then
   ISO_NAME="nexus-${BASELINE}-${PROFILE}-amd64-${VERSION}-development.iso"
 fi
@@ -133,6 +133,7 @@ check() {
   test -f "$HERE/package-lists/$PROFILE_LIST"
   test -f "$HERE/package-lists/firmware.list.chroot"
   if [ "$BUNDLE" = development ]; then
+    test -f "$HERE/package-lists/development.list.chroot"
     for module in nexus-core nexus-helper nexus-auth; do
       test -x "$REPO/services/$module/packaging/build-deb.sh" || {
         echo "Missing executable $module packaging script" >&2; exit 2;
@@ -144,6 +145,7 @@ check() {
       exit 2
     }
     test -d "$REPO/web/nexus-web/dist/assets"
+    test -f "$HERE/development/UPGRADE.md"
   fi
   printf 'OK: Nexus source and local packaging tools available\n'
 }
@@ -182,6 +184,11 @@ prepare() {
   find "$LIVE/config/package-lists" -maxdepth 1 -name '*.list.chroot' -type f -delete
   cp "$HERE/package-lists/$PROFILE_LIST" "$LIVE/config/package-lists/"
   cp "$HERE/package-lists/firmware.list.chroot" "$LIVE/config/package-lists/"
+  if [ "$BUNDLE" = development ]; then
+    cp "$HERE/package-lists/development.list.chroot" "$LIVE/config/package-lists/"
+    mkdir -p "$LIVE/config/includes.chroot/usr/share/doc/nexus-development"
+    cp "$HERE/development/UPGRADE.md" "$LIVE/config/includes.chroot/usr/share/doc/nexus-development/UPGRADE.md"
+  fi
   cp "$HERE/hooks/"*.hook.chroot "$LIVE/config/hooks/live/"
   chmod 0755 "$LIVE/config/hooks/live/"*.hook.chroot
   cat > "$LIVE/config/includes.chroot/etc/nexus-release" <<EOF
@@ -209,7 +216,7 @@ EOF
   (cd "$LIVE/config/packages.chroot" && sha256sum ./*.deb > "$DIST/SHA256SUMS-$PROFILE-$BUNDLE")
   printf '%s\n' "$VERSION" > "$DIST/nexus-$PROFILE-$BUNDLE-version.txt"
   printf '\nPrepared offline installer inputs at %s\n' "$WORKDIR"
-  printf 'Nexus packages:\n'; ls -lh "$DIST/"*.deb
+  printf 'Nexus packages in this profile:\n'; ls -lh "$LIVE/config/packages.chroot/"*.deb
   printf 'To create ISO on Ubuntu 26.04: %s --build --profile %s (Docker required)\n' "$0" "$PROFILE"
   printf 'To create ISO on Debian 13: sudo %s --build --profile %s\n' "$0" "$PROFILE"
 }
