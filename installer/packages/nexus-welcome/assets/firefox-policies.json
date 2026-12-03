@@ -1,0 +1,9 @@
+{
+  "policies": {
+    "Homepage": {
+      "URL": "https://127.0.0.1:8768/console/",
+      "StartPage": "homepage",
+      "Locked": false
+    }
+  }
+}
