@@ -224,6 +224,10 @@ EOF
   # Hash only the packages actually going into this profile, not stale artifacts
   # from a previous build/profile sharing the output directory.
   (cd "$LIVE/config/packages.chroot" && sha256sum ./*.deb > "$DIST/SHA256SUMS-$PROFILE-$BUNDLE")
+  if [ "$BUNDLE" = base ]; then
+    # Preserve B001/B002's historical checksum output/contract unchanged.
+    (cd "$DIST" && sha256sum ./*.deb > SHA256SUMS)
+  fi
   printf '%s\n' "$VERSION" > "$DIST/nexus-$PROFILE-$BUNDLE-version.txt"
   printf '\nPrepared offline installer inputs at %s\n' "$WORKDIR"
   printf 'Nexus packages in this profile:\n'; ls -lh "$LIVE/config/packages.chroot/"*.deb
