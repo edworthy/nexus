@@ -59,6 +59,9 @@ if [ "$BUNDLE" = development ]; then
   # Keep the legacy minimal staging trees and artifact names untouched.
   LIVE="$WORKDIR/live-$PROFILE-development"
   VERSION=0.1.0-alpha2
+  if [ "$PROFILE" = gnome ]; then
+    PROFILE_PACKAGE="nexus-welcome_${NEXUS_WELCOME_DEV_VERSION}_all.deb"
+  fi
 fi
 DIST="$WORKDIR/dist"
 ISO_NAME="nexus-${BASELINE}-${PROFILE}-amd64-${VERSION}.iso"
@@ -146,6 +149,9 @@ check() {
     }
     test -d "$REPO/web/nexus-web/dist/assets"
     test -f "$HERE/development/UPGRADE.md"
+    if [ "$PROFILE" = gnome ]; then
+      test -f "$HERE/packages/nexus-welcome/assets/welcome-development.html"
+    fi
   fi
   printf 'OK: Nexus source and local packaging tools available\n'
 }
@@ -160,7 +166,11 @@ prepare() {
   fi
   "$REPO/services/nexus-recovery/packaging/build-deb.sh" "$DIST"
   if [ "$PROFILE" = gnome ]; then
-    "$HERE/packages/nexus-welcome/build-deb.sh" "$DIST"
+    if [ "$BUNDLE" = development ]; then
+      NEXUS_WELCOME_DEVELOPMENT=1 "$HERE/packages/nexus-welcome/build-deb.sh" "$DIST"
+    else
+      "$HERE/packages/nexus-welcome/build-deb.sh" "$DIST"
+    fi
   else
     "$HERE/packages/nexus-headless/build-deb.sh" "$DIST"
   fi
