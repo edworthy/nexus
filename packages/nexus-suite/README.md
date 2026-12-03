@@ -12,7 +12,7 @@ sudo apt install ./nexus-suite_0.1.0~alpha3-2_all.deb
 sudo nexus-suite-setup
 ```
 
-The first command installs the suite and official Debian dependencies. Core and Recovery start locally; Auth remains disabled until the explicit second setup command creates an owner (password at least 14 characters). No default login or TLS private key is shipped.
+The first command installs the suite and official Debian dependencies. Core and Recovery start locally on clean installations; if replacing an older modular Core, its removal may leave Core disabled. The explicit second setup command re-enables the loopback-only Core and Recovery services, starts Auth and creates an owner (password at least 14 characters). No default login or TLS private key is shipped.
 
 Firefox is a **recommended, optional** graphical dependency: Debian 13 can install `firefox-esr`, while Ubuntu 26.04 normally uses the `firefox` transitional package and Firefox Snap. The Nexus Core API does not depend on a browser. Firefox's editable default homepage is `https://127.0.0.1:8768/console/`; this points to the local Glass Console, not a publicly reachable service. Expect a locally generated self-signed TLS certificate, whose fingerprint you must verify before trusting it. The package does not uninstall browsers or office apps already installed on the host, or install a GNOME desktop if you chose a headless Debian installation. The **Nexus Glass Console** launcher chooses `firefox-esr` or `firefox` and opens only the local HTTPS URL. Browser enterprise policy support on the installed host must be confirmed under `about:policies`.
 
