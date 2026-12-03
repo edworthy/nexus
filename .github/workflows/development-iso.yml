@@ -5,8 +5,13 @@ on:
   push:
     branches:
       - build/nexus-development-iso
+      - build/minimal-live-firefox
     paths:
       - '.github/workflows/development-iso.yml'
+      - 'installer/package-lists/**'
+      - 'installer/packages/nexus-welcome/**'
+      - 'installer/qa/verify_dev_packages.py'
+      - 'installer/packaging/versions.env'
   workflow_dispatch:
 
 permissions:
@@ -84,10 +89,15 @@ jobs:
           xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$TMP/root.squashfs"
           unsquashfs -cat "$TMP/root.squashfs" var/lib/dpkg/status > "$TMP/status"
           unsquashfs -cat "$TMP/root.squashfs" etc/nexus-release > "$TMP/nexus-release"
+          FIREFOX_POLICY_ARGS=()
+          if [ "${{ matrix.profile }}" = gnome ]; then
+            unsquashfs -cat "$TMP/root.squashfs" etc/firefox/policies/policies.json > "$TMP/firefox-policy.json"
+            FIREFOX_POLICY_ARGS=(--firefox-policy "$TMP/firefox-policy.json")
+          fi
           python3 installer/qa/verify_dev_packages.py \
             --status "$TMP/status" --release "$TMP/nexus-release" \
             --versions installer/packaging/versions.env --profile ${{ matrix.profile }} \
-            --output "$ISO.packages.json"
+            "${FIREFOX_POLICY_ARGS[@]}" --output "$ISO.packages.json"
           df -h /
       - name: Optional BIOS and UEFI boot-screen smoke check
         continue-on-error: true
