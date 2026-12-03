@@ -1,0 +1,248 @@
+#!/usr/bin/env python3
+"""Create one real Debian package from audited Nexus component payloads.
+
+No nested DEBs or dpkg/apt commands in maintainer scripts; no credentials.
+Only read/write files under the temporary build staging directory.
+"""
+from __future__ import annotations
+import argparse
+from io import BytesIO
+import json
+import os
+from pathlib import Path, PurePosixPath
+import re
+import shutil
+import subprocess
+import tarfile
+
+PACKAGES = ("nexus-recovery", "nexus-core", "nexus-helper", "nexus-auth",
+            "nexus-web", "nexus-welcome")
+VERSION_KEYS = {
+    "nexus-recovery": "NEXUS_RECOVERY_VERSION",
+    "nexus-core": "NEXUS_CORE_VERSION",
+    "nexus-helper": "NEXUS_HELPER_VERSION",
+    "nexus-auth": "NEXUS_AUTH_VERSION",
+    "nexus-web": "NEXUS_WEB_VERSION",
+    "nexus-welcome": "NEXUS_WELCOME_DEV_VERSION",
+}
+
+
+def command(*args: str) -> bytes:
+    return subprocess.check_output(args)
+
+
+def field(deb: Path, key: str) -> str:
+    return command("dpkg-deb", "-f", str(deb), key).decode().strip()
+
+
+def control_conffiles(deb: Path) -> set[str]:
+    with tarfile.open(fileobj=BytesIO(command("dpkg-deb", "--ctrl-tarfile",
+                                              str(deb))), mode="r:") as tar:
+        for item in tar:
+            if item.name.removeprefix("./") == "conffiles":
+                stream = tar.extractfile(item)
+                if stream is None:
+                    raise ValueError("Invalid conffile record in " + deb.name)
+                return set(stream.read().decode().splitlines())
+    return set()
+
+
+def unpack_safe(deb: Path, dest: Path, used: set[str]) -> None:
+    with tarfile.open(fileobj=BytesIO(command("dpkg-deb", "--fsys-tarfile",
+                                              str(deb))), mode="r:") as tar:
+        for item in tar:
+            name = item.name.removeprefix("./").rstrip("/")
+            if name in ("", "."):
+                continue
+            posix = PurePosixPath(name)
+            if posix.is_absolute() or ".." in posix.parts:
+                raise ValueError("Unsafe archive path: " + name)
+            if not (item.isdir() or item.isfile()):
+                raise ValueError("Link/special file forbidden: " + name)
+            target = dest.joinpath(*posix.parts)
+            if item.isdir():
+                if target.exists() and not target.is_dir():
+                    raise ValueError("File/directory collision: " + name)
+                target.mkdir(parents=True, exist_ok=True)
+                continue
+            if name in used or target.exists():
+                raise ValueError("Duplicate component member: " + name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            stream = tar.extractfile(item)
+            if stream is None:
+                raise ValueError("Archive member not readable: " + name)
+            with target.open("xb") as outfile:
+                shutil.copyfileobj(stream, outfile)
+            target.chmod(item.mode & 0o777)
+            used.add(name)
+
+
+def put(root: Path, name: str, data: bytes, mode: int = 0o644) -> None:
+    output = root / name
+    if output.exists():
+        raise ValueError("Extra file conflicts with component: " + name)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(data)
+    output.chmod(mode)
+
+
+def scripts(root: Path) -> None:
+    postinst = """#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+  # On fresh install: start only local, unprivileged read-only Core and Recovery.
+  # Auth, Helper and SMART probe are strictly opt-in.
+  if command -v deb-systemd-helper >/dev/null 2>&1; then
+    for unit in nexus-core.service nexus-recovery.service; do
+      deb-systemd-helper unmask "$unit" >/dev/null || true
+      if [ -z "$2" ]; then
+        deb-systemd-helper enable "$unit" >/dev/null || true
+      elif deb-systemd-helper --quiet was-enabled "$unit"; then
+        deb-systemd-helper enable "$unit" >/dev/null || true
+      else
+        deb-systemd-helper update-state "$unit" >/dev/null || true
+      fi
+    done
+  fi
+  if [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
+    command -v systemctl >/dev/null 2>&1 && systemctl --system daemon-reload >/dev/null 2>&1 || true
+    if [ -z "$2" ]; then
+      deb-systemd-invoke start nexus-core.service nexus-recovery.service >/dev/null || true
+    else
+      deb-systemd-invoke try-restart nexus-core.service nexus-recovery.service >/dev/null || true
+      deb-systemd-invoke try-restart nexus-auth.service >/dev/null || true
+    fi
+  fi
+  echo 'Nexus installed. Run: sudo nexus-suite-setup'
+  echo 'Console: https://127.0.0.1:8768/console/'
+fi
+exit 0
+"""
+    prerm = """#!/bin/sh
+set -e
+if [ "$1" = remove ] && [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
+  deb-systemd-invoke stop nexus-disk-probe.timer nexus-disk-probe.service \
+    nexus-helper.service nexus-auth.service nexus-core.service \
+    nexus-recovery.service >/dev/null || true
+fi
+exit 0
+"""
+    postrm = """#!/bin/sh
+set -e
+if command -v deb-systemd-helper >/dev/null 2>&1; then
+  if [ "$1" = remove ]; then
+    deb-systemd-helper mask nexus-core.service nexus-recovery.service >/dev/null || true
+  fi
+  if [ "$1" = purge ]; then
+    for unit in nexus-disk-probe.timer nexus-disk-probe.service \
+      nexus-helper.service nexus-auth.service nexus-core.service \
+      nexus-recovery.service; do
+      deb-systemd-helper purge "$unit" >/dev/null || true
+    done
+  fi
+fi
+# Do not erase operator state, TLS keys, backups, databases or audit logs.
+exit 0
+"""
+    for name, body in {"postinst": postinst, "prerm": prerm,
+                       "postrm": postrm}.items():
+        put(root, "DEBIAN/" + name, body.encode(), 0o755)
+
+
+def read_versions(path: Path) -> dict[str, str]:
+    out = {}
+    for line in path.read_text().splitlines():
+        if "=" in line and not line.startswith("#"):
+            key, value = line.split("=", 1)
+            if key.startswith("NEXUS_"):
+                out[key] = value
+    return out
+
+
+def assemble(components: Path, staging: Path, repo: Path, versions: dict[str, str],
+             epoch: int) -> None:
+    version = versions["NEXUS_SUITE_VERSION"]
+    if not re.fullmatch(r"[0-9][A-Za-z0-9.+~:-]+", version):
+        raise ValueError("Bad Debian suite version")
+    if staging.exists() and any(staging.iterdir()):
+        raise ValueError("Staging directory is not empty")
+    staging.mkdir(parents=True, exist_ok=True)
+    (staging / "DEBIAN").mkdir()
+    used = set()
+    conffiles = set()
+    component_versions = {}
+    for name in PACKAGES:
+        value = versions[VERSION_KEYS[name]]
+        deb = components / (name + "_" + value + "_all.deb")
+        if not deb.is_file() or deb.is_symlink():
+            raise ValueError("Missing component: " + str(deb))
+        if (field(deb, "Package") != name or field(deb, "Version") != value or
+                field(deb, "Architecture") != "all"):
+            raise ValueError("Unexpected component identity: " + deb.name)
+        unpack_safe(deb, staging, used)
+        new_conffiles = control_conffiles(deb)
+        if new_conffiles & conffiles:
+            raise ValueError("Duplicate conffile ownership")
+        conffiles |= new_conffiles
+        component_versions[name] = value
+
+    assets = repo / "packages/nexus-suite"
+    policy = json.loads((assets / "assets/firefox-policies.json").read_text())
+    homepage = policy.get("policies", {}).get("Homepage", {})
+    if (homepage.get("URL") != "https://127.0.0.1:8768/console/" or
+            homepage.get("StartPage") != "homepage" or
+            homepage.get("Locked") is not False):
+        raise ValueError("Invalid Firefox Console policy")
+    put(staging, "etc/firefox/policies/policies.json",
+        (json.dumps(policy, sort_keys=True, indent=2) + "\n").encode())
+    conffiles.add("/etc/firefox/policies/policies.json")
+    put(staging, "usr/share/applications/nexus-console.desktop",
+        (assets / "assets/nexus-console.desktop").read_bytes())
+    put(staging, "usr/bin/nexus-suite-setup",
+        (assets / "assets/nexus-suite-setup").read_bytes(), 0o755)
+    put(staging, "usr/share/doc/nexus-suite/README.Debian",
+        (assets / "README.Debian").read_bytes())
+    put(staging, "usr/share/doc/nexus-suite/component-versions.json",
+        (json.dumps(component_versions, sort_keys=True, indent=2) + "\n").encode())
+
+    conflicts = ", ".join(PACKAGES)
+    control = f"""Package: nexus-suite
+Version: {version}
+Section: admin
+Priority: optional
+Architecture: all
+Maintainer: Project Nexus <noreply@github.com>
+Depends: python3 (>= 3.11), openssl, systemd, init-system-helpers, xdg-utils, bash, firefox-esr
+Recommends: smartmontools
+Conflicts: {conflicts}
+Replaces: {conflicts}
+Description: Nexus all-in-one local server console for Debian 13 (pre-alpha)
+ Integrates Core, Recovery, HTTPS owner Auth, compiled Classic Glass,
+ diagnostics, network metrics and read-only disk monitoring.
+ Core/Recovery run locally; Auth requires owner setup and root tools are off.
+ This is not a finished backup, disk pooling or verified recovery server.
+"""
+    put(staging, "DEBIAN/control", control.encode())
+    put(staging, "DEBIAN/conffiles",
+        "".join(path + "\n" for path in sorted(conffiles)).encode())
+    scripts(staging)
+
+    for directory, dirs, files in os.walk(staging):
+        for name in dirs + files:
+            os.utime(Path(directory) / name, (epoch, epoch))
+    os.utime(staging, (epoch, epoch))
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--components", type=Path, required=True)
+    ap.add_argument("--staging", type=Path, required=True)
+    ap.add_argument("--repo", type=Path, required=True)
+    args = ap.parse_args()
+    values = read_versions(args.repo / "installer/packaging/versions.env")
+    epoch = int(os.environ.get("SOURCE_DATE_EPOCH", values["NEXUS_BUILD_EPOCH"]))
+    assemble(args.components, args.staging, args.repo, values, epoch)
+
+
+if __name__ == "__main__":
+    main()
