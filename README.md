@@ -15,6 +15,16 @@ Nexus is divided into **41 individually test-gated builds** across the existing 
 
 An early **read-only disk inventory and safe backup destination** is scheduled before UrBackup; advanced mixed-drive mergerfs balancing and real Guardian duplication remain in Storage 0.4. All versions remain planned milestones without promised dates.
 
+## Nexus integrated development ISO — 0.1.0-alpha2 (build verification pending)
+
+**[Development ISO and acceptance guide](installer/DEV_ISO_QA.md)** · **[Installed-system upgrade guide](installer/development/UPGRADE.md)** · **[GitHub development image workflow](.github/workflows/development-iso.yml)**
+
+The optional `--bundle development` mode stages **all currently installable Nexus DEBs** inside Debian 13.8 GNOME or headless ISO images: Recovery, profile-specific Welcome/Headless UX, Core (B004/B008/B009/B010), Secure Operations helper, first-owner Auth HTTPS and compiled Classic Glass. The GNOME development Welcome corrects the older prototype-only copy. **The original base installer remains the default and its artifacts remain separate.**
+
+On Ubuntu 26.04, compile Glass first with `(cd web/nexus-web && npm ci && npm run build)`, then use `./installer/build-iso.sh --prepare --profile gnome --bundle development` and `sudo ./installer/build-iso.sh --build --profile gnome --bundle development`. The image is expected at `out/nexus-installer/dist/nexus-13.8.0-gnome-amd64-0.1.0-alpha2-development.iso` only **after a successful real ISO build**. Actions will upload short-lived ISO artifacts, SHA256 and reports if the build succeeds. These are **pre-alpha installer candidates**, not installed-VM validated releases.
+
+After installing into a disposable Debian VM, independently verify the six Nexus packages, then use local `sudo systemctl enable --now nexus-auth && sudo nexus-auth-setup` to enrol the first owner. Auth, root Helper and SMART polling are not auto-enabled. Later Nexus packages can be upgraded in place through operator-reviewed local `.deb` transactions; **Debian `apt upgrade` alone does not fetch Nexus updates** without a future signed repository. Guardian, UrBackup, Drive Extender and KVM remain not integrated.
+
 ## B010 — Disk, filesystem and optional SMART inventory (implemented; VM QA pending)
 
 **[B010 QA and risk checklist](docs/B010_QA.md)** · **[Draft implementation PR #19](https://github.com/edworthy/nexus/pull/19)** · [Storage issue #8](https://github.com/edworthy/nexus/issues/8)
