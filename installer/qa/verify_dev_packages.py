@@ -47,14 +47,15 @@ def parse_deb_status(status: str) -> dict[str, dict[str, str]]:
             key, value = line.split(':', 1)
             fields[key] = value.strip()
         package = fields.get('Package', '')
-        if package.startswith('nexus-'):
+        if package:
             if package in result:
                 raise ValueError('Duplicate Nexus package stanza')
             result[package] = fields
     return result
 
 
-def inspect(status: str, release: str, versions: str, profile: str) -> dict:
+def inspect(status: str, release: str, versions: str, profile: str,
+            firefox_policy: str | None = None) -> dict:
     expected = expected_versions(versions, profile)
     installed = parse_deb_status(status)
     observed = {}
@@ -72,6 +73,37 @@ def inspect(status: str, release: str, versions: str, profile: str) -> dict:
     other = PROFILE_COMPONENT['headless' if profile == 'gnome' else 'gnome']
     if other in installed and installed[other].get('Status') == 'install ok installed':
         raise ValueError('Wrong Nexus profile package included: ' + other)
+    browser_homepage = None
+    if profile == 'gnome':
+        for required in ('firefox-esr', 'gdm3', 'gnome-shell', 'gnome-session', 'calamares'):
+            info = installed.get(required)
+            if not info or info.get('Status') != 'install ok installed':
+                raise ValueError('Minimal GNOME image missing ' + required)
+        banned_prefixes = ('libreoffice', 'openoffice', 'onlyoffice', 'calligra',
+                           'abiword', 'gnumeric', 'epiphany-browser', 'chromium', 'wps-office')
+        banned_exact = ('task-gnome-desktop', 'gnome-core', 'gnome')
+        for name, info in installed.items():
+            if info.get('Status') != 'install ok installed':
+                continue
+            if name in banned_exact or name.startswith(banned_prefixes):
+                raise ValueError('Unwanted office, browser or desktop bundle installed: ' + name)
+        if firefox_policy is None:
+            raise ValueError('GNOME development image missing its Firefox homepage policy')
+        try:
+            browser_policy = json.loads(firefox_policy)
+            homepage = browser_policy['policies']['Homepage']
+        except (ValueError, TypeError, KeyError) as exc:
+            raise ValueError('Invalid Firefox ESR policy') from exc
+        browser_homepage = homepage.get('URL')
+        if (browser_homepage != 'https://127.0.0.1:8768/console/' or
+            homepage.get('StartPage') != 'homepage' or
+            homepage.get('Locked') is not False):
+            raise ValueError('Firefox must open the local Nexus Console and remain editable')
+    else:
+        if 'firefox-esr' in installed and installed['firefox-esr'].get('Status') == 'install ok installed':
+            raise ValueError('Headless image unexpectedly contains Firefox ESR')
+        if firefox_policy is not None:
+            raise ValueError('Headless image unexpectedly carries Firefox desktop policy')
     required_release = {'NEXUS_BUNDLE': 'development',
                         'NEXUS_INSTALL_PROFILE': profile,
                         'DEBIAN_CODENAME': 'trixie'}
@@ -86,6 +118,8 @@ def inspect(status: str, release: str, versions: str, profile: str) -> dict:
     return {'result': 'development_packages_present_in_live_squashfs',
             'validation_level': 'live_rootfs_only_no_installed_system_validation',
             'installed_system_boot_verified': False,
+            'minimal_gnome_browser_policy_verified': profile == 'gnome',
+            'firefox_homepage': browser_homepage,
             'profile': profile,
             'package_versions': observed,
             'all_expected_packages_installed_in_live_image': True,
@@ -99,11 +133,13 @@ def main(argv=None) -> int:
     parser.add_argument('--versions', type=Path, required=True)
     parser.add_argument('--profile', choices=PROFILE_COMPONENT, required=True)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--firefox-policy', type=Path, help='Firefox policy file extracted from GNOME live squashfs')
     args = parser.parse_args(argv)
     try:
         result = inspect(args.status.read_text(encoding='utf-8'),
                          args.release.read_text(encoding='utf-8'),
-                         args.versions.read_text(encoding='utf-8'), args.profile)
+                         args.versions.read_text(encoding='utf-8'), args.profile,
+                         args.firefox_policy.read_text(encoding='utf-8') if args.firefox_policy else None)
     except (OSError, UnicodeError, ValueError) as exc:
         print('Development ISO package verification failed: ' + str(exc), file=sys.stderr)
         return 1
