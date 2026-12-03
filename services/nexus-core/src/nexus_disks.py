@@ -1,0 +1,300 @@
+"""B010 read-only Linux disk inventory.
+
+Core reads sysfs, udev's metadata cache, mountinfo and an optional *root-owned*
+JSON snapshot emitted by the separate, opt-in SMART probe. Core never opens
+block devices or runs external commands. Everything is informational:
+reported IDs are not authorisation tokens for destructive storage operations.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import time
+
+NAME = re.compile(r'^(?:sd[a-z]{1,3}|vd[a-z]{1,3}|xvd[a-z]{1,3}|nvme\d+n\d+|mmcblk\d+)$')
+PART_NAME = re.compile(r'^[A-Za-z0-9_]{1,32}$')
+SAFE_ID = re.compile(r'^[A-Za-z0-9_.:+-]{1,128}$')
+MAJMIN = re.compile(r'^\d{1,5}:\d{1,8}$')
+MAX_DISKS = 128
+MAX_PARTITIONS = 128
+MAX_UDEV = 32768
+MAX_SNAPSHOT = 131072
+SMART_MAX_AGE = 600
+SMART_PATH = Path('/run/nexus-disk-probe/inventory.json')
+
+
+def _read(path: Path, *, limit: int = 256) -> str | None:
+    try:
+        with path.open('r', encoding='utf-8', errors='replace') as handle:
+            value = handle.read(limit + 1).strip()
+        return value if len(value) <= limit else None
+    except (OSError, ValueError):
+        return None
+
+
+def _number(path: Path) -> int | None:
+    value = _read(path, limit=24)
+    if value is None or not value.isdecimal():
+        return None
+    number = int(value)
+    return number if 0 <= number < 2**63 else None
+
+
+def _identity(value: str | None) -> str | None:
+    return value if value and SAFE_ID.fullmatch(value) else None
+
+
+def _dev_number(path: Path) -> str | None:
+    value = _read(path / 'dev', limit=24)
+    return value if value and MAJMIN.fullmatch(value) else None
+
+
+def _udev_metadata(udev_root: Path, majmin: str | None) -> dict[str, str]:
+    """Read only bounded, allowlisted keys from /run/udev/data/bMAJ:MIN."""
+    if not majmin:
+        return {}
+    target = udev_root / ('b' + majmin)
+    try:
+        if target.is_symlink() or target.stat().st_size > MAX_UDEV:
+            return {}
+        raw = _read(target, limit=MAX_UDEV)
+        if raw is None:
+            return {}
+    except OSError:
+        return {}
+    allowed = {'ID_FS_TYPE', 'ID_FS_UUID', 'ID_FS_USAGE',
+               'ID_PART_ENTRY_UUID', 'ID_WWN', 'ID_WWN_WITH_EXTENSION',
+               'ID_SERIAL_SHORT', 'ID_MODEL', 'ID_VENDOR'}
+    result = {}
+    for line in raw.splitlines():
+        if not line.startswith('E:') or '=' not in line:
+            continue
+        key, value = line[2:].split('=', 1)
+        if key in allowed and 0 < len(value) <= 128 and all(32 <= ord(ch) < 127 for ch in value):
+            result[key] = value
+    return result
+
+
+def _mountinfo(proc_root: Path) -> tuple[dict[str, list[str]], bool]:
+    """Read only the current process's mount namespace, not host-wide state."""
+    path = proc_root / 'self/mountinfo'
+    raw = _read(path, limit=512 * 1024)
+    if raw is None:
+        return {}, False
+    result: dict[str, list[str]] = {}
+    for line in raw.splitlines():
+        left, separator, _right = line.partition(' - ')
+        if not separator:
+            continue
+        fields = left.split()
+        if len(fields) < 5 or not MAJMIN.fullmatch(fields[2]):
+            continue
+        # Kernel mountinfo escapes spaces, tabs, newlines and literal backslash.
+        mount = fields[4]
+        for encoded, decoded in (('\\040', ' '), ('\\011', '\t'), ('\\012', '\n'), ('\\134', '\\')):
+            mount = mount.replace(encoded, decoded)
+        if not mount.startswith('/') or len(mount) > 512:
+            continue
+        values = result.setdefault(fields[2], [])
+        if mount not in values and len(values) < 8:
+            values.append(mount)
+    return result, True
+
+
+def _filesystem(meta: dict[str, str]) -> tuple[str, str | None]:
+    filesystem = _identity(meta.get('ID_FS_TYPE'))
+    uuid = _identity(meta.get('ID_FS_UUID'))
+    return filesystem or 'unknown', uuid
+
+
+def _partitions(device: Path, prefix: str, udev_root: Path,
+                mounts: dict[str, list[str]], mounts_ready: bool) -> list[dict]:
+    partitions: list[dict] = []
+    try:
+        entries = sorted(device.iterdir(), key=lambda p: p.name)
+    except OSError:
+        return partitions
+    for entry in entries:
+        if len(partitions) >= MAX_PARTITIONS:
+            break
+        name = entry.name
+        if not name.startswith(prefix) or not PART_NAME.fullmatch(name):
+            continue
+        if not (entry / 'partition').is_file():
+            continue
+        size = _number(entry / 'size')
+        majmin = _dev_number(entry)
+        props = _udev_metadata(udev_root, majmin)
+        filesystem, uuid = _filesystem(props)
+        locations = mounts.get(majmin, []) if majmin else []
+        partitions.append({
+            'name': name, 'number': _number(entry / 'partition'),
+            'size_bytes': size * 512 if size is not None else None,
+            'filesystem': filesystem, 'filesystem_uuid': uuid,
+            'partition_uuid': _identity(props.get('ID_PART_ENTRY_UUID')),
+            'mount_status': ('mounted' if locations else
+                             'unmounted_in_service_namespace' if mounts_ready else 'unknown'),
+            'mountpoints': locations,
+            'filesystem_source': 'udev_reported' if filesystem != 'unknown' or uuid else 'unknown',
+        })
+    return partitions
+
+
+def _no_smart(reason: str = 'probe_not_enabled') -> dict:
+    return {'status': 'unavailable', 'health': 'unknown',
+            'temperature_c': None, 'reason': reason}
+
+
+def _smart_snapshot(path: Path, now: float, *, require_root: bool = True) -> tuple[dict, str]:
+    """Load only recent regular, non-symlink, root-owned, non-writable snapshots."""
+    try:
+        if path.is_symlink():
+            return {}, 'unavailable'
+        st = path.stat()
+        if (not stat.S_ISREG(st.st_mode) or st.st_size > MAX_SNAPSHOT or
+                st.st_mode & 0o022 or (require_root and st.st_uid != 0)):
+            return {}, 'unavailable'
+        raw = _read(path, limit=MAX_SNAPSHOT)
+        data = json.loads(raw) if raw is not None else None
+        if (not isinstance(data, dict) or data.get('schema_version') != 1 or
+                data.get('source') != 'smartctl_read_only' or
+                not isinstance(data.get('devices'), list) or len(data['devices']) > MAX_DISKS):
+            return {}, 'unavailable'
+        ts = data.get('generated_at_epoch')
+        if type(ts) not in (int, float) or ts > now + 60 or now - ts > SMART_MAX_AGE:
+            return {}, 'stale'
+        records = {}
+        for item in data['devices']:
+            if not isinstance(item, dict):
+                continue
+            name = item.get('name')
+            dev = item.get('sysfs_dev')
+            if not isinstance(name, str) or not NAME.fullmatch(name) or not isinstance(dev, str) or not MAJMIN.fullmatch(dev):
+                continue
+            stable = item.get('stable_id')
+            if not isinstance(stable, str) or len(stable) > 144 or not re.fullmatch(r'(?:wwid|serial):[A-Za-z0-9_.:+-]{1,128}', stable):
+                continue
+            key = (name, dev, stable)
+            if key in records:  # Duplicate records are untrustworthy.
+                records[key] = _no_smart('duplicate_snapshot_record')
+                continue
+            health = item.get('health')
+            status = item.get('status')
+            temp = item.get('temperature_c')
+            if status not in ('available', 'standby', 'unavailable') or health not in ('passed', 'failed', 'unknown'):
+                continue
+            if type(temp) not in (int, float) or not 0 <= temp <= 125:
+                temp = None
+            if status != 'available':
+                health = 'unknown'
+                temp = None
+            reason = item.get('reason')
+            records[key] = {
+                'status': status, 'health': health, 'temperature_c': temp,
+                'reason': reason if isinstance(reason, str) and re.fullmatch(r'[a-z0-9_]{1,48}', reason)
+                else 'smartctl_reported' if status == 'available' else 'probe_unavailable',
+            }
+        return records, 'enabled'
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        return {}, 'unavailable'
+
+
+def inventory(sys_root: Path = Path('/sys'), *,
+              udev_root: Path = Path('/run/udev/data'),
+              proc_root: Path = Path('/proc'),
+              smart_snapshot: Path = SMART_PATH,
+              require_root_snapshot: bool = True) -> dict:
+    """Return current host device observations, with no device access/writes."""
+    root = Path(sys_root) / 'class/block'
+    try:
+        entries = sorted(root.iterdir(), key=lambda p: p.name)
+    except OSError:
+        entries = []
+    mounts, mounts_ready = _mountinfo(Path(proc_root))
+    now = time.time()
+    probes, probe_state = _smart_snapshot(Path(smart_snapshot), now,
+                                          require_root=require_root_snapshot)
+    disks = []
+    for entry in entries:
+        if len(disks) >= MAX_DISKS:
+            break
+        name = entry.name
+        if not NAME.fullmatch(name) or (entry / 'partition').exists():
+            continue
+        sectors = _number(entry / 'size')
+        removable = _number(entry / 'removable')
+        ro = _number(entry / 'ro')
+        rotational = _number(entry / 'queue/rotational')
+        majmin = _dev_number(entry)
+        props = _udev_metadata(Path(udev_root), majmin)
+        wwid = (_identity(_read(entry / 'wwid')) or
+                _identity(_read(entry / 'device/wwid')) or
+                _identity(props.get('ID_WWN_WITH_EXTENSION')) or
+                _identity(props.get('ID_WWN')))
+        serial = (_identity(_read(entry / 'device/serial')) or
+                  _identity(props.get('ID_SERIAL_SHORT')))
+        model = _read(entry / 'device/model', limit=128) or props.get('ID_MODEL')
+        vendor = _read(entry / 'device/vendor', limit=64) or props.get('ID_VENDOR')
+        filesystem, disk_uuid = _filesystem(props)
+        parts = _partitions(entry, name, Path(udev_root), mounts, mounts_ready)
+        locations = mounts.get(majmin, []) if majmin else []
+        holders = entry / 'holders'
+        try:
+            has_holders = next(holders.iterdir(), None) is not None
+        except OSError:
+            has_holders = None
+        assignment = ('mounted' if locations or any(p['mount_status'] == 'mounted' for p in parts)
+                      else 'partitioned_or_formatted' if parts or filesystem != 'unknown'
+                      else 'candidate_unassigned_unverified' if
+                      removable == 0 and ro == 0 and mounts_ready and has_holders is False
+                      else 'unknown')
+        disks.append({
+            'name': name, 'sysfs_dev': majmin, 'stable_id': None,
+            'identity_status': 'unavailable', 'wwid': wwid, 'serial': serial,
+            'model': model, 'vendor': vendor,
+            'capacity_bytes': sectors * 512 if sectors is not None else None,
+            'removable': bool(removable) if removable is not None else None,
+            'read_only': bool(ro) if ro is not None else None,
+            'media': 'ssd' if rotational == 0 else 'hdd' if rotational == 1 else 'unknown',
+            'filesystem': filesystem, 'filesystem_uuid': disk_uuid,
+            'mount_status': ('mounted' if locations else
+                             'unmounted_in_service_namespace' if mounts_ready else 'unknown'),
+            'mountpoints': locations, 'partitions': parts,
+            'smart': _no_smart('identity_not_validated'),
+            'assignment': assignment, 'eligible_for_pool': False,
+        })
+    # Duplicated WWIDs or serials must never be mistaken for unique IDs.
+    seen: dict[str, int] = {}
+    candidates = []
+    for disk in disks:
+        candidate = ('wwid:' + disk['wwid'] if disk['wwid'] else
+                     'serial:' + disk['serial'] if disk['serial'] else None)
+        candidates.append(candidate)
+        if candidate:
+            seen[candidate] = seen.get(candidate, 0) + 1
+    for disk, candidate in zip(disks, candidates):
+        if candidate and seen[candidate] == 1:
+            disk['stable_id'] = candidate
+            disk['identity_status'] = 'unique_reported'
+        elif candidate:
+            disk['identity_status'] = 'duplicate_reported_id'
+        if disk['stable_id'] is not None:
+            disk['smart'] = probes.get((disk['name'], disk['sysfs_dev'], disk['stable_id']),
+                                       _no_smart('snapshot_stale' if probe_state == 'stale'
+                                                 else 'probe_not_available'))
+    return {
+        'api_version': 'v1', 'source': 'linux_sysfs_read_only',
+        'scope': 'nexus_host_block_devices_only', 'data_simulated': False,
+        'sampled_at': datetime.fromtimestamp(now, tz=timezone.utc).isoformat(timespec='seconds'),
+        'status': 'available' if root.is_dir() else 'unavailable',
+        'disks': disks, 'device_count': len(disks),
+        'smart_monitoring': probe_state,
+        'filesystem_detection': 'udev_metadata_read_only',
+        'mount_scope': 'nexus_core_service_namespace',
+        'unassigned_detection': 'candidates_only_never_authorized',
+        'privileged_operations': False,
+    }

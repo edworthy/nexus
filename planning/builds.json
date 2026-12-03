@@ -195,9 +195,10 @@
       "deliverable": "WWN/serial/UUID inventory, SMART health, temperatures, filesystems, partitions and unassigned-device detection.",
       "acceptance_gate": "Real device IDs remain stable across reorder; no mount, format or file writes by inventory.",
       "tracking_issue": 8,
-      "status": "planned",
-      "evidence_url": null,
-      "artifact_url": null
+      "status": "implemented_unverified",
+      "evidence_url": "https://github.com/edworthy/nexus/pull/19",
+      "artifact_url": null,
+      "implementation_note": "Read-only sysfs/udev/mountinfo inventory, duplicate-ID rejection, optional root SMART oneshot with bounded smartctl reads and trusted short-lived snapshot, Core/Auth/Glass integration and fixture regression tests. CI and Debian 13.8 installed-VM, real SATA/NVMe/USB/sleep hardware, service privilege/security, device reorder and accessibility acceptance are still pending. Every drive remains ineligible for write operations."
     },
     {
       "id": "B011",

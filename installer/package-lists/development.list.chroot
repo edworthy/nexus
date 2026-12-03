@@ -1,0 +1,9 @@
+# Opt-in, pre-alpha Nexus development ISO baseline.
+# Add only small, auditable build tools. No Docker daemon or SSH server by default.
+# Node/npm are for developing new local Glass builds, NOT used by running Nexus Web.
+git
+python3
+dpkg-dev
+nodejs
+npm
+ca-certificates

@@ -29,7 +29,7 @@ class WebDebTests(unittest.TestCase):
             (cls.staging/'assets'/'index-12345.js').write_text('console.log("fixture")')
             (cls.staging/'assets'/'index-12345.css').write_text('body{}')
         subprocess.run(['sh',str(BUILD),str(cls.build_dir)],check=True,capture_output=True)
-        cls.deb=cls.build_dir/'nexus-web_0.1.0-3_all.deb'
+        cls.deb=cls.build_dir/'nexus-web_0.1.0-4_all.deb'
         cls.data=contents(subprocess.check_output(['dpkg-deb','--fsys-tarfile',str(cls.deb)]))
         cls.control=contents(subprocess.check_output(['dpkg-deb','--ctrl-tarfile',str(cls.deb)]))
 
@@ -53,7 +53,7 @@ class WebDebTests(unittest.TestCase):
 
     def test_archive_requires_auth_version(self):
         metadata=subprocess.check_output(['dpkg-deb','-f',str(self.deb),'Depends']).decode()
-        self.assertIn('nexus-auth (>= 0.1.0-4)',metadata)
+        self.assertIn('nexus-auth (>= 0.1.0-5)',metadata)
 
     def test_reproducible(self):
         with tempfile.TemporaryDirectory() as dest:

@@ -14,6 +14,8 @@ mkdir -p "$DEST" "$WORK/DEBIAN" "$WORK/usr/lib/nexus-core" "$WORK/usr/bin" \
 install -m 0644 "$ROOT/src/nexus_core.py" "$WORK/usr/lib/nexus-core/nexus_core.py"
 install -m 0644 "$ROOT/src/nexus_telemetry.py" "$WORK/usr/lib/nexus-core/nexus_telemetry.py"
 install -m 0644 "$ROOT/src/nexus_network.py" "$WORK/usr/lib/nexus-core/nexus_network.py"
+install -m 0644 "$ROOT/src/nexus_disks.py" "$WORK/usr/lib/nexus-core/nexus_disks.py"
+install -m 0755 "$ROOT/src/nexus_disk_probe.py" "$WORK/usr/lib/nexus-core/nexus_disk_probe.py"
 cat > "$WORK/DEBIAN/control" <<EOF
 Package: nexus-core
 Version: $VERSION
@@ -22,6 +24,7 @@ Priority: optional
 Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
 Depends: python3 (>= 3.11), systemd, init-system-helpers
+Recommends: smartmontools
 Description: Nexus Core local API, guarded SQLite and read-only host telemetry
  Supplies a read-only, local-only versioned API and a private SQLite
  configuration schema. This alpha does not expose remote administration,
@@ -68,6 +71,58 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 [Install]
 WantedBy=multi-user.target
 EOF
+# The SMART probe is a separately executed, OPT-IN systemd oneshot.
+# Core remains DynamicUser, PrivateDevices=yes and does not access devices.
+cat > "$WORK/lib/systemd/system/nexus-disk-probe.service" <<'EOF'
+[Unit]
+Description=Project Nexus optional read-only SMART snapshot (B010)
+Documentation=https://github.com/edworthy/nexus/blob/main/docs/B010_QA.md
+After=systemd-udevd.service
+ConditionPathExists=/usr/sbin/smartctl
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/bin/python3 -I /usr/lib/nexus-core/nexus_disk_probe.py
+RuntimeDirectory=nexus-disk-probe
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+ReadWritePaths=/run/nexus-disk-probe
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=no
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectKernelLogs=yes
+RestrictAddressFamilies=AF_UNIX
+IPAddressDeny=any
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+UMask=0022
+TimeoutStartSec=90s
+Environment=PYTHONDONTWRITEBYTECODE=1
+EOF
+cat > "$WORK/lib/systemd/system/nexus-disk-probe.timer" <<'EOF'
+[Unit]
+Description=Optional periodic Nexus read-only SMART snapshot (B010)
+Documentation=https://github.com/edworthy/nexus/blob/main/docs/B010_QA.md
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=5min
+AccuracySec=1min
+Persistent=false
+Unit=nexus-disk-probe.service
+
+[Install]
+WantedBy=timers.target
+EOF
+
 cat > "$WORK/usr/bin/nexus-core-status" <<'PY'
 #!/usr/bin/python3
 """Nexus Core diagnostics. Never sets module state or requires sudo."""
@@ -126,6 +181,8 @@ cat > "$WORK/DEBIAN/prerm" <<'EOF'
 #!/bin/sh
 set -e
 if [ "$1" = remove ] && [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
+  deb-systemd-invoke stop nexus-disk-probe.timer >/dev/null || true
+  deb-systemd-invoke stop nexus-disk-probe.service >/dev/null || true
   deb-systemd-invoke stop nexus-core.service >/dev/null || true
 fi
 exit 0
@@ -137,6 +194,8 @@ if [ "$1" = remove ] && command -v deb-systemd-helper >/dev/null 2>&1; then
   deb-systemd-helper mask nexus-core.service >/dev/null || true
 fi
 if [ "$1" = purge ] && command -v deb-systemd-helper >/dev/null 2>&1; then
+  deb-systemd-helper purge nexus-disk-probe.timer >/dev/null || true
+  deb-systemd-helper purge nexus-disk-probe.service >/dev/null || true
   deb-systemd-helper purge nexus-core.service >/dev/null || true
 fi
 # Never remove /var/lib/nexus-core: user config/state remains the operator's.

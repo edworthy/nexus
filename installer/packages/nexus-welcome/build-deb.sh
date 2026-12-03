@@ -8,6 +8,11 @@ command -v dpkg-deb >/dev/null 2>&1 || { echo 'Missing dpkg-deb' >&2; exit 2; }
 . "$HERE/../../packaging/versions.env"
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$NEXUS_BUILD_EPOCH}
 VERSION=$NEXUS_WELCOME_VERSION
+WELCOME_ASSET="$HERE/assets/welcome.html"
+if [ "${NEXUS_WELCOME_DEVELOPMENT:-0}" = 1 ]; then
+  VERSION=$NEXUS_WELCOME_DEV_VERSION
+  WELCOME_ASSET="$HERE/assets/welcome-development.html"
+fi
 mkdir -p "$OUT"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
@@ -82,7 +87,7 @@ NoDisplay=true
 OnlyShowIn=GNOME;
 X-GNOME-Autostart-enabled=true
 EOF
-cp "$HERE/assets/welcome.html" "$TMP/usr/share/nexus/welcome/index.html"
+cp "$WELCOME_ASSET" "$TMP/usr/share/nexus/welcome/index.html"
 cp "$HERE/LICENSE-NOTICE.txt" "$TMP/usr/share/doc/nexus-welcome/copyright"
 chmod 0755 "$TMP/usr/bin/nexus-welcome"
 dpkg-deb --root-owner-group --build "$TMP" "$OUT/nexus-welcome_${VERSION}_all.deb" >/dev/null

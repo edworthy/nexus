@@ -1,4 +1,4 @@
-name: Nexus Core B004 checks
+name: Nexus Core B010 disk-inventory checks
 on:
   push:
     paths:
@@ -21,21 +21,21 @@ jobs:
       - uses: actions/checkout@v4
       - name: Verify source compilation and API/SQLite tests
         run: |
-          python3 -m py_compile services/nexus-core/src/nexus_core.py
+          python3 -m py_compile services/nexus-core/src/nexus_core.py services/nexus-core/src/nexus_disks.py services/nexus-core/src/nexus_disk_probe.py
           python3 -m unittest discover -s services/nexus-core/tests -v
       - name: Build and audit Core Debian package
         run: |
           mkdir -p "$RUNNER_TEMP/nexus-core-build"
           services/nexus-core/packaging/build-deb.sh "$RUNNER_TEMP/nexus-core-build"
-          python3 installer/qa/package_audit.py "$RUNNER_TEMP/nexus-core-build/nexus-core_0.1.0-3_all.deb"
+          python3 installer/qa/package_audit.py "$RUNNER_TEMP/nexus-core-build/nexus-core_0.1.0-4_all.deb"
       - name: Verify reproducible Core Debian package
         run: |
           mkdir -p "$RUNNER_TEMP/nexus-core-repeat"
           services/nexus-core/packaging/build-deb.sh "$RUNNER_TEMP/nexus-core-repeat"
-          cmp "$RUNNER_TEMP/nexus-core-build/nexus-core_0.1.0-3_all.deb" "$RUNNER_TEMP/nexus-core-repeat/nexus-core_0.1.0-3_all.deb"
+          cmp "$RUNNER_TEMP/nexus-core-build/nexus-core_0.1.0-4_all.deb" "$RUNNER_TEMP/nexus-core-repeat/nexus-core_0.1.0-4_all.deb"
       - name: Upload Debian package for disposable VM install
         uses: actions/upload-artifact@v4
         with:
-          name: nexus-core-B004-prealpha
-          path: ${{ runner.temp }}/nexus-core-build/nexus-core_0.1.0-3_all.deb
+          name: nexus-core-B010-prealpha
+          path: ${{ runner.temp }}/nexus-core-build/nexus-core_0.1.0-4_all.deb
           if-no-files-found: error

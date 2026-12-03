@@ -27,7 +27,7 @@ class PackageTests(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.out = pathlib.Path(cls.tmp.name)
         subprocess.run(['sh', str(BUILD), str(cls.out)], check=True, capture_output=True)
-        cls.package = cls.out / 'nexus-core_0.1.0-3_all.deb'
+        cls.package = cls.out / 'nexus-core_0.1.0-4_all.deb'
         cls.data = members(output('dpkg-deb', '--fsys-tarfile', str(cls.package)))
         cls.control = members(output('dpkg-deb', '--ctrl-tarfile', str(cls.package)))
 
@@ -41,7 +41,7 @@ class PackageTests(unittest.TestCase):
 
     def test_package_metadata(self):
         self.assertEqual(output('dpkg-deb', '-f', str(self.package), 'Package').decode().strip(), 'nexus-core')
-        self.assertEqual(output('dpkg-deb', '-f', str(self.package), 'Version').decode().strip(), '0.1.0-3')
+        self.assertEqual(output('dpkg-deb', '-f', str(self.package), 'Version').decode().strip(), '0.1.0-4')
         self.assertEqual(output('dpkg-deb', '-f', str(self.package), 'Architecture').decode().strip(), 'all')
 
     def test_installed_service_and_cli(self):
@@ -51,6 +51,15 @@ class PackageTests(unittest.TestCase):
         self.assertIn('usr/lib/nexus-core/nexus_telemetry.py', self.data)
         self.assertIn('usr/lib/nexus-core/nexus_network.py', self.data)
         self.assertNotIn('var/lib/nexus-core/state.sqlite3', self.data)
+        self.assertIn('usr/lib/nexus-core/nexus_disks.py', self.data)
+        self.assertIn('usr/lib/nexus-core/nexus_disk_probe.py', self.data)
+        self.assertIn('lib/systemd/system/nexus-disk-probe.timer', self.data)
+        probe = self.data['lib/systemd/system/nexus-disk-probe.service'].decode()
+        self.assertIn('Type=oneshot', probe)
+        self.assertIn('RuntimeDirectoryPreserve=yes', probe)
+        self.assertIn('NoNewPrivileges=yes', probe)
+        postinst = self.control['postinst'].decode()
+        self.assertNotIn('enable nexus-disk-probe.timer', postinst)
 
     def test_config_registered_as_conffile(self):
         self.assertEqual(self.control['conffiles'].decode().strip(), '/etc/nexus-core/config.json')

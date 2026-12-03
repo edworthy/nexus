@@ -27,15 +27,15 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/nexus-auth-build"
           services/nexus-auth/packaging/build-deb.sh "$RUNNER_TEMP/nexus-auth-build"
-          python3 installer/qa/package_audit.py "$RUNNER_TEMP/nexus-auth-build/nexus-auth_0.1.0-4_all.deb"
+          python3 installer/qa/package_audit.py "$RUNNER_TEMP/nexus-auth-build/nexus-auth_0.1.0-5_all.deb"
       - name: Verify repeatable package hash
         run: |
           mkdir -p "$RUNNER_TEMP/nexus-auth-rebuild"
           services/nexus-auth/packaging/build-deb.sh "$RUNNER_TEMP/nexus-auth-rebuild"
-          cmp "$RUNNER_TEMP/nexus-auth-build/nexus-auth_0.1.0-4_all.deb" "$RUNNER_TEMP/nexus-auth-rebuild/nexus-auth_0.1.0-4_all.deb"
+          cmp "$RUNNER_TEMP/nexus-auth-build/nexus-auth_0.1.0-5_all.deb" "$RUNNER_TEMP/nexus-auth-rebuild/nexus-auth_0.1.0-5_all.deb"
       - name: Upload Debian VM test package
         uses: actions/upload-artifact@v4
         with:
           name: nexus-auth-B006-prealpha
-          path: ${{ runner.temp }}/nexus-auth-build/nexus-auth_0.1.0-4_all.deb
+          path: ${{ runner.temp }}/nexus-auth-build/nexus-auth_0.1.0-5_all.deb
           if-no-files-found: error

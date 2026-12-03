@@ -9,6 +9,21 @@ This is the **B001 full-ISO builder**, not a validated installer release. The pr
 
 Nexus Core/UrBackup/ZFS/Docker/KVM are **planned optional components** and not present in this first image. Only the **official Debian installer** handles disk partitioning and user creation. Nexus scripts perform no unattended disk writes and no DHCP/network changes.
 
+## Integrated development ISO (alpha2; installer QA pending)
+
+For an installable **all-current-modules preview**, use `--bundle development` with either profile. The default `--bundle base` retains the original Recovery + Welcome/Headless ISO unchanged. The development image stages **six** packages: Recovery, Core, Auth, Helper, Web, and the profile-specific Welcome/Headless package. It also includes the optional local developer toolchain. The root Helper and SMART probe stay disabled until explicit opt-in; Auth requires an independently enrolled first owner. The HTTP services remain loopback-only.
+
+```sh
+(cd web/nexus-web && npm ci --no-audit --no-fund && npm run build)
+./installer/build-iso.sh --prepare --profile gnome --bundle development
+sudo ./installer/build-iso.sh --build --profile gnome --bundle development
+sudo ./installer/build-iso.sh --verify-iso --profile gnome --bundle development
+```
+
+Expected successful output: `out/nexus-installer/dist/nexus-13.8.0-gnome-amd64-0.1.0-alpha2-development.iso`. Use `--profile headless` for the console variant. See **[Development ISO and real-VM gates](DEV_ISO_QA.md)** and **[In-place upgrade steps](development/UPGRADE.md)**. The GitHub Actions job verifies Debian boot structure, staging archives and installed Nexus package versions **inside the live SquashFS**; it does **not** claim that Calamares/Debian Installer has installed or rebooted an OS. Headless package persistence particularly requires real Debian Installer validation.
+
+Automatic signed Nexus APT repository updates are **not** implemented. After installing once, upgrade packages in place with reviewed local DEBs, preserving operator data and configuration through standard Debian package lifecycle rules. The GNOME Welcome guide reflects the integrated local HTTPS console and required owner setup without implying backup/restore services work yet.
+
 ## Installation profiles (B002)
 
 The default is unchanged for compatibility with B001:

@@ -26,6 +26,20 @@ export type NetworkHistory = {api_version:'v1';source:'linux_proc_net_dev';scope
   status:'available'|'collecting'|'unavailable';period:'24h'|'7d';sampled_at:string;resolution_seconds:number;
   aggregate:'physical_nics_only';points:NetworkBucket[]};
 
+export type DiskInventory = { api_version:'v1'; source:'linux_sysfs_read_only'; scope:'nexus_host_block_devices_only';
+  data_simulated:false; status:'available'|'unavailable'; sampled_at:string; device_count:number;
+  smart_monitoring:'enabled'|'stale'|'unavailable'; filesystem_detection:string; mount_scope:string;
+  unassigned_detection:string; privileged_operations:false;
+  disks:Array<{name:string;sysfs_dev:string|null;stable_id:string|null;
+    identity_status:'unique_reported'|'duplicate_reported_id'|'unavailable';
+    wwid:string|null;serial:string|null;model:string|null;vendor:string|null;
+    capacity_bytes:number|null;media:string;read_only:boolean|null;removable:boolean|null;
+    filesystem:string;filesystem_uuid:string|null;mount_status:string;mountpoints:string[];
+    partitions:Array<{name:string;number:number|null;size_bytes:number|null;
+      filesystem:string;filesystem_uuid:string|null;partition_uuid:string|null;
+      mount_status:string;mountpoints:string[];filesystem_source:string}>;
+    smart:{status:'available'|'standby'|'unavailable';health:'passed'|'failed'|'unknown';temperature_c:number|null;reason:string};
+    assignment:string;eligible_for_pool:false}> };
 export type RedactedDiagnostics = { format: 'nexus-redacted-support-bundle-v1'; contains_secrets: false;
   contains_network_identifiers: false; telemetry: HostTelemetry; generated_at: string };
 
@@ -67,6 +81,7 @@ export const api = {
   password: (csrf: string, current_password: string, new_password: string) => request<{ status: string }>('auth/password', 'POST', { current_password, new_password }, csrf),
   capabilities: () => request<CapabilitiesReply>('private/capabilities'),
   metrics: () => request<HostTelemetry>('private/metrics'),
+  disks: () => request<DiskInventory>('private/disks'),
   diagnostics: () => request<RedactedDiagnostics>('private/diagnostics'),
   networkLive: () => request<NetworkLive>('private/network/live'),
   networkHistory: (period: '24h'|'7d') => request<NetworkHistory>(`private/network/history/${period}`),
