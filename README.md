@@ -29,6 +29,12 @@ This safely fast-forwards a clean `main` checkout, recompiles Classic Glass, reb
 
 The resulting ISO is under `out/nexus-installer/dist/`. Replacing a Live ISO on USB needs a separate deliberate action (e.g., copying a replacement image onto an existing Ventoy USB, or re-flashing the USB). **This script never writes to a USB drive or changes an installed Debian OS.** Any changes made in a non-persistent live session are lost at reboot. Only verified, real installed-system test results can qualify the pre-alpha ISO for wider use.
 
+## Minimal GNOME Live + Firefox Console
+
+The GNOME Live ISO is built from a minimal GNOME session instead of Debian's full desktop task: **no LibreOffice or other office suite, no extra graphical browser**, and no bundled Node/npm development toolchain. Firefox ESR is the only graphical browser, with its default homepage set to the local Classic Glass Console at `https://127.0.0.1:8768/console/`. The homepage is editable after installation and the development Welcome package retains its settings as a Debian conffile.
+
+The Console still requires local Auth to be started and a first owner to be enrolled (`sudo systemctl start nexus-auth && sudo nexus-auth-setup` for a temporary Live session). Firefox will not bypass login or the self-signed HTTPS certificate warning. The ISO package verification explicitly checks these expectations in the assembled Live filesystem; install/reboot testing is still required.
+
 ## Nexus integrated development ISO — 0.1.0-alpha2 (build verification pending)
 
 **[Development ISO and acceptance guide](installer/DEV_ISO_QA.md)** · **[Installed-system upgrade guide](installer/development/UPGRADE.md)** · **[GitHub development image workflow](.github/workflows/development-iso.yml)**
