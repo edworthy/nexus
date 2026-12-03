@@ -16,17 +16,28 @@ BASELINE=13.8.0
 . "$HERE/packaging/versions.env"
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$NEXUS_BUILD_EPOCH}
 
-# B002: distinct ISO variants. Default remains GNOME for B001 compatibility.
+# B002 baseline remains unchanged; B011 development ISO is explicitly opt-in.
 COMMAND=${1:-}
 if [ "$#" -gt 0 ]; then shift; fi
 PROFILE=gnome
-if [ "${1:-}" = '--profile' ]; then
-  [ "$#" -eq 2 ] || { echo 'Usage: --profile gnome|headless' >&2; exit 2; }
-  PROFILE=$2
-elif [ "$#" -ne 0 ]; then
-  echo 'Unknown builder arguments; use --profile gnome|headless after the action.' >&2
-  exit 2
-fi
+BUNDLE=base
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --profile)
+      [ "$#" -ge 2 ] || { echo 'Missing --profile value' >&2; exit 2; }
+      PROFILE=$2; shift 2 ;;
+    --bundle)
+      [ "$#" -ge 2 ] || { echo 'Missing --bundle value' >&2; exit 2; }
+      BUNDLE=$2; shift 2 ;;
+    *)
+      echo "Unknown builder argument: $1 (use --profile and --bundle)" >&2
+      exit 2 ;;
+  esac
+done
+case "$BUNDLE" in
+  base|development) ;;
+  *) echo "Unsupported bundle: $BUNDLE (use base or development)" >&2; exit 2 ;;
+esac
 case "$PROFILE" in
   gnome)
     LIVE="$WORKDIR/live"
@@ -44,8 +55,16 @@ case "$PROFILE" in
     ;;
   *) echo "Unsupported ISO profile: $PROFILE (choose gnome or headless)" >&2; exit 2 ;;
 esac
+if [ "$BUNDLE" = development ]; then
+  # Keep the legacy minimal staging trees and artifact names untouched.
+  LIVE="$WORKDIR/live-$PROFILE-development"
+  VERSION=0.1.0-alpha2
+fi
 DIST="$WORKDIR/dist"
-ISO_NAME="nexus-${BASELINE}-${PROFILE}-amd64-${VERSION}.iso"
+ISO_NAME="nexus-${BASELINE}-${PROFILE}-amd64-${VERSION}${BUNDLE:+}.iso"
+if [ "$BUNDLE" = development ]; then
+  ISO_NAME="nexus-${BASELINE}-${PROFILE}-amd64-${VERSION}-development.iso"
+fi
 
 usage() {
   cat <<'EOF'
@@ -61,9 +80,13 @@ Usage:
   sudo ./installer/build-iso.sh --build-native  Native Debian 13 only (advanced)
 
 All actions accept: --profile gnome|headless (default: gnome)
+and --bundle base|development (default: base).
 Examples:
   ./installer/build-iso.sh --prepare --profile headless
   sudo ./installer/build-iso.sh --build --profile headless
+  (cd web/nexus-web && npm ci && npm run build)
+  ./installer/build-iso.sh --prepare --profile gnome --bundle development
+  sudo ./installer/build-iso.sh --build --profile gnome --bundle development
 
 Environment:
   NEXUS_WORKDIR=/path/to/workspace  Output (default ./out/nexus-installer)
@@ -80,7 +103,11 @@ have root-equivalent access on the host. The image does not modify DHCP or
 partition disks; Calamares performs interactive installation later.
 
 --build needs Debian mirror connectivity and significant free disk space.
-ISO output: out/nexus-installer/dist/nexus-13.8.0-{gnome,headless}-amd64-0.1.0-alpha1.iso
+ISO output base: out/nexus-installer/dist/nexus-13.8.0-{gnome,headless}-amd64-0.1.0-alpha1.iso
+ISO output development: ...-0.1.0-alpha2-development.iso
+Development requires prebuilt local web/nexus-web/dist assets (npm ci && npm run build).
+It includes Recovery, Core, Helper, Auth, Web and profile-specific login UX.
+Auth, Helper and SMART probing remain opt-in; no installed Nexus APT feed yet.
 The headless variant contains no GNOME or Calamares and uses a Debian Installer boot entry.
 SSH is deliberately not installed or enabled by Nexus headless; use its local console.
 Only the upstream Debian Installer asks for users and partitioning.
@@ -105,6 +132,19 @@ check() {
   test -f "$HERE/packaging/versions.env"
   test -f "$HERE/package-lists/$PROFILE_LIST"
   test -f "$HERE/package-lists/firmware.list.chroot"
+  if [ "$BUNDLE" = development ]; then
+    for module in nexus-core nexus-helper nexus-auth; do
+      test -x "$REPO/services/$module/packaging/build-deb.sh" || {
+        echo "Missing executable $module packaging script" >&2; exit 2;
+      }
+    done
+    test -x "$REPO/web/nexus-web/packaging/build-deb.sh"
+    test -s "$REPO/web/nexus-web/dist/index.html" || {
+      echo 'Development ISO needs compiled Glass assets. Run: (cd web/nexus-web && npm ci --no-audit --no-fund && npm run build)' >&2
+      exit 2
+    }
+    test -d "$REPO/web/nexus-web/dist/assets"
+  fi
   printf 'OK: Nexus source and local packaging tools available\n'
 }
 
@@ -113,6 +153,9 @@ prepare() {
   mkdir -p "$LIVE/config/packages.chroot" "$LIVE/config/package-lists" "$LIVE/config/hooks/live" "$LIVE/config/includes.chroot/etc" "$DIST"
   # Prevent old Debian package revisions from being included in SHA256SUMS.
   rm -f "$DIST"/nexus-recovery_*.deb "$DIST"/nexus-welcome_*.deb "$DIST"/nexus-headless_*.deb
+  if [ "$BUNDLE" = development ]; then
+    rm -f "$DIST"/nexus-core_*.deb "$DIST"/nexus-helper_*.deb "$DIST"/nexus-auth_*.deb "$DIST"/nexus-web_*.deb
+  fi
   "$REPO/services/nexus-recovery/packaging/build-deb.sh" "$DIST"
   if [ "$PROFILE" = gnome ]; then
     "$HERE/packages/nexus-welcome/build-deb.sh" "$DIST"
@@ -122,6 +165,19 @@ prepare() {
   find "$LIVE/config/packages.chroot" -maxdepth 1 -name 'nexus-*.deb' -type f -delete
   cp "$DIST/nexus-recovery_${NEXUS_RECOVERY_VERSION}_all.deb" "$LIVE/config/packages.chroot/"
   cp "$DIST/$PROFILE_PACKAGE" "$LIVE/config/packages.chroot/"
+  if [ "$BUNDLE" = development ]; then
+    "$REPO/services/nexus-core/packaging/build-deb.sh" "$DIST"
+    "$REPO/services/nexus-helper/packaging/build-deb.sh" "$DIST"
+    "$REPO/services/nexus-auth/packaging/build-deb.sh" "$DIST"
+    "$REPO/web/nexus-web/packaging/build-deb.sh" "$DIST"
+    for module in core helper auth web; do
+      name="NEXUS_${module^^}_VERSION"
+      ver="${!name}"
+      cp "$DIST/nexus-$module"_"${ver}"_all.deb "$LIVE/config/packages.chroot/"
+    done
+    # Audit each exact staged archive before any privileged live-build work.
+    python3 "$HERE/qa/package_audit.py" "$LIVE/config/packages.chroot/"*.deb > "$WORKDIR/DEV-PACKAGE-AUDIT.json"
+  fi
   # Remove stale GNOME/headless lists before applying the selected variant.
   find "$LIVE/config/package-lists" -maxdepth 1 -name '*.list.chroot' -type f -delete
   cp "$HERE/package-lists/$PROFILE_LIST" "$LIVE/config/package-lists/"
@@ -134,6 +190,7 @@ VERSION="$VERSION"
 DEBIAN_BASELINE="$BASELINE"
 DEBIAN_CODENAME="trixie"
 NEXUS_INSTALL_PROFILE="$PROFILE"
+NEXUS_BUNDLE="$BUNDLE"
 # Debian repositories are rolling point-release updates; this baseline does
 # not imply that package versions remain pinned to a November 2026 snapshot.
 EOF
@@ -142,11 +199,15 @@ Project Nexus installer
 Target: Debian $BASELINE (trixie), amd64, $PROFILE_LABEL
 Profile: $PROFILE
 Nexus components: nexus-recovery $NEXUS_RECOVERY_VERSION, $PROFILE_PACKAGE
+Development bundle: $BUNDLE (Core $NEXUS_CORE_VERSION, Helper $NEXUS_HELPER_VERSION, Auth $NEXUS_AUTH_VERSION, Web $NEXUS_WEB_VERSION if selected)
 Output target: $ISO_NAME
 Stage: configuration prepared; ISO is not built until --build succeeds.
 Safety: upstream Debian installer manages all disk selections and confirmations.
 EOF
-  (cd "$DIST" && sha256sum ./*.deb > SHA256SUMS)
+  # Hash only the packages actually going into this profile, not stale artifacts
+  # from a previous build/profile sharing the output directory.
+  (cd "$LIVE/config/packages.chroot" && sha256sum ./*.deb > "$DIST/SHA256SUMS-$PROFILE-$BUNDLE")
+  printf '%s\n' "$VERSION" > "$DIST/nexus-$PROFILE-$BUNDLE-version.txt"
   printf '\nPrepared offline installer inputs at %s\n' "$WORKDIR"
   printf 'Nexus packages:\n'; ls -lh "$DIST/"*.deb
   printf 'To create ISO on Ubuntu 26.04: %s --build --profile %s (Docker required)\n' "$0" "$PROFILE"
@@ -190,7 +251,7 @@ container_build() {
     --env NEXUS_WORKDIR=/nexus-work \
     --env DEBIAN_FRONTEND=noninteractive \
     --workdir /nexus-src \
-    "$img" /nexus-src/installer/build-iso.sh --build-native --profile "$PROFILE"
+    "$img" /nexus-src/installer/build-iso.sh --build-native --profile "$PROFILE" --bundle "$BUNDLE"
   # A successful Docker exit is not proof of an ISO. Fail closed if no file,
   # checksum or structural evidence was actually produced.
   if [ ! -f "$DIST/$ISO_NAME" ] || [ ! -f "$DIST/$ISO_NAME.sha256" ] || [ ! -f "$DIST/$ISO_NAME.qa.json" ]; then
