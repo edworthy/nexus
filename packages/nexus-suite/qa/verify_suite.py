@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""Read-only forensic audit of one all-in-one Nexus Debian package."""
+from __future__ import annotations
+import argparse
+import hashlib
+from io import BytesIO
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tarfile
+
+EXPECTED_MODULES = {
+    "nexus-recovery", "nexus-core", "nexus-helper", "nexus-auth",
+    "nexus-web", "nexus-welcome",
+}
+EXPECTED_CONF = {
+    "etc/nexus-recovery/config.json", "etc/nexus-recovery/images.json",
+    "etc/nexus-core/config.json", "etc/nexus-helper/config.json",
+    "etc/nexus-auth/config.json", "etc/xdg/autostart/nexus-welcome.desktop",
+    "etc/firefox/policies/policies.json",
+}
+REQUIRED_FILES = {
+    "usr/lib/nexus-recovery/nexus_recovery.py",
+    "usr/lib/nexus-core/nexus_core.py",
+    "usr/lib/nexus-core/nexus_network.py",
+    "usr/lib/nexus-core/nexus_telemetry.py",
+    "usr/lib/nexus-core/nexus_disks.py",
+    "usr/lib/nexus-core/nexus_disk_probe.py",
+    "usr/lib/nexus-auth/nexus_auth.py",
+    "usr/lib/nexus-helper/nexus_helper.py",
+    "usr/bin/nexus-suite-setup",
+    "usr/bin/nexus-auth-setup",
+    "usr/share/nexus-web/index.html",
+    "usr/share/applications/nexus-console.desktop",
+    "usr/share/nexus/welcome/index.html",
+    "usr/share/doc/nexus-suite/component-versions.json",
+    "lib/systemd/system/nexus-recovery.service",
+    "lib/systemd/system/nexus-core.service",
+    "lib/systemd/system/nexus-auth.service",
+    "lib/systemd/system/nexus-helper.service",
+    "lib/systemd/system/nexus-disk-probe.service",
+    "lib/systemd/system/nexus-disk-probe.timer",
+}
+NEXUS_SERVICES = ("nexus-recovery.service", "nexus-core.service",
+                  "nexus-auth.service", "nexus-helper.service",
+                  "nexus-disk-probe.service")
+
+
+def output(*command: str) -> bytes:
+    return subprocess.check_output(command)
+
+
+def tar_members(raw: bytes) -> dict[str, tuple[tarfile.TarInfo, bytes | None]]:
+    result = {}
+    with tarfile.open(fileobj=BytesIO(raw), mode="r:") as archive:
+        for item in archive.getmembers():
+            name = item.name.removeprefix("./").rstrip("/")
+            if name in result and item.isfile():
+                raise ValueError("Duplicate archive file " + name)
+            stream = archive.extractfile(item) if item.isfile() else None
+            result[name] = (item, stream.read() if stream else None)
+    return result
+
+
+def inspect(package: Path, component_audit: dict | None = None) -> dict:
+    package = Path(package)
+    if output("dpkg-deb", "-f", str(package), "Package").decode().strip() != "nexus-suite":
+        raise ValueError("Incorrect Debian package")
+    version = output("dpkg-deb", "-f", str(package), "Version").decode().strip()
+    if output("dpkg-deb", "-f", str(package), "Architecture").decode().strip() != "all":
+        raise ValueError("Expected architecture-independent package")
+    deps = output("dpkg-deb", "-f", str(package), "Depends").decode()
+    if "firefox-esr" not in deps or "python3" not in deps or "openssl" not in deps:
+        raise ValueError("Missing clean-Debian installation dependency")
+    for forbidden in ("libreoffice", "gnome-core", "task-gnome-desktop"):
+        if forbidden in deps:
+            raise ValueError("Unwanted heavy desktop dependency " + forbidden)
+    conflict = output("dpkg-deb", "-f", str(package), "Conflicts").decode()
+    if not all(pkg in conflict for pkg in EXPECTED_MODULES):
+        raise ValueError("Consolidated package must not overlap modular packages")
+
+    data = tar_members(output("dpkg-deb", "--fsys-tarfile", str(package)))
+    control = tar_members(output("dpkg-deb", "--ctrl-tarfile", str(package)))
+    missing = REQUIRED_FILES - set(data)
+    if missing:
+        raise ValueError("Missing component payload: " + repr(sorted(missing)))
+    if any(name.endswith(".deb") for name in data):
+        raise ValueError("No nested Debian packages allowed")
+    for name, (member, _) in data.items():
+        if member.issym() or member.islnk() or member.isdev() or member.mode & 0o6000:
+            raise ValueError("Unsafe member in suite: " + name)
+        if name.endswith(("https.key", "bootstrap.token", "auth.sqlite3", "state.sqlite3")):
+            raise ValueError("No per-install secret/state may be packaged: " + name)
+    conf = set(control["conffiles"][1].decode().splitlines())
+    if conf != {"/" + name for name in EXPECTED_CONF}:
+        raise ValueError("Suite /etc conffiles mismatch: " + repr(sorted(conf)))
+    observed_etc = {n for n, (m, _) in data.items() if n.startswith("etc/") and m.isfile()}
+    if observed_etc != EXPECTED_CONF:
+        raise ValueError("Unexpected /etc package payload")
+
+    policy = json.loads(data["etc/firefox/policies/policies.json"][1])
+    hp = policy.get("policies", {}).get("Homepage", {})
+    if (hp.get("URL") != "https://127.0.0.1:8768/console/" or
+            hp.get("StartPage") != "homepage" or hp.get("Locked") is not False):
+        raise ValueError("Wrong Firefox local Console homepage")
+    setup = data["usr/bin/nexus-suite-setup"][1].decode()
+    if "systemctl enable --now nexus-auth.service" not in setup or "nexus-auth-setup" not in setup:
+        raise ValueError("Missing local owner setup path")
+    if data["usr/bin/nexus-suite-setup"][0].mode & 0o111 == 0:
+        raise ValueError("Setup helper not executable")
+
+    for unit in NEXUS_SERVICES:
+        raw = data["lib/systemd/system/" + unit][1].decode()
+        if "127.0.0.1" in raw:
+            continue
+        if unit in ("nexus-core.service", "nexus-auth.service", "nexus-recovery.service"):
+            # Loopback binding is defined in their config JSON, not unit text.
+            if unit == "nexus-core.service":
+                config = json.loads(data["etc/nexus-core/config.json"][1])
+                if config["bind_host"] != "127.0.0.1":
+                    raise ValueError("Core not bound to localhost")
+            if unit == "nexus-auth.service":
+                config = json.loads(data["etc/nexus-auth/config.json"][1])
+                if config["bind_host"] != "127.0.0.1":
+                    raise ValueError("Auth not bound to localhost")
+            if unit == "nexus-recovery.service":
+                config = json.loads(data["etc/nexus-recovery/config.json"][1])
+                if config["admin_host"] != "127.0.0.1":
+                    raise ValueError("Recovery not bound to localhost")
+    post = control["postinst"][1].decode()
+    if "deb-systemd-invoke start nexus-core.service nexus-recovery.service" not in post:
+        raise ValueError("Core/Recovery first-install startup missing")
+    if "try-restart nexus-auth.service" not in post:
+        raise ValueError("Active Auth upgrade restart missing")
+    for bad in ("deb-systemd-invoke start nexus-auth", "systemctl enable --now",
+                "start nexus-helper", "start nexus-disk-probe", "rm -rf",
+                "mkfs.", "wipefs", "parted "):
+        if bad in post:
+            raise ValueError("Unsafe automatic postinstall action: " + bad)
+    for part in ("postinst", "prerm", "postrm"):
+        if any(bad in control[part][1].decode() for bad in ("rm -rf", "wipefs", "mkfs.", "parted ")):
+            raise ValueError("Destructive maintainer script " + part)
+    versions = json.loads(data["usr/share/doc/nexus-suite/component-versions.json"][1])
+    if set(versions) != EXPECTED_MODULES:
+        raise ValueError("Incorrect packaged module set")
+    if component_audit:
+        if component_audit.get("status") != "pass":
+            raise ValueError("Component audit did not pass")
+        source = {x["package"]: x["version"] for x in component_audit.get("packages", [])}
+        if source != versions:
+            raise ValueError("Component provenance mismatch")
+    return {
+        "result": "nexus_suite_archive_integrity_and_policy_verified",
+        "validation_level": "archive_only_clean_system_install_not_yet_verified",
+        "version": version,
+        "package": package.name,
+        "bytes": package.stat().st_size,
+        "sha256": hashlib.sha256(package.read_bytes()).hexdigest(),
+        "modules": versions,
+        "firefox_homepage": hp["URL"],
+        "auto_services": ["nexus-core.service", "nexus-recovery.service"],
+        "opt_in_services": ["nexus-auth.service", "nexus-helper.service",
+                            "nexus-disk-probe.timer"],
+        "ready_for_production": False,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("deb", type=Path)
+    parser.add_argument("--components", type=Path)
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    try:
+        result = inspect(args.deb,
+                         json.loads(args.components.read_text()) if args.components else None)
+    except (OSError, KeyError, ValueError, subprocess.CalledProcessError, tarfile.TarError) as exc:
+        print("SUITE AUDIT FAILED: " + str(exc), file=sys.stderr)
+        return 1
+    report = json.dumps(result, indent=2, sort_keys=True) + "\n"
+    if args.output:
+        args.output.write_text(report)
+    print(report, end="")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

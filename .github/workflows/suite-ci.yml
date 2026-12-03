@@ -1,0 +1,106 @@
+name: Nexus Suite — one-file Debian 13 install package
+
+on:
+  push:
+    branches:
+      - build/nexus-suite-deb
+    paths:
+      - '.github/workflows/suite-ci.yml'
+      - 'packages/nexus-suite/**'
+      - 'installer/packaging/versions.env'
+  pull_request:
+    paths:
+      - 'packages/nexus-suite/**'
+      - '.github/workflows/suite-ci.yml'
+      - 'installer/packaging/versions.env'
+      - 'services/nexus-core/**'
+      - 'services/nexus-recovery/**'
+      - 'services/nexus-auth/**'
+      - 'services/nexus-helper/**'
+      - 'web/nexus-web/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test-suite:
+    name: Build genuine Nexus Suite DEB and test on disposable Debian 13
+    runs-on: ubuntu-26.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 22 for Glass asset build
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/nexus-web/package-lock.json
+
+      - name: Compile and test existing Nexus features
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile packages/nexus-suite/packaging/assemble.py packages/nexus-suite/qa/verify_suite.py
+          bash -n packages/nexus-suite/build-deb.sh
+          python3 -m unittest discover -s services/nexus-core/tests -v
+          python3 -m unittest discover -s services/nexus-auth/tests -v
+          python3 -m unittest discover -s services/nexus-recovery/tests -v
+          (cd web/nexus-web && npm ci --no-audit --no-fund && npm run typecheck && npm test && npm run build)
+
+      - name: Build one-file package with full module and Debian policy audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash packages/nexus-suite/build-deb.sh out/nexus-suite
+          DEB=out/nexus-suite/nexus-suite_0.1.0~alpha3-1_all.deb
+          test -s "$DEB"
+          test -s "$DEB.qa.json"
+          (cd out/nexus-suite && sha256sum -c nexus-suite_0.1.0~alpha3-1_all.deb.sha256)
+          dpkg-deb -f "$DEB" Package Version Depends
+          python3 packages/nexus-suite/qa/verify_suite.py "$DEB"
+
+      - name: Rebuild independently and require identical Debian package bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash packages/nexus-suite/build-deb.sh out/nexus-suite-repeated
+          cmp out/nexus-suite/nexus-suite_0.1.0~alpha3-1_all.deb out/nexus-suite-repeated/nexus-suite_0.1.0~alpha3-1_all.deb
+
+      - name: APT install in disposable Debian 13 container
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo systemctl start docker
+          docker info >/dev/null 2>&1 || sudo docker info
+          sudo docker run --rm \
+            --mount "type=bind,source=$PWD/out/nexus-suite,target=/nexus-deb,readonly" \
+            --env DEBIAN_FRONTEND=noninteractive \
+            debian:trixie \
+            sh -ec '
+              apt-get update
+              apt-get install -y --no-install-recommends /nexus-deb/nexus-suite_0.1.0~alpha3-1_all.deb
+              dpkg-query -W -f="\${Status} \${Version}\n" nexus-suite | grep -q "install ok installed 0.1.0~alpha3-1"
+              dpkg-query -W -f="\${Status}\n" firefox-esr | grep -q "install ok installed"
+              test -f /usr/share/nexus-web/index.html
+              test -f /etc/firefox/policies/policies.json
+              test -f /lib/systemd/system/nexus-core.service
+              test -x /usr/bin/nexus-suite-setup
+              test -f /usr/share/doc/nexus-suite/component-versions.json
+              python3 -c "import json; p=json.load(open(\"/etc/firefox/policies/policies.json\")); assert p[\"policies\"][\"Homepage\"][\"URL\"] == \"https://127.0.0.1:8768/console/\""
+              ! dpkg-query -W -f="\${Status}" nexus-core 2>/dev/null | grep -q "install ok installed"
+              echo "Disposable Debian 13 APT installation passed."
+            '
+
+      - name: Upload one-file Debian package, checksum and source audit
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-suite-debian13-prealpha3
+          path: |
+            out/nexus-suite/nexus-suite_0.1.0~alpha3-1_all.deb
+            out/nexus-suite/nexus-suite_0.1.0~alpha3-1_all.deb.sha256
+            out/nexus-suite/nexus-suite_0.1.0~alpha3-1_all.deb.qa.json
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0

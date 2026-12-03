@@ -1,0 +1,37 @@
+Nexus Suite - Debian 13.8/Trixie pre-alpha3
+
+This all-in-one package installs the functional Nexus modules implemented so
+far; it is not a verified backup, recovery or drive pooling product.
+
+After apt installs the package:
+    sudo nexus-suite-setup
+
+The above starts the loopback-only HTTPS gateway and prompts for a new local
+owner username and password (at least 14 characters). No default credentials
+or TLS private key ship inside the DEB. If the token expires, restart the
+nexus-auth service and repeat setup. You must verify and explicitly trust the
+locally generated self-signed certificate in Firefox.
+
+Open on the same machine: https://127.0.0.1:8768/console/
+Firefox ESR has a user-editable, system-wide Nexus Console homepage.
+The Nexus Glass Console desktop launcher is also included.
+
+Core API: http://127.0.0.1:8767/
+Recovery status: http://127.0.0.1:8765/
+No public or LAN bind, SSH setup, disk format, SMART self-test or backup job.
+
+The optional root helper (nexus-helper.service) and root SMART sampling timer
+(nexus-disk-probe.timer) are disabled; don't enable them without reviewing
+their security and hardware acceptance documentation.
+
+Upgrades: apt install ./nexus-suite_<new-version>_all.deb. This replaces
+program files through dpkg and retains /etc/nexus-* conffiles and systemd
+StateDirectory data. Back up important state first and review apt transactions.
+Do not mix this consolidated package with the previous modular nexus-*.deb
+packages; migrating from modular installation is not validated.
+
+To remove: sudo apt remove nexus-suite
+Removal does not erase user data, Core databases, recovery images, accounts,
+audit history or TLS secrets. Purge removes package-managed conffiles only.
+
+This pre-alpha has no installed-machine or data-recovery production sign-off.
