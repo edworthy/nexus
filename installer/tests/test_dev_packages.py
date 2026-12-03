@@ -15,6 +15,7 @@ VERSIONS = '\n'.join([
     'NEXUS_AUTH_VERSION=0.1.0-5',
     'NEXUS_WEB_VERSION=0.1.0-4',
     'NEXUS_WELCOME_VERSION=0.1.0-1',
+    'NEXUS_WELCOME_DEV_VERSION=0.1.0-2',
     'NEXUS_HEADLESS_VERSION=0.1.0-1',
 ])
 BASE = {
@@ -26,7 +27,7 @@ BASE = {
 }
 def fixture(profile='gnome'):
     content = []
-    for name, version in {**BASE, ('nexus-welcome' if profile=='gnome' else 'nexus-headless'):'0.1.0-1'}.items():
+    for name, version in {**BASE, ('nexus-welcome' if profile=='gnome' else 'nexus-headless'):('0.1.0-2' if profile=='gnome' else '0.1.0-1')}.items():
         content.append(f'Package: {name}\nStatus: install ok installed\nVersion: {version}\n')
     return '\n'.join(content)
 
