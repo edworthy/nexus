@@ -2,7 +2,7 @@
 # Build ONE Debian-owned Nexus package from separately audited modules.
 # Build-only: no host package installation, service activation or disk writes.
 set -eu
-ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../../.." && pwd)
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 DEST=${1:-"$ROOT/out/nexus-suite"}
 . "$ROOT/installer/packaging/versions.env"
 export SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH:-$NEXUS_BUILD_EPOCH}
