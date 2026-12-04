@@ -142,7 +142,7 @@ def account_remove(share: str, confirmation: str) -> dict:
     name = user_name(_manifest_share(share)["user"])
     if confirmation != f"REMOVE SMB USER {name}":
         raise AccessError("Explicit account-removal confirmation required")
-    _run(["/usr/bin/pdbedit", "-c", str(runtime().CONFIG), "-x", "-u", name])
+    _run(["/usr/bin/pdbedit", "--configfile=" + str(runtime().CONFIG), "-x", "-u", name])
     # Never delete an existing Unix account automatically.
     return {"status": "samba_login_removed", "username": name,
             "unix_account_removed": False, "shares_deleted": False}
