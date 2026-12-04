@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Build the current Nexus Suite from this checkout; never installs it.
+set -euo pipefail
+
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+cd "$ROOT"
+
+if (( EUID == 0 )); then
+  printf 'Run as your normal user; do not use sudo to build the DEB.\n' >&2
+  exit 2
+fi
+for required in bash node npm python3 dpkg-deb sha256sum; do
+  command -v "$required" >/dev/null 2>&1 || {
+    printf 'Missing build dependency: %s\n' "$required" >&2
+    exit 2
+  }
+done
+
+. installer/packaging/versions.env
+VERSION="$NEXUS_SUITE_VERSION"
+if [[ ! "$VERSION" =~ ^[0-9A-Za-z.+~:-]+$ ]]; then
+  printf 'Unsafe Debian version value in version manifest\n' >&2
+  exit 2
+fi
+OUT="$ROOT/out/nexus-suite"
+DEB="$OUT/nexus-suite_${VERSION}_all.deb"
+
+printf '[1/4] Running Nexus Core, Auth and Recovery tests...\n'
+python3 -m unittest discover -s services/nexus-core/tests -v
+python3 -m unittest discover -s services/nexus-auth/tests -v
+python3 -m unittest discover -s services/nexus-recovery/tests -v
+
+printf '[2/4] Building and testing Classic Glass (locked npm dependencies)...\n'
+(
+  cd web/nexus-web
+  npm ci --no-audit --no-fund
+  npm run typecheck
+  npm test
+  npm run build
+)
+
+printf '[3/4] Building one audited Nexus Suite Debian package...\n'
+bash packages/nexus-suite/build-deb.sh "$OUT"
+
+printf '[4/4] Verifying archive policy and checksum...\n'
+python3 packages/nexus-suite/qa/verify_suite.py "$DEB" >/dev/null
+(
+  cd "$OUT"
+  sha256sum -c -- "nexus-suite_${VERSION}_all.deb.sha256"
+)
+
+printf '\nBuilt and verified: %s\n' "$DEB"
+printf 'For installation on a TEST Debian 13 system, first preview the transaction:\n'
+printf '  sudo apt -s install ./nexus-suite_%s_all.deb\n' "$VERSION"
+printf 'Run the above command from the output folder; back up existing Nexus state first.\n'
+printf 'This build script does not install anything or modify running services.\n'
