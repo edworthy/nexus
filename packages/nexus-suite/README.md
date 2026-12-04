@@ -2,7 +2,7 @@
 
 This single Debian package combines the current Nexus Core, Recovery, HTTPS Auth, Secure Helper, compiled Classic Glass Console and Welcome into a genuine dpkg-owned `.deb`, without installing nested packages or preconfigured credentials.
 
-**Current source revision (candidate; package build awaiting validation):** `nexus-suite_0.1.0~alpha3-8_all.deb` — B011 read-only exact-target/free-space review (no repository or share setup). Other included components are Core `0.1.0-9`, Auth `0.1.0-6`, Web `0.1.0-6`. All are pre-alpha; the current release does **not** implement working UrBackup jobs, an approved backup repository, active SMB shares, Drive Extender or Guardian replication.
+**Current source revision (candidate; package build awaiting validation):** `nexus-suite_0.1.0~alpha3-8_all.deb` — B011 read-only SMB planning and explicitly staged, inactive previews (no active share or repository). Other included components are Core `0.1.0-9`, Auth `0.1.0-6`, Web `0.1.0-6`. All are pre-alpha; the current release does **not** implement working UrBackup jobs, an approved backup repository, active SMB shares, Drive Extender or Guardian replication.
 
 ## Build one DEB locally
 
