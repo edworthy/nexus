@@ -74,7 +74,10 @@ def preview_config(plan: dict) -> str:
     share, user, mount = (plan.get("share_name"),
                           plan.get("username"), plan.get("target_mountpoint"))
     if (not isinstance(share, str) or not SAFE_NAME.fullmatch(share) or
-            not isinstance(user, str) or not re.fullmatch(
+            share.lower() in {"global", "homes", "printers", "print$", "ipc$", "admin$"} or
+            not isinstance(user, str) or user.lower() in {
+                "root", "nobody", "guest", "daemon", "bin", "sys", "lp", "www-data"
+            } or not re.fullmatch(
                 r"[a-z][a-z0-9_-]{2,31}", user, re.ASCII
             ) or not isinstance(mount, str) or len(mount) > 255 or
             not SAFE_MOUNT.fullmatch(mount) or any(
