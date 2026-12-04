@@ -89,20 +89,81 @@ class SMBRuntimeTests(unittest.TestCase):
             with self.assertRaises(live.SmbError):
                 live.activate("ENABLE NEXUS SMB ON PRIVATE LAN")
 
-    def test_activate_rejects_unverified_acl_before_service_control(self):
-        data = {"shares": [{"name": "PrivateBackups", "user": "backupuser"}],
-                "interface": "eth0", "bind_address": "10.0.0.8"}
-        access = SimpleNamespace(check_acl=lambda _: {"mounted_root_has_entry": False})
+    def test_credential_and_acl_verification(self):
+        data = {"shares": [{"name": "PrivateBackups", "user": "backupuser"}]}
         user = SimpleNamespace(pw_uid=999, pw_shell="/usr/sbin/nologin")
+        access = SimpleNamespace(user_name=lambda name: name,
+                                 check_acl=lambda _: {"mounted_root_has_entry": True})
+        for flags, allowed in (("U", True), ("UX", True), ("UD", False),
+                               ("UN", False), ("UL", False), ("W", False)):
+            output = f"Unix username: backupuser\nAccount Flags: [{flags} ]\n"
+            with self.subTest(flags=flags), \
+                 patch.object(live.pwd, "getpwnam", return_value=user), \
+                 patch.object(live, "_load_neighbor", return_value=access), \
+                 patch.object(live, "run", return_value=output) as run:
+                if allowed:
+                    live.verify_access(data)
+                else:
+                    with self.assertRaises(live.SmbError):
+                        live.verify_access(data)
+                run.assert_called_once_with(["/usr/bin/pdbedit",
+                    "--configfile=" + str(live.CONFIG), "-L", "-v", "-u", "backupuser"])
+
+    def test_access_rejects_missing_or_wrong_account_and_acl(self):
+        data = {"shares": [{"name": "PrivateBackups", "user": "backupuser"}]}
+        user = SimpleNamespace(pw_uid=999, pw_shell="/usr/sbin/nologin")
+        access = SimpleNamespace(user_name=lambda name: name,
+                                 check_acl=lambda _: {"mounted_root_has_entry": False})
+        for output in ("", "Unix username: other\nAccount Flags: [U]\n",
+                       "Unix username: backupuser\nAccount Flags: [U]\n"):
+            with self.subTest(output=output), \
+                 patch.object(live.pwd, "getpwnam", return_value=user), \
+                 patch.object(live, "_load_neighbor", return_value=access), \
+                 patch.object(live, "run", return_value=output):
+                with self.assertRaises(live.SmbError):
+                    live.verify_access(data)
+
+    def test_activation_rejects_failed_start_preflight(self):
         with patch.object(live.os, "geteuid", return_value=0), \
-             patch.object(live, "_load_manifest", return_value=data), \
-             patch.object(live, "verify_installed", return_value={"verified": True}), \
-             patch.object(live.subprocess, "run", return_value=SimpleNamespace(returncode=1)), \
-             patch.object(live.pwd, "getpwnam", return_value=user), \
-             patch.object(live, "_load_neighbor", return_value=access), \
-             patch.object(live, "run", return_value="backupuser:1000:Guest"):
+             patch.object(live, "_load_manifest", return_value={"shares": []}), \
+             patch.object(live, "verify_installed", side_effect=live.SmbError("ACL")), \
+             patch.object(live, "run") as run:
             with self.assertRaises(live.SmbError):
                 live.activate("ENABLE NEXUS SMB ON PRIVATE LAN")
+            run.assert_not_called()
+
+    def test_guard_stops_service_on_invalid_listener_or_malformed_manifest(self):
+        for error in (live.SmbError("listener"), KeyError("manifest")):
+            with self.subTest(error=error), \
+                 patch.object(live.os, "geteuid", return_value=0), \
+                 patch.object(live, "verify_installed", return_value={
+                     "shares": 1, "bind_address": "10.0.0.8"}), \
+                 patch.object(live, "verify_listeners", side_effect=error), \
+                 patch.object(live, "shutdown_smb") as stop:
+                with self.assertRaisesRegex(live.SmbError, "Guard stopped"):
+                    live.guard()
+                stop.assert_called_once_with()
+
+    def test_guard_does_not_claim_successful_shutdown_if_stop_failed(self):
+        with patch.object(live.os, "geteuid", return_value=0), \
+             patch.object(live, "verify_installed", side_effect=KeyError("manifest")), \
+             patch.object(live, "shutdown_smb", side_effect=live.SmbError("stop failed")):
+            with self.assertRaisesRegex(live.SmbError, "shutdown is not confirmed"):
+                live.guard()
+
+    def test_shutdown_attempts_all_operations_after_failure(self):
+        calls = []
+        def invoke(argv, **kwargs):
+            calls.append(argv[1:])
+            if len(calls) == 1:
+                raise live.SmbError("stop failed")
+            return ""
+        with patch.object(live, "run", side_effect=invoke):
+            with self.assertRaisesRegex(live.SmbError, "not be fully confirmed"):
+                live.shutdown_smb()
+        self.assertEqual(calls, [
+            ["stop", live.SERVICE], ["stop", "nexus-smb-guard.timer"],
+            ["disable", live.SERVICE], ["disable", "nexus-smb-guard.timer"]])
 
     def test_activation_requires_exact_consent(self):
         with patch.object(live, "_load_manifest", side_effect=AssertionError("unexpected")):
