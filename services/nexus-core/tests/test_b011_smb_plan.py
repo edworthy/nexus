@@ -131,10 +131,14 @@ class B011SambaPlanTests(unittest.TestCase):
     def test_forged_automatic_approval_is_never_accepted(self):
         forged = {**BASE, 'mounts': [{**BASE['mounts'][0],
                  'eligible_for_automated_backup': True}]}
-        result = plan(forged)
-        self.assertEqual(result['status'], 'blocked')
-        self.assertIn('untrusted_automatic_backup_approval', result['warnings'])
-        self.assertFalse(result['automatic_configuration_approved'])
+        with self.assertRaises(ValueError):
+            plan(forged)
+        # Malformed, non-object entries are equally rejected before review.
+        with self.assertRaises(ValueError):
+            plan({**BASE, 'mounts': [None]})
+        with self.assertRaises(ValueError):
+            plan({**BASE, 'mounts': [{**BASE['mounts'][0],
+                 'operator_must_verify_independent_disk': False}]})
 
     def test_cli_json_dry_run_and_blocked_exit(self):
         local = planner._mount_module()
