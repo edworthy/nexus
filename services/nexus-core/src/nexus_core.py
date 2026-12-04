@@ -49,6 +49,13 @@ if _disk_spec is None or _disk_spec.loader is None:
 _disk_module = module_from_spec(_disk_spec)
 _disk_spec.loader.exec_module(_disk_module)
 disk_inventory = _disk_module.inventory
+_backup_path = Path(__file__).with_name('nexus_backup_targets.py')
+_backup_spec = spec_from_file_location('_nexus_backup_targets', _backup_path)
+if _backup_spec is None or _backup_spec.loader is None:
+    raise RuntimeError('Nexus backup target inspection module missing')
+_backup_module = module_from_spec(_backup_spec)
+_backup_spec.loader.exec_module(_backup_module)
+backup_targets_inventory = _backup_module.inventory
 
 VERSION = '0.1.0-alpha.1'
 API_VERSION = 'v1'
@@ -326,6 +333,14 @@ def make_server(config: dict, recovery_probe=None, telemetry=None, network=None)
                     report = disk_inventory()
                 except (OSError, ValueError):
                     return self.json_result(503, {'error': 'disk_inventory_unavailable'}, head=head)
+                return self.json_result(200, report, head=head)
+            if url.path == '/api/v1/backup/targets':
+                if not database_status(db):
+                    return self.json_result(503, {'error': 'database_unavailable'}, head=head)
+                try:
+                    report = backup_targets_inventory()
+                except (OSError, ValueError, RuntimeError):
+                    return self.json_result(503, {'error': 'backup_targets_unavailable'}, head=head)
                 return self.json_result(200, report, head=head)
             if url.path == '/api/v1/capabilities':
                 if not database_status(db):
