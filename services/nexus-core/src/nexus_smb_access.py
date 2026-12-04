@@ -191,9 +191,16 @@ def check_acl(share: str) -> dict:
         raise AccessError("Mounted root ACL is unavailable") from exc
     expected = "rwx" if entry["access"] == "read-write" else "r-x"
     line = next((x for x in out.splitlines() if x.startswith(f"user:{name}:")), "")
+    declared = line.split(":", 2)[2].strip().split()[0] if line else ""
+    # getfacl can show a restrictive '#effective:' mask even when the nominal
+    # entry looks rwx; never approve on the nominal bits alone.
+    effective = line.split("#effective:", 1)[1].strip().split()[0] if "#effective:" in line else declared
+    has_bits = (len(effective) == 3 and
+                all(effective[index] == flag for index, flag in enumerate(expected)
+                    if flag != "-"))
     return {"status": "acl_seen_unverified" if line else "acl_missing",
             "username": name, "configured_access": entry["access"],
-            "mounted_root_has_entry": expected in line,
+            "mounted_root_has_entry": has_bits,
             "recursive_permissions_verified": False,
             "windows_permissions_verified": False}
 
