@@ -245,6 +245,7 @@ def render_config(entries: list[dict], *, interface: str, address: str) -> str:
 def _load_manifest() -> dict | None:
     if not MANIFEST.exists():
         return None
+    _private_dir(CONFIG_DIR)
     data = json.loads(_read_private(MANIFEST))
     if not isinstance(data, dict) or data.get("version") != 1:
         raise SmbError("Invalid managed Samba manifest")
