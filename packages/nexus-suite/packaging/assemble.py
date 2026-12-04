@@ -193,11 +193,29 @@ def assemble(components: Path, staging: Path, repo: Path, versions: dict[str, st
             homepage.get("StartPage") != "homepage" or
             homepage.get("Locked") is not False):
         raise ValueError("Invalid Firefox Console policy")
-    put(staging, "etc/firefox/policies/policies.json",
-        (json.dumps(policy, sort_keys=True, indent=2) + "\n").encode())
+    # Welcome 0.1.0-3 already ships a Firefox policy and console shortcut.
+    # Preserve its conffile rather than duplicate dpkg ownership; reject a
+    # mismatched URL or first-run settings before building the Suite.
+    installed_policy = staging / "etc/firefox/policies/policies.json"
+    if installed_policy.exists():
+        from_welcome = json.loads(installed_policy.read_text())
+        if from_welcome != policy:
+            raise ValueError("Welcome Firefox policy differs from the Suite's approved local policy")
+    else:
+        put(staging, "etc/firefox/policies/policies.json",
+            (json.dumps(policy, sort_keys=True, indent=2) + "\n").encode())
     conffiles.add("/etc/firefox/policies/policies.json")
-    put(staging, "usr/share/applications/nexus-console.desktop",
-        (assets / "assets/nexus-console.desktop").read_bytes())
+    # The Suite owns the final executable launcher, independent of the
+    # distribution-specific Firefox package, even if Welcome had a shortcut.
+    shortcut = staging / "usr/share/applications/nexus-console.desktop"
+    if shortcut.exists():
+        if "Exec=firefox-esr https://127.0.0.1:8768/console/" not in shortcut.read_text():
+            raise ValueError("Unexpected pre-existing Console shortcut")
+        shortcut.write_bytes((assets / "assets/nexus-console.desktop").read_bytes())
+        shortcut.chmod(0o644)
+    else:
+        put(staging, "usr/share/applications/nexus-console.desktop",
+            (assets / "assets/nexus-console.desktop").read_bytes())
     put(staging, "usr/bin/nexus-suite-setup",
         (assets / "assets/nexus-suite-setup").read_bytes(), 0o755)
     put(staging, "usr/bin/nexus-console",
