@@ -40,6 +40,15 @@ export type DiskInventory = { api_version:'v1'; source:'linux_sysfs_read_only'; 
       mount_status:string;mountpoints:string[];filesystem_source:string}>;
     smart:{status:'available'|'standby'|'unavailable';health:'passed'|'failed'|'unknown';temperature_c:number|null;reason:string};
     assignment:string;eligible_for_pool:false}> };
+export type BackupTargets = {api_version:'v1';source:'linux_mountinfo_statvfs_read_only';
+  scope:'nexus_host_local_mounts'; sampled_at:string;data_simulated:false;
+  status:'available'|'incomplete';candidate_count:number;repository_status:'not_configured';
+  smb_status:'not_configured';privileged_actions:false;note:string;
+  mounts:Array<{mountpoint:string;filesystem:string;device:string;
+    capacity_bytes:number|null;available_bytes:number|null;
+    status:'candidate_unverified'|'not_recommended';reasons:string[];
+    mount_scope:'nexus_core_process_namespace';
+    eligible_for_automated_backup:false;operator_must_verify_independent_disk:true}>};
 export type RedactedDiagnostics = { format: 'nexus-redacted-support-bundle-v1'; contains_secrets: false;
   contains_network_identifiers: false; telemetry: HostTelemetry; generated_at: string };
 
@@ -82,6 +91,7 @@ export const api = {
   capabilities: () => request<CapabilitiesReply>('private/capabilities'),
   metrics: () => request<HostTelemetry>('private/metrics'),
   disks: () => request<DiskInventory>('private/disks'),
+  backupTargets: () => request<BackupTargets>('private/backup/targets'),
   diagnostics: () => request<RedactedDiagnostics>('private/diagnostics'),
   networkLive: () => request<NetworkLive>('private/network/live'),
   networkHistory: (period: '24h'|'7d') => request<NetworkHistory>(`private/network/history/${period}`),
