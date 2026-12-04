@@ -241,17 +241,17 @@ def main(argv: list[str] | None = None) -> int:
                         help="Output machine-readable observations and warnings")
     parser.add_argument("--target", metavar="/srv/my-backup-disk",
                         help="Review one EXACT existing mountpoint; never configure or approve it")
-    parser.add_argument("--minimum-free-gib", type=int, default=10, metavar="GIB",
+    parser.add_argument("--minimum-free-gib", type=int, default=None, metavar="GIB",
                         help="Additional free-space requirement for --target (1 to 100000 GiB)")
     args = parser.parse_args(argv)
-    if args.target is None and args.minimum_free_gib != 10:
+    if args.target is None and args.minimum_free_gib is not None:
         parser.error("--minimum-free-gib requires --target")
     report = inventory()
     reviewed = None
     if args.target is not None:
         try:
             reviewed = review_target(report, args.target,
-                                     minimum_free_gib=args.minimum_free_gib)
+                                     minimum_free_gib=(10 if args.minimum_free_gib is None else args.minimum_free_gib))
         except ValueError as error:
             parser.error(str(error))
     if args.json:
