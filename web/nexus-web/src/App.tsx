@@ -3,6 +3,7 @@ import {
   api, ApiError, confidence, capabilityLabel,
   type ActivityRecord, type Capability, type Me, type UserRecord, type HostTelemetry, type NetworkLive, type NetworkHistory, type DiskInventory, type BackupTargets
 } from './api';
+import { reviewObservedTarget } from './backupReview';
 
 type Page = 'overview' | 'backups' | 'recovery' | 'storage' | 'network' | 'apps' | 'virtualisation' | 'users' | 'settings';
 type IconName = 'grid' | 'backup' | 'recovery' | 'storage' | 'network' | 'app' | 'vm' | 'users' | 'settings' | 'shield' | 'logout' | 'refresh' | 'lock' | 'moon' | 'sun' | 'alert' | 'check' | 'clock' | 'arrow' | 'server' | 'sparkles';
@@ -216,6 +217,11 @@ function NetworkPage({live,history,period,onPeriod,error,checked}:{live:NetworkL
 }
 
 function DiskInventoryPage({report,error,targets,targetError}:{report:DiskInventory|null;error:string|null;targets:BackupTargets|null;targetError:string|null}) {
+  const [selectedMount,setSelectedMount] = useState('');
+  const [minimumFreeGiB,setMinimumFreeGiB] = useState('100');
+  // A mount disappearing during refresh must never remain a selectable target.
+  const currentMount = targets?.mounts.some(mount => mount.mountpoint === selectedMount) ? selectedMount : '';
+  const review = reviewObservedTarget(targets,currentMount,minimumFreeGiB);
   const size=(n:number|null)=>n===null?'Unknown':n>=1e12?(n/1e12).toFixed(2)+' TB':(n/1e9).toFixed(1)+' GB';
   const smartLabel=(d:DiskInventory['disks'][number])=>
     d.smart.status==='standby'?'Sleeping · not probed':
@@ -265,6 +271,38 @@ function DiskInventoryPage({report,error,targets,targetError}:{report:DiskInvent
       <p className="small-muted">Checks existing Linux mounts under /mnt, /media and /srv. No disks are prepared, mounted, formatted or approved; repository and SMB sharing remain <strong>not configured</strong>. A candidate is only a suggestion to investigate.</p>
       {targets?.status==='incomplete' && <p className="small-muted">The OS root mount could not be identified. Results may be incomplete.</p>}
       {targets?.status==='available' && targets.mounts.length===0 && <p className="small-muted">No existing data mountpoints observed. Attach and mount a separate data drive before choosing a repository.</p>}
+      <section className="backup-review" aria-label="Read-only backup destination review">
+        <div className="backup-review-controls">
+          <label htmlFor="backup-target-select">Review an existing mount
+            <select id="backup-target-select" value={currentMount}
+              onChange={event=>setSelectedMount(event.target.value)} disabled={!targets?.mounts.length}>
+              <option value="">Choose a mounted location</option>
+              {targets?.mounts.map((mount,index)=>
+                <option key={mount.mountpoint+'-'+index} value={mount.mountpoint}>{mount.mountpoint}</option>)}
+            </select>
+          </label>
+          <label htmlFor="backup-min-free">Required free space (GiB)
+            <input id="backup-min-free" type="number" min="1" max="100000" step="1"
+              value={minimumFreeGiB} onChange={event=>setMinimumFreeGiB(event.target.value)}
+              inputMode="numeric"/>
+          </label>
+        </div>
+        <div className="backup-review-result" aria-live="polite">
+          <strong>{review.status==='no_selection'?'Choose a destination to review':
+            review.status==='review_required'?'Manual review required · never approved':
+            'Not recommended for backup use'}</strong>
+          {review.status!=='no_selection' && <>
+            <p className="small-muted">{review.observedAvailableBytes===null?'Capacity unavailable':
+              size(review.observedAvailableBytes)+' observed free'} · {review.minimumFreeGiB===null?'Invalid free-space requirement':
+              review.minimumFreeGiB+' GiB required'}</p>
+            {review.warnings.length>0 &&
+              <ul className="backup-review-warnings">{review.warnings.map(reason=>
+                <li key={reason}>{reason.replaceAll('_',' ')}</li>)}</ul>}
+          </>}
+          <p className="small-muted">Read-only estimate from Core; no physical disk verification, backup approval,
+            repository creation, SMB export or filesystem changes are possible here.</p>
+        </div>
+      </section>
       <div className="disk-list" aria-label="Observed backup target mountpoints">
         {targets?.mounts.map((mount,index)=><article className="disk-item" key={mount.mountpoint+'-'+index}>
           <div className="disk-heading">
