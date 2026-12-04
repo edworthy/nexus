@@ -41,7 +41,7 @@ class PackageTests(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.out = pathlib.Path(cls.tmp.name)
         subprocess.run(['sh', str(BUILD), str(cls.out)], check=True, capture_output=True)
-        cls.package = cls.out / 'nexus-core_' + CORE_VERSION + '_all.deb'
+        cls.package = cls.out / ('nexus-core_' + CORE_VERSION + '_all.deb')
         cls.data = members(output('dpkg-deb', '--fsys-tarfile', str(cls.package)))
         cls.control = members(output('dpkg-deb', '--ctrl-tarfile', str(cls.package)))
 
