@@ -79,6 +79,8 @@ def audit_package(path):
             raise ValueError('Missing Core Python service')
         if 'usr/lib/nexus-core/nexus_network.py' not in data:
             raise ValueError('Missing B009 host-network sampler')
+        if version >= '0.1.0-5' and 'usr/lib/nexus-core/nexus_backup_targets.py' not in data:
+            raise ValueError('Missing B011 read-only backup target preflight')
         if 'usr/lib/nexus-core/nexus_telemetry.py' not in data:
             raise ValueError('Missing read-only Core telemetry module')
         for script in ('postinst', 'prerm', 'postrm'):

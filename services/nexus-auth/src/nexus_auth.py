@@ -481,6 +481,38 @@ def core_disks():
         connection.close()
 
 
+def core_backup_targets():
+    """Allowlisted, read-only proxy for observed local mountpoint candidates."""
+    connection = http.client.HTTPConnection(CORE_HOST, CORE_PORT, timeout=2.0)
+    try:
+        connection.request('GET', '/api/v1/backup/targets', headers={'Host': '127.0.0.1:8767'})
+        response = connection.getresponse()
+        body = response.read(65537)
+        if (response.status != 200 or len(body) > 65536 or
+                not response.getheader('Content-Type', '').startswith('application/json')):
+            raise OSError('Core mountpoint preflight unavailable')
+        result = json.loads(body)
+        if (not isinstance(result, dict) or result.get('api_version') != 'v1' or
+                result.get('source') != 'linux_mountinfo_statvfs_read_only' or
+                result.get('scope') != 'nexus_host_local_mounts' or
+                result.get('data_simulated') is not False or
+                result.get('privileged_actions') is not False or
+                result.get('repository_status') != 'not_configured' or
+                result.get('smb_status') != 'not_configured' or
+                not isinstance(result.get('mounts'), list) or len(result['mounts']) > 128):
+            raise ValueError('Untrusted Core mountpoint preflight source')
+        for mount in result['mounts']:
+            if (not isinstance(mount, dict) or
+                    mount.get('eligible_for_automated_backup') is not False or
+                    mount.get('operator_must_verify_independent_disk') is not True):
+                raise ValueError('Unverified destination was marked as approved')
+        return result
+    except (OSError, TimeoutError, ValueError, ConnectionError, json.JSONDecodeError):
+        return None
+    finally:
+        connection.close()
+
+
 def make_server(config, store, *, tls_context):
     if config['bind_host'] != '127.0.0.1' or tls_context is None:
         raise AuthError('Nexus Auth requires localhost HTTPS')
@@ -699,6 +731,9 @@ def make_server(config, store, *, tls_context):
                 if path == '/api/v1/private/disks':
                     report = core_disks()
                     return self.respond(200, report, head=head) if report is not None else self.respond(503, {'error': 'disk_inventory_unavailable'}, head=head)
+                if path == '/api/v1/private/backup/targets':
+                    report = core_backup_targets()
+                    return self.respond(200, report, head=head) if report is not None else self.respond(503, {'error': 'backup_targets_unavailable'}, head=head)
                 if path == '/api/v1/private/metrics':
                     metrics = core_telemetry('/api/v1/metrics')
                     return self.respond(200, metrics, head=head) if metrics is not None else self.respond(503, {'error': 'metrics_unavailable'}, head=head)

@@ -26,6 +26,7 @@ REQUIRED_FILES = {
     "usr/lib/nexus-core/nexus_network.py",
     "usr/lib/nexus-core/nexus_telemetry.py",
     "usr/lib/nexus-core/nexus_disks.py",
+    "usr/lib/nexus-core/nexus_backup_targets.py",
     "usr/lib/nexus-core/nexus_disk_probe.py",
     "usr/lib/nexus-auth/nexus_auth.py",
     "usr/lib/nexus-helper/nexus_helper.py",
