@@ -1,0 +1,152 @@
+# Nexus B011 — SMB management (EXPERIMENTAL)
+
+**Status: source implementation under review, not production certified.**
+This branch provides an opt-in isolated Samba CLI workflow, offline SMB staging,
+named-user authentication, read-only/read-write ACL grants, multiple share
+definitions, rollback, a disk guard and an empty repository bootstrap.
+
+It **does not** install Samba automatically. Installing a Nexus DEB **must not**
+start or expose the SMB service. The Glass interface shows read-only
+service state and operator instructions; it cannot perform privileged actions.
+
+## Prerequisites — disposable Debian 13 test host only
+
+- A real spare mounted ext4/XFS disk **separate** from the OS physical disk.
+- Root console and a private LAN interface with an actual assigned RFC1918 IP.
+- No conflicting live system Samba daemon on TCP 445.
+- Explicit manual installation of Samba dependencies:
+
+    sudo apt install samba samba-common-bin acl iproute2 smbclient
+
+WARNING: Installing Debian's Samba package may itself start Debian's system
+smbd/nmbd services. On a **dedicated disposable test host**, check active units
+and consciously disable the conflicting system service before using Nexus.
+Do not disable an existing production Samba server just to test Nexus.
+
+## 1. Inspect and plan
+
+    nexus-backup-targets --json
+    nexus-smb-plan --target /srv/backup-drive --share PrivateBackups --user backupuser --minimum-free-gib 100 --json
+
+These are read-only. They do not prove independent physical-disk identity.
+
+## 2. Stage offline (no share yet)
+
+    sudo nexus-smb-stage stage \
+      --target /srv/backup-drive --share PrivateBackups --user backupuser \
+      --minimum-free-gib 100 --confirm 'STAGE PrivateBackups OFFLINE'
+
+The inactive preview is a root-only JSON file under
+/var/lib/nexus-smb-stage. It is NOT a Samba include. Missing, stale, or
+unsuitable storage must be refused.
+
+## 3. Prepare standalone private-LAN configuration
+
+Replace enp1s0 and 192.168.100.25 with the real assigned interface/IP:
+
+    sudo nexus-smbctl prepare \
+      --share PrivateBackups --interface enp1s0 --bind 192.168.100.25 \
+      --access read-only --confirm 'PREPARE PrivateBackups RO'
+
+For explicitly writable access, use --access read-write with the
+confirmation 'PREPARE PrivateBackups RW'. RW MUST be tested separately.
+The command checks disk separation, validates a private Samba config with
+testparm, and writes a root-only manifest/config under /etc/nexus-smb.
+**The service is still not started.** It never alters /etc/samba/smb.conf.
+
+Multiple shares can be prepared (up to 16), after separate offline staging
+for each. They must use the same private interface and IP. The service must
+be stopped before changing share definitions.
+
+## 4. Create dedicated account and grant scoped ACL
+
+    sudo nexus-smbaccess account-add \
+      --share PrivateBackups --create-unix-user \
+      --confirm 'CREATE PRIVATE SMB USER backupuser'
+
+The command prompts for the SMB password in the terminal, not in argv. It
+creates a login-disabled local Unix account if explicitly authorised and a
+separate private Samba password database.
+
+    sudo nexus-smbaccess acl-grant \
+      --share PrivateBackups \
+      --confirm 'GRANT backupuser READ-ONLY ON PrivateBackups'
+
+For RW use 'GRANT backupuser READ-WRITE ON PrivateBackups'. Nexus applies
+an ACL **only to the mounted root directory**, never recursively. Existing
+nested files, parent traversal, ACL masks and ownership require separate
+manual verification. An ACL on the mount root does NOT grant access to every
+file on the disk.
+
+## 5. Activate only after independent security review
+
+    sudo nexus-smbctl verify-installed
+    sudo nexus-smbctl activate --confirm 'ENABLE NEXUS SMB ON PRIVATE LAN'
+    sudo nexus-smbctl status
+
+This starts a separate nexus-smb.service using /etc/nexus-smb/smb.conf, and
+an opt-in five-second mount/config guard timer. SMB3 encryption, required
+signing, named-user restrictions and guest denial are specified. The
+controller checks the intended TCP 445 listener after startup; it must
+shut down if another/wildcard listener appears.
+
+The guard stops Nexus SMB if revalidation fails, but it is **polling**,
+not a zero-race guarantee. A disk unplugged between checks is a known
+acceptance risk. DO NOT use production or critical backup data until
+disconnection and fallback-path tests pass.
+
+Nexus does not change UFW/nftables, UPnP or router configuration. Verify
+LAN-only firewall rules manually before any client connection.
+
+## 6. Real client acceptance and rollback
+
+Run the scripts documented in qa/smb/README.md on a separate Linux and
+Windows test client. Record Samba config validation, guest-denial,
+read-only and writable access, reboot, disk unplug and recovery evidence.
+
+To disable access immediately:
+
+    sudo nexus-smbctl disable --confirm 'DISABLE NEXUS SMB'
+
+To remove an inactive share **definition** without deleting files/accounts:
+
+    sudo nexus-smbctl remove-share --share PrivateBackups \
+      --confirm 'REMOVE OFFLINE SHARE PrivateBackups'
+
+To restore an older saved configuration while the service is stopped:
+
+    sudo nexus-smbctl rollback --confirm 'ROLL BACK NEXUS SMB CONFIG'
+
+Account revocation:
+
+    sudo nexus-smbaccess account-disable --share PrivateBackups \
+      --confirm 'DISABLE SMB USER backupuser'
+    sudo nexus-smbaccess acl-revoke --share PrivateBackups \
+      --confirm 'REVOKE backupuser FROM PrivateBackups'
+
+These do not erase existing data or delete Unix accounts.
+
+## 7. Empty repository preparation (not a backup yet)
+
+    sudo nexus-smbrepo prepare \
+      --target /srv/backup-drive --name NexusRepository \
+      --minimum-free-gib 100 \
+      --confirm 'CREATE EMPTY REPOSITORY NexusRepository'
+
+This creates an empty, private, root-owned directory and identity marker.
+It does not format, overwrite, grant a backup daemon access, install UrBackup,
+schedule a job, or prove any restore. A nonempty repository is never
+automatically removed.
+
+## Outstanding blockers
+
+- Full successful Core/Auth/Glass/Suite DEB build and reproducibility
+- testparm/real systemd service checks on installed Debian 13
+- Existing system Samba coexistence and private interface/port testing
+- Real Windows/Linux SMB read/write/denial/guest tests
+- Reboot, unplug/replug, stale mount, disk-full and full rollback tests
+- Permission/ACL inheritance, password rotation and simultaneous shares
+- Independent end-to-end backup and metadata-preserving restore
+
+Until these pass, **B011 stays in progress**. B012 UrBackup integration is
+not authorised as complete merely because an empty repository exists.
