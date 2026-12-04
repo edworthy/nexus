@@ -46,10 +46,13 @@ describe('B011 read-only Glass backup destination review', () => {
   it('rejects untrusted or duplicate report paths', () => {
     const duplicate = {...base, mounts:[...base.mounts, ...base.mounts]};
     expect(reviewObservedTarget(duplicate, '/srv/backups', '10').status).toBe('not_recommended');
-    const blocked = {...base, mounts:[{...base.mounts[0], eligible_for_automated_backup: true as false}]};
+    const blocked = {...base, mounts:[{...base.mounts[0], eligible_for_automated_backup: true as unknown as false}]};
     expect(reviewObservedTarget(blocked, '/srv/backups', '10').warnings).toContain('mount_not_recommended');
     const unsafe = {...base, mounts:[{...base.mounts[0], mountpoint:'/srv/../etc'}]};
     expect(reviewObservedTarget(unsafe, '/srv/../etc', '10').status).toBe('not_recommended');
+    const escaped = {...base, mounts:[{...base.mounts[0], mountpoint:String.raw`/srv/evil\nline`}]};
+    expect(reviewObservedTarget(escaped, String.raw`/srv/evil\nline`, '10').warnings)
+      .toContain('invalid_selected_mount');
   });
   it('rejects missing, noninteger, negative, zero or over-limit thresholds', () => {
     for(const threshold of ['', '1.1', '-1', '0', '100001', '999999999999', 'NaN', '01e3', ' 10']) {
