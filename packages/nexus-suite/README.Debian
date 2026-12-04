@@ -13,7 +13,7 @@ nexus-auth service and repeat setup. You must verify and explicitly trust the
 locally generated self-signed certificate in Firefox.
 
 Open on the same machine: https://127.0.0.1:8768/console/
-Firefox ESR has a user-editable, system-wide Nexus Console homepage.
+Debian Firefox ESR or Ubuntu Firefox is recommended, not a hard dependency. The Nexus Console desktop shortcut chooses either available Firefox. System-wide Firefox policy offers an editable homepage.
 The Nexus Glass Console desktop launcher is also included.
 
 Core API: http://127.0.0.1:8767/
@@ -29,6 +29,12 @@ program files through dpkg and retains /etc/nexus-* conffiles and systemd
 StateDirectory data. Back up important state first and review apt transactions.
 Do not mix this consolidated package with the previous modular nexus-*.deb
 packages; migrating from modular installation is not validated.
+
+For an existing modular Nexus install: back up /etc/nexus-* and /var/lib/nexus-* first, then review:
+    sudo apt -s install ./nexus-suite_0.1.0~alpha3-2_all.deb
+The Suite conflicts with old split packages; APT may propose their removal.
+Do not proceed if APT would remove unrelated packages or you rely on
+untested migration of user data. An offline rollback backup is required.
 
 To remove: sudo apt remove nexus-suite
 Removal does not erase user data, Core databases, recovery images, accounts,
