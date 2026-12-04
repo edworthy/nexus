@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within, cleanup } from '@testing-library/react';
 import App from '../src/App';
-import { api, ApiError, type Me, type HostTelemetry, type NetworkLive, type NetworkHistory, type BackupTargets } from '../src/api';
+import { api, ApiError, type Me, type HostTelemetry, type NetworkLive, type NetworkHistory, type BackupTargets, type SmbServiceStatus } from '../src/api';
 
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 const owner:Me={username:'TestOwner',role:'owner',csrf:'test-csrf',expires:1796220000};
@@ -37,6 +37,12 @@ const targetSample:BackupTargets={
     mount_scope:'nexus_core_process_namespace',eligible_for_automated_backup:false,
     operator_must_verify_independent_disk:true}]
 };
+const smbSample:SmbServiceStatus={
+  api_version:'v1',source:'systemd_read_only',status:'inactive',enabled:false,
+  privileged_actions:false,configured_shares:'unverified',firewall_verified:false,
+  windows_linux_access_verified:false,backup_restore_verified:false,
+  note:'Service state alone is not proof of safe SMB access'
+};
 function loggedIn(me:Me=owner){
   vi.spyOn(api,'status').mockResolvedValue({setup_required:false,https:true,remote_access:false});
   vi.spyOn(api,'me').mockResolvedValue(me);
@@ -44,6 +50,7 @@ function loggedIn(me:Me=owner){
   vi.spyOn(api,'networkLive').mockResolvedValue(networkSample);
   vi.spyOn(api,'networkHistory').mockResolvedValue(historySample);
   vi.spyOn(api,'backupTargets').mockResolvedValue(targetSample);
+  vi.spyOn(api,'smbStatus').mockResolvedValue(smbSample);
   vi.spyOn(api,'capabilities').mockResolvedValue({api_version:'v1',data:[
     {id:'core',name:'Nexus Core',state:'ready_local_api',description:'Test core',actions_enabled:false,data_verified:true},
     {id:'recovery',name:'Network Recovery',state:'detected_unverified',description:'Not proven',actions_enabled:false,data_verified:false},
@@ -164,6 +171,22 @@ describe('connected Glass Console',()=>{
     expect(await screen.findByText('Not recommended for backup use')).toBeTruthy();
     expect(screen.getByText('below required free space')).toBeTruthy();
     expect(screen.queryByText('Backup configured')).toBeNull();
+  });
+  it('shows inactive SMB status without suggesting activation or verified access',async()=>{
+    loggedIn();render(<App/>);
+    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:'Drive Extender'}));
+    expect(await screen.findByText('Private SMB sharing')).toBeTruthy();
+    expect(screen.getByText('Inactive')).toBeTruthy();
+    expect(screen.getByText(/cannot install, start, stop or edit shares/)).toBeTruthy();
+  });
+  it('fails closed when local SMB state cannot be verified',async()=>{
+    loggedIn();vi.spyOn(api,'smbStatus').mockRejectedValue(new ApiError(503,'smb_status_unavailable'));
+    render(<App/>);
+    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:'Drive Extender'}));
+    expect(await screen.findByText('Private SMB sharing')).toBeTruthy();
+    expect(screen.getByText('Unavailable / unverified')).toBeTruthy();
   });
   it('never fabricates target capacity when the live Core endpoint fails',async()=>{
     loggedIn();vi.spyOn(api,'backupTargets').mockRejectedValue(new ApiError(503,'backup_targets_unavailable'));
