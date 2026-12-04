@@ -193,6 +193,10 @@ def review_target(report: dict, selected: str, *, minimum_free_gib: int = 10) ->
             selected not in (selected.strip(),) or
             not selected.startswith(ALLOW_PREFIXES) or
             os.path.normpath(selected) != selected or
+            # Backslashes are legal in some Unix filenames, but ambiguous
+            # with mountinfo's octal escapes and shell/JSON representations.
+            # Require the unescaped, exact canonical mountpoint spelling.
+            "\\" in selected or
             any(ord(ch) < 32 or ord(ch) == 127 for ch in selected)):
         raise ValueError("Select a complete, absolute /mnt, /media or /srv mountpoint")
     if type(minimum_free_gib) is not int or not 1 <= minimum_free_gib <= 100000:
