@@ -31,6 +31,7 @@ Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
 Depends: python3 (>= 3.11), systemd, init-system-helpers
 Recommends: smartmontools
+Suggests: samba, samba-common-bin, acl, iproute2
 Description: Nexus Core local API, guarded SQLite and read-only host telemetry
  Supplies a read-only, local-only versioned API and a private SQLite
  configuration schema. This alpha does not expose remote administration,
