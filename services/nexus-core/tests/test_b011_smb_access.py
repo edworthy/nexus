@@ -105,6 +105,18 @@ class SMBAccessTests(unittest.TestCase):
         self.assertEqual(invoked, [["/usr/bin/setfacl", "-x", "u:backupuser",
                                     "--", "/srv/backups"]])
 
+    def test_acl_effective_mask_must_permit_required_bits(self):
+        entry = {"user": "backupuser", "path": "/srv/backups",
+                 "access": "read-write"}
+        for acl, passing in (("user:backupuser:rwx  #effective:r--", False),
+                             ("user:backupuser:rwx  #effective:rwx", True)):
+            fake = SimpleNamespace(stdout=acl + "\n")
+            with self.subTest(effective=acl), \
+                 patch.object(access, "_acl_target", return_value=entry), \
+                 patch.object(access.subprocess, "run", return_value=fake):
+                result = access.check_acl("PrivateBackups")
+                self.assertEqual(result["mounted_root_has_entry"], passing)
+
     def test_acl_target_revalidates_independent_physical_disk(self):
         fake = SimpleNamespace(check_disk_independence=lambda _: (_ for _ in ()).throw(
             ValueError("OS disk")))
