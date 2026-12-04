@@ -159,10 +159,14 @@ class B010UdevSmartTests(unittest.TestCase):
             snapshot = root / 'smart.json'
             snapshot.write_text(json.dumps({'schema_version': 1, 'source': 'smartctl_read_only',
                 'generated_at_epoch': int(time.time()), 'devices': []}))
-            snapshot.chmod(0o666)
-            report = module.inventory(root / 'sys', smart_snapshot=snapshot,
-                require_root_snapshot=False)
-            self.assertEqual(report['smart_monitoring'], 'unavailable')
+            for unsafe_mode in (0o664, 0o666):
+                # Group-writable snapshots remain untrusted even during tests
+                # which deliberately waive the root-owner requirement.
+                snapshot.chmod(unsafe_mode)
+                report = module.inventory(root / 'sys', smart_snapshot=snapshot,
+                    require_root_snapshot=False)
+                with self.subTest(mode=oct(unsafe_mode)):
+                    self.assertEqual(report['smart_monitoring'], 'unavailable')
 
 
 class B010ProbeTests(unittest.TestCase):
