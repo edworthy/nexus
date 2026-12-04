@@ -198,7 +198,7 @@ def review_target(report: dict, selected: str, *, minimum_free_gib: int = 10) ->
             # Require the unescaped, exact canonical mountpoint spelling.
             "\\" in selected or
             any(ord(ch) < 32 or ord(ch) == 127 for ch in selected)):
-        raise ValueError("Select a complete, absolute /mnt, /media or /srv mountpoint")
+        raise ValueError("Select a canonical, absolute /mnt, /media or /srv mountpoint; escape sequences and control characters are not allowed")
     if type(minimum_free_gib) is not int or not 1 <= minimum_free_gib <= 100000:
         raise ValueError("Minimum free space must be between 1 and 100000 GiB")
     required = minimum_free_gib * 1024 ** 3
