@@ -200,23 +200,32 @@ def assemble(components: Path, staging: Path, repo: Path, versions: dict[str, st
         (assets / "assets/nexus-console.desktop").read_bytes())
     put(staging, "usr/bin/nexus-suite-setup",
         (assets / "assets/nexus-suite-setup").read_bytes(), 0o755)
+    put(staging, "usr/bin/nexus-console",
+        (assets / "assets/nexus-console").read_bytes(), 0o755)
     put(staging, "usr/share/doc/nexus-suite/README.Debian",
         (assets / "README.Debian").read_bytes())
     put(staging, "usr/share/doc/nexus-suite/component-versions.json",
         (json.dumps(component_versions, sort_keys=True, indent=2) + "\n").encode())
 
     conflicts = ", ".join(PACKAGES)
+    # Versioned Provides allows consumers of the old split packages to accept
+    # the consolidated implementation. Conflicts/Replaces remain mandatory:
+    # two different packages must never own the same service paths together.
+    provides = ", ".join(
+        f"{name} (= {versions[VERSION_KEYS[name]]})" for name in PACKAGES
+    )
     control = f"""Package: nexus-suite
 Version: {version}
 Section: admin
 Priority: optional
 Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
-Depends: python3 (>= 3.11), openssl, systemd, init-system-helpers, xdg-utils, bash, firefox-esr
-Recommends: smartmontools
+Depends: python3 (>= 3.11), openssl, systemd, init-system-helpers, xdg-utils, bash
+Recommends: firefox-esr | firefox, smartmontools
+Provides: {provides}
 Conflicts: {conflicts}
 Replaces: {conflicts}
-Description: Nexus all-in-one local server console for Debian 13 (pre-alpha)
+Description: Nexus all-in-one local server console (pre-alpha)
  Integrates Core, Recovery, HTTPS owner Auth, compiled Classic Glass,
  diagnostics, network metrics and read-only disk monitoring.
  Core/Recovery run locally; Auth requires owner setup and root tools are off.
