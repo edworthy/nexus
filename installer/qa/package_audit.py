@@ -94,6 +94,9 @@ def audit_package(path):
                 'usr/lib/nexus-core/nexus_smb_runtime.py',
                 'usr/lib/nexus-core/nexus_smb_access.py',
                 'usr/lib/nexus-core/nexus_smb_repository.py',
+                'usr/lib/nexus-core/nexus_smb_status.py',
+                'lib/systemd/system/nexus-smb-guard.service',
+                'lib/systemd/system/nexus-smb-guard.timer',
                 'usr/bin/nexus-smbctl', 'usr/bin/nexus-smbaccess',
                 'usr/bin/nexus-smbrepo', 'lib/systemd/system/nexus-smb.service',
             )
