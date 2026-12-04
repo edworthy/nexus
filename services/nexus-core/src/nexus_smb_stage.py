@@ -81,7 +81,8 @@ def preview_config(plan: dict) -> str:
                 r"[a-z][a-z0-9_-]{2,31}", user, re.ASCII
             ) or not isinstance(mount, str) or len(mount) > 255 or
             not SAFE_MOUNT.fullmatch(mount) or any(
-                component in (".", "..") for component in mount.split("/")
+                component in (".", "..") or component.endswith((".", " "))
+                for component in mount.split("/") if component
             )):
         raise StageError("SMB preview path, share, or account requires manual handling")
     # A reviewable Samba syntax proposal, stored as JSON data with .preview.json
