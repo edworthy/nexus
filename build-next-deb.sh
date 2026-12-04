@@ -38,6 +38,9 @@ printf '[2/4] Building and testing Classic Glass (locked npm dependencies)...\n'
   npm test
   npm run build
 )
+# Also inspect the actual compiled Web DEB and its dependencies. These
+# packaging tests read version numbers from versions.env.
+python3 -m unittest discover -s web/nexus-web/tests -p 'test_*.py' -v
 
 printf '[3/4] Building one audited Nexus Suite Debian package...\n'
 bash packages/nexus-suite/build-deb.sh "$OUT"
