@@ -43,8 +43,8 @@ export function reviewObservedTarget(
   const canonicalPath = (mountpoint.startsWith('/srv/') || mountpoint.startsWith('/mnt/') ||
     mountpoint.startsWith('/media/')) &&
     mountpoint.trim() === mountpoint &&
-    !mountpoint.includes('\\\\') &&
-    !/[\\x00-\\x1f\\x7f]/.test(mountpoint) &&
+    !mountpoint.includes('\\') &&
+    !/[\x00-\x1f\x7f]/.test(mountpoint) &&
     mountpoint.split('/').slice(1).every(segment => segment.length > 0 && segment !== '.' && segment !== '..');
   if (!canonicalPath) warnings.push('invalid_selected_mount');
   if (!validThreshold) warnings.push('invalid_minimum_free_space');
