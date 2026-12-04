@@ -240,6 +240,7 @@ DEBIAN_BASELINE="$BASELINE"
 DEBIAN_CODENAME="trixie"
 NEXUS_INSTALL_PROFILE="$PROFILE"
 NEXUS_BUNDLE="$BUNDLE"
+NEXUS_SUITE_VERSION="$NEXUS_SUITE_VERSION"
 # Debian repositories are rolling point-release updates; this baseline does
 # not imply that package versions remain pinned to a November 2026 snapshot.
 EOF
