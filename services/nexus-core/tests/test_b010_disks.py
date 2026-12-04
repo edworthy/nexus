@@ -128,6 +128,10 @@ class B010UdevSmartTests(unittest.TestCase):
                        'devices': [{'name': 'sda', 'sysfs_dev': '8:0', 'stable_id': 'wwid:wwn-xyz', 'status': 'available',
                                     'health': 'passed', 'temperature_c': 34, 'reason': 'smartctl_reported'}]}
             snapshot.write_text(json.dumps(payload))
+            # The real SMART writer explicitly sets mode 0644. A developer's
+            # umask may be 0002, which otherwise creates an unsafe 0664 test
+            # file that the security-conscious inventory correctly ignores.
+            snapshot.chmod(0o644)
             kwargs = dict(udev_root=root / 'udev', proc_root=root / 'proc',
                           smart_snapshot=snapshot, require_root_snapshot=False)
             disk = module.inventory(root / 'sys', **kwargs)['disks'][0]
