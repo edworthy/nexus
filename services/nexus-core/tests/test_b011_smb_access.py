@@ -37,6 +37,7 @@ class SMBAccessTests(unittest.TestCase):
         with patch.object(access, "runtime", return_value=fake), \
              patch.object(access, "_manifest_share", return_value={"user": "backupuser"}), \
              patch.object(access.pwd, "getpwnam", return_value=local), \
+             patch.object(access, "ensure_private_passdb"), \
              patch.object(access, "_run", side_effect=capture):
             result = access.account_add("PrivateBackups", create_unix=False,
                                         confirmation="CREATE PRIVATE SMB USER backupuser",
