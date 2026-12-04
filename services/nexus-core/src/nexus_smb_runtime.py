@@ -318,6 +318,41 @@ def prepare(share: str, interface: str, bind: str, *,
             "independent_disk_checked_at_preparation": True}
 
 
+def remove_share(share: str, confirmation: str) -> dict:
+    """Offline only: remove share definition, never any user files or accounts."""
+    require_root()
+    if not SAFE_SHARE.fullmatch(share) or confirmation != f"REMOVE OFFLINE SHARE {share}":
+        raise SmbError("Exact offline share removal confirmation required")
+    _ensure_inactive()
+    manifest = _load_manifest()
+    if not manifest or not any(row["name"] == share for row in manifest["shares"]):
+        raise SmbError("Named Nexus share is not configured")
+    remaining = [row for row in manifest["shares"] if row["name"] != share]
+    if remaining:
+        candidate = render_config(remaining, interface=manifest["interface"],
+                                  address=manifest["bind_address"])
+        temp = CONFIG_DIR / "validate-only.conf"
+        fd = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        try:
+            os.write(fd, candidate.encode())
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        try:
+            run(["/usr/bin/testparm", "-s", str(temp)])
+        finally:
+            temp.unlink()
+        _write_manifest({**manifest, "shares": remaining})
+    else:
+        _atomic_file(PREVIOUS, _read_private(MANIFEST))
+        # No service can be active; retain prior snapshot for explicit rollback.
+        CONFIG.unlink()
+        MANIFEST.unlink()
+    return {"status": "share_definition_removed_offline", "share": share,
+            "service_started": False, "user_account_removed": False,
+            "share_data_deleted": False, "repository_deleted": False}
+
+
 def verify_installed() -> dict:
     data = _load_manifest()
     if not data:
@@ -474,6 +509,9 @@ def main(argv=None) -> int:
     pre.add_argument("--bind", required=True)
     pre.add_argument("--access", choices=("read-only", "read-write"), default="read-only")
     pre.add_argument("--confirm", required=True)
+    remove = sub.add_parser("remove-share")
+    remove.add_argument("--share", required=True)
+    remove.add_argument("--confirm", required=True)
     for name in ("activate", "disable", "rollback"):
         cmd = sub.add_parser(name)
         cmd.add_argument("--confirm", required=True)
@@ -485,7 +523,7 @@ def main(argv=None) -> int:
             result = verify_installed()
         elif args.action == "guard":
             result = guard()
-        elif args.action in ("prepare", "activate", "disable", "rollback"):
+        elif args.action in ("prepare", "remove-share", "activate", "disable", "rollback"):
             require_root()
             lock_fd = os.open(LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
             try:
@@ -496,6 +534,8 @@ def main(argv=None) -> int:
                 if args.action == "prepare":
                     result = prepare(args.share, args.interface, args.bind,
                                      access=args.access, expected=args.confirm)
+                elif args.action == "remove-share":
+                    result = remove_share(args.share, args.confirm)
                 elif args.action == "activate":
                     result = activate(args.confirm)
                 elif args.action == "disable":
