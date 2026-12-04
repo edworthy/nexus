@@ -10,6 +10,20 @@ import unittest
 
 HERE = Path(__file__).resolve().parents[1]
 BUILD = HERE / 'packaging/build-deb.sh'
+MANIFEST = HERE.parents[1] / 'installer/packaging/versions.env'
+
+
+def declared_version(key):
+    """Read the same revision as the real package builder."""
+    matches = [line.split('=', 1)[1].strip()
+               for line in MANIFEST.read_text(encoding='utf-8').splitlines()
+               if line.startswith(key + '=')]
+    if len(matches) != 1 or not matches[0]:
+        raise AssertionError('Missing or repeated version manifest key: ' + key)
+    return matches[0]
+
+
+AUTH_VERSION = declared_version('NEXUS_AUTH_VERSION')
 
 
 def members(data):
@@ -24,7 +38,7 @@ class PackageTests(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory()
         cls.out = Path(cls.temp.name)
         subprocess.run([str(BUILD), str(cls.out)], check=True, capture_output=True)
-        cls.file = cls.out / 'nexus-auth_0.1.0-5_all.deb'
+        cls.file = cls.out / 'nexus-auth_' + AUTH_VERSION + '_all.deb'
         cls.data = members(subprocess.check_output(['dpkg-deb','--fsys-tarfile',str(cls.file)]))
         cls.ctrl = members(subprocess.check_output(['dpkg-deb','--ctrl-tarfile',str(cls.file)]))
 
@@ -37,7 +51,7 @@ class PackageTests(unittest.TestCase):
         self.assertGreater(self.file.stat().st_size, 4000)
 
     def test_control_metadata_and_dependencies(self):
-        for name, value in [('Package','nexus-auth'),('Version','0.1.0-5'),('Architecture','all')]:
+        for name, value in [('Package','nexus-auth'),('Version',AUTH_VERSION),('Architecture','all')]:
             self.assertEqual(subprocess.check_output(['dpkg-deb','-f',str(self.file),name]).decode().strip(),value)
         requires = subprocess.check_output(['dpkg-deb','-f',str(self.file),'Depends']).decode()
         self.assertIn('openssl', requires)
