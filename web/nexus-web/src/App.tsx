@@ -317,8 +317,8 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError}:{repo
     <Tile>
       <div className="tile-title"><span><Icon name="storage"/> Private SMB sharing</span><span className="tag">B011 · Experimental</span></div>
       {smbError && <ErrorMessage message={smbError}/>}
-      <p><strong>Service state:</strong> {smb?.status==='active'?'Running — access not independently verified':
-        smb?.status==='inactive'?'Inactive': 'Unavailable / unverified'}</p>
+      <p><strong>Service state:</strong> <span>{smb?.status==='active'?'Running — access not independently verified':
+        smb?.status==='inactive'?'Inactive': 'Unavailable / unverified'}</span></p>
       <p className="small-muted">Opt-in isolated Samba, restricted to an explicitly selected private LAN address. Guest login is disabled by the proposed policy. This console cannot install, start, stop or edit shares: root-only CLI and separate approval are required.</p>
       <p className="small-muted">Share configuration, filesystem ACLs, firewall isolation, Windows/Linux access and restores are <strong>not verified by this service-status indicator</strong>.</p>
       <details className="disk-details"><summary>Operator setup and recovery commands</summary>
