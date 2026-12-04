@@ -89,6 +89,21 @@ def audit_package(path):
             raise ValueError('Missing Core Python service')
         if 'usr/lib/nexus-core/nexus_network.py' not in data:
             raise ValueError('Missing B009 host-network sampler')
+        if debian_version_at_least(version, '0.1.0-13'):
+            expected = (
+                'usr/lib/nexus-core/nexus_smb_runtime.py',
+                'usr/lib/nexus-core/nexus_smb_access.py',
+                'usr/lib/nexus-core/nexus_smb_repository.py',
+                'usr/bin/nexus-smbctl', 'usr/bin/nexus-smbaccess',
+                'usr/bin/nexus-smbrepo', 'lib/systemd/system/nexus-smb.service',
+            )
+            if any(item not in data for item in expected):
+                raise ValueError('Missing B011 private Samba runtime or recovery controls')
+            unit = data['lib/systemd/system/nexus-smb.service'][1].decode()
+            if ('ExecStartPre=/usr/bin/python3 -I /usr/lib/nexus-core/nexus_smb_runtime.py verify-installed' not in unit
+                    or 'ProtectSystem=strict' not in unit
+                    or 'ExecStart=/usr/sbin/smbd --foreground' not in unit):
+                raise ValueError('Unexpected B011 Samba service safety boundary')
         if debian_version_at_least(version, '0.1.0-9') and (
                 'usr/bin/nexus-smb-stage' not in data or
                 'usr/lib/nexus-core/nexus_smb_stage.py' not in data):
