@@ -38,10 +38,10 @@ jobs:
         run: |
           set -euo pipefail
           bash packages/nexus-suite/build-deb.sh out/nexus-suite
-          DEB=out/nexus-suite/nexus-suite_0.1.0~alpha3-5_all.deb
+          DEB=out/nexus-suite/nexus-suite_0.1.0~alpha3-6_all.deb
           test -s "$DEB"
           test -s "$DEB.qa.json"
-          (cd out/nexus-suite && sha256sum -c nexus-suite_0.1.0~alpha3-5_all.deb.sha256)
+          (cd out/nexus-suite && sha256sum -c nexus-suite_0.1.0~alpha3-6_all.deb.sha256)
           dpkg-deb -f "$DEB" Package Version Depends
           python3 packages/nexus-suite/qa/verify_suite.py "$DEB"
 
@@ -50,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           bash packages/nexus-suite/build-deb.sh out/nexus-suite-repeated
-          cmp out/nexus-suite/nexus-suite_0.1.0~alpha3-5_all.deb out/nexus-suite-repeated/nexus-suite_0.1.0~alpha3-5_all.deb
+          cmp out/nexus-suite/nexus-suite_0.1.0~alpha3-6_all.deb out/nexus-suite-repeated/nexus-suite_0.1.0~alpha3-6_all.deb
 
       - name: APT install in disposable Debian 13 container
         shell: bash
@@ -64,7 +64,7 @@ jobs:
             debian:trixie \
             sh -ec '
               apt-get update
-              apt-get install -y --no-install-recommends /nexus-deb/nexus-suite_0.1.0~alpha3-5_all.deb
+              apt-get install -y --no-install-recommends /nexus-deb/nexus-suite_0.1.0~alpha3-6_all.deb
               dpkg -s nexus-suite | grep -q "^Status: install ok installed$"
               # Firefox is recommended, not mandatory for headless Core.
               apt-cache show firefox-esr >/dev/null
@@ -94,7 +94,7 @@ jobs:
             ubuntu:26.04 \
             sh -ec '
               apt-get update
-              apt-get -s install --no-install-recommends /nexus-deb/nexus-suite_0.1.0~alpha3-5_all.deb > /tmp/apt-plan
+              apt-get -s install --no-install-recommends /nexus-deb/nexus-suite_0.1.0~alpha3-6_all.deb > /tmp/apt-plan
               grep -q "Inst nexus-suite" /tmp/apt-plan
               if grep -q "Inst firefox-esr" /tmp/apt-plan; then
                 echo "Unexpected Debian Firefox ESR requirement on Ubuntu" >&2; exit 1
@@ -118,10 +118,10 @@ jobs:
               apt-get install -y --no-install-recommends /legacy/nexus-core_0.1.0-7_all.deb
               mkdir -p /var/lib/nexus-core
               printf "retain me\n" > /var/lib/nexus-core/suite-migration-test-marker
-              apt-get -s install --no-install-recommends /suite/nexus-suite_0.1.0~alpha3-5_all.deb > /tmp/apt-plan
+              apt-get -s install --no-install-recommends /suite/nexus-suite_0.1.0~alpha3-6_all.deb > /tmp/apt-plan
               grep -q "Remv nexus-core" /tmp/apt-plan
               grep -q "Inst nexus-suite" /tmp/apt-plan
-              apt-get install -y --no-install-recommends /suite/nexus-suite_0.1.0~alpha3-5_all.deb
+              apt-get install -y --no-install-recommends /suite/nexus-suite_0.1.0~alpha3-6_all.deb
               test -f /var/lib/nexus-core/suite-migration-test-marker || { echo "Runtime state marker was lost" >&2; exit 1; }
               dpkg -s nexus-suite | grep -q "^Status: install ok installed$"
               echo "Modular Core replacement and runtime state preservation passed."
@@ -130,11 +130,11 @@ jobs:
       - name: Upload one-file Debian package, checksum and source audit
         uses: actions/upload-artifact@v4
         with:
-          name: nexus-suite-debian13-prealpha3-rev5
+          name: nexus-suite-debian13-prealpha3-rev6
           path: |
-            out/nexus-suite/nexus-suite_0.1.0~alpha3-5_all.deb
-            out/nexus-suite/nexus-suite_0.1.0~alpha3-5_all.deb.sha256
-            out/nexus-suite/nexus-suite_0.1.0~alpha3-5_all.deb.qa.json
+            out/nexus-suite/nexus-suite_0.1.0~alpha3-6_all.deb
+            out/nexus-suite/nexus-suite_0.1.0~alpha3-6_all.deb.sha256
+            out/nexus-suite/nexus-suite_0.1.0~alpha3-6_all.deb.qa.json
           if-no-files-found: error
           retention-days: 14
           compression-level: 0

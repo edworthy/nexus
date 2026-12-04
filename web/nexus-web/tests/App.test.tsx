@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, cleanup } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within, cleanup } from '@testing-library/react';
 import App from '../src/App';
-import { api, ApiError, type Me, type HostTelemetry, type NetworkLive, type NetworkHistory } from '../src/api';
+import { api, ApiError, type Me, type HostTelemetry, type NetworkLive, type NetworkHistory, type BackupTargets } from '../src/api';
 
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 const owner:Me={username:'TestOwner',role:'owner',csrf:'test-csrf',expires:1796220000};
@@ -25,12 +25,25 @@ const networkSample:NetworkLive={
 const historySample:NetworkHistory={api_version:'v1',source:'linux_proc_net_dev',scope:'nexus_host_interfaces_only',data_simulated:false,
   status:'available',period:'24h',sampled_at:'2026-12-02T20:30:00+00:00',resolution_seconds:300,
   aggregate:'physical_nics_only',points:[{start_epoch:1796243400,rx_bytes:10000000,tx_bytes:5000000,observed_seconds:10}]};
+const targetSample:BackupTargets={
+  api_version:'v1',source:'linux_mountinfo_statvfs_read_only',
+  scope:'nexus_host_local_mounts',sampled_at:'2026-12-04T15:11:00Z',
+  data_simulated:false,status:'available',candidate_count:1,
+  repository_status:'not_configured',smb_status:'not_configured',
+  privileged_actions:false,note:'Not a confirmed backup disk',
+  mounts:[{mountpoint:'/srv/backups',filesystem:'ext4',device:'8:3',
+    available_bytes:220*1024**3,capacity_bytes:800*1024**3,
+    status:'candidate_unverified',reasons:[],
+    mount_scope:'nexus_core_process_namespace',eligible_for_automated_backup:false,
+    operator_must_verify_independent_disk:true}]
+};
 function loggedIn(me:Me=owner){
   vi.spyOn(api,'status').mockResolvedValue({setup_required:false,https:true,remote_access:false});
   vi.spyOn(api,'me').mockResolvedValue(me);
   vi.spyOn(api,'metrics').mockResolvedValue(hostSample);
   vi.spyOn(api,'networkLive').mockResolvedValue(networkSample);
   vi.spyOn(api,'networkHistory').mockResolvedValue(historySample);
+  vi.spyOn(api,'backupTargets').mockResolvedValue(targetSample);
   vi.spyOn(api,'capabilities').mockResolvedValue({api_version:'v1',data:[
     {id:'core',name:'Nexus Core',state:'ready_local_api',description:'Test core',actions_enabled:false,data_verified:true},
     {id:'recovery',name:'Network Recovery',state:'detected_unverified',description:'Not proven',actions_enabled:false,data_verified:false},
@@ -135,6 +148,31 @@ describe('connected Glass Console',()=>{
     render(<App/>);
     expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
     expect((await screen.findAllByText('Sampling…')).length).toBeGreaterThan(0);
+  });
+  it('reviews observed backup storage capacity without ever approving or modifying a disk',async()=>{
+    loggedIn();render(<App/>);
+    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:'Drive Extender'}));
+    expect(await screen.findByText('Backup destination preflight')).toBeTruthy();
+    expect(await screen.findByRole('option',{name:'/srv/backups'})).toBeTruthy();
+    const selector = screen.getByLabelText('Review an existing mount');
+    fireEvent.change(selector,{target:{value:'/srv/backups'}});
+    expect(await screen.findByText('Manual review required · never approved')).toBeTruthy();
+    expect(screen.getByText('100 GiB required',{exact:false})).toBeTruthy();
+    const minimum = screen.getByLabelText('Required free space (GiB)');
+    fireEvent.change(minimum,{target:{value:'500'}});
+    expect(await screen.findByText('Not recommended for backup use')).toBeTruthy();
+    expect(screen.getByText('below required free space')).toBeTruthy();
+    expect(screen.queryByText('Backup configured')).toBeNull();
+  });
+  it('never fabricates target capacity when the live Core endpoint fails',async()=>{
+    loggedIn();vi.spyOn(api,'backupTargets').mockRejectedValue(new ApiError(503,'backup_targets_unavailable'));
+    render(<App/>);
+    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:'Drive Extender'}));
+    expect(await screen.findByText('Backup destination preflight')).toBeTruthy();
+    expect(screen.getByText('Choose a destination to review')).toBeTruthy();
+    expect(screen.queryByText('Manual review required · never approved')).toBeNull();
   });
   it('hides the diagnostics download from viewer accounts',async()=>{
     loggedIn({...owner,role:'viewer'});render(<App/>);
