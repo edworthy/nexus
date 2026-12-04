@@ -204,7 +204,7 @@ def render_config(entries: list[dict], *, interface: str, address: str) -> str:
         "   map to guest = Never", "   restrict anonymous = 2",
         "   smb ports = 445", f"   interfaces = {address}/32 127.0.0.1/8",
         "   bind interfaces only = yes", "   server min protocol = SMB3_00",
-        "   server signing = mandatory", "   smb encrypt = required",
+        "   server signing = mandatory", "   server smb encrypt = required",
         "   usershare allow guests = no", "   load printers = no",
         "   printing = bsd", "   printcap name = /dev/null",
         "   disable spoolss = yes",
