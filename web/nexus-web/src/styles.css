@@ -34,3 +34,17 @@
 .disk-detail-content p,.disk-detail-content li{margin:7px 0}
 .disk-detail-content code{white-space:normal;overflow-wrap:anywhere}
 @media(max-width:580px){.disk-facts{grid-template-columns:1fr 1fr;gap:10px}.disk-heading strong{font-size:12px}}
+
+
+/* B011: read-only, never-approved backup destination review. */
+.backup-review{margin:16px 0;padding:15px;border:1px solid var(--border);border-radius:12px;background:var(--pale)}
+.backup-review-controls{display:grid;grid-template-columns:minmax(0,2fr) minmax(180px,1fr);gap:13px}
+.backup-review-controls label{display:grid;gap:7px;min-width:0;color:var(--ink);font-size:11px;font-weight:750}
+.backup-review-controls select,.backup-review-controls input{width:100%;max-width:100%;min-width:0;min-height:40px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;font-size:12px}
+.backup-review-controls select:focus-visible,.backup-review-controls input:focus-visible{outline:2px solid #2d86ce;outline-offset:2px}
+.backup-review-result{margin-top:13px;border-top:1px solid var(--border);padding-top:12px}
+.backup-review-result>strong{display:block;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
+.backup-review-result .small-muted{margin:7px 0;line-height:1.65}
+.backup-review-warnings{margin:8px 0 10px;padding-left:19px;font-size:11px;line-height:1.7;color:var(--ink)}
+.backup-review-warnings li{overflow-wrap:anywhere}
+@media(max-width:580px){.backup-review{padding:11px}.backup-review-controls{grid-template-columns:1fr}}
