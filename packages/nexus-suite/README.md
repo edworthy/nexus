@@ -2,7 +2,7 @@
 
 This single Debian package combines the current Nexus Core, Recovery, HTTPS Auth, Secure Helper, compiled Classic Glass Console and Welcome into a genuine dpkg-owned `.deb`, without installing nested packages or preconfigured credentials.
 
-**Current source revision (candidate; package build awaiting validation):** `nexus-suite_0.1.0~alpha3-6_all.deb` — B011 read-only exact-target/free-space review (no repository or share setup). Other included components are Core `0.1.0-7`, Auth `0.1.0-6`, Web `0.1.0-6`. All are pre-alpha; the current release does **not** implement working UrBackup jobs, an approved backup repository, active SMB shares, Drive Extender or Guardian replication.
+**Current source revision (candidate; package build awaiting validation):** `nexus-suite_0.1.0~alpha3-7_all.deb` — B011 read-only exact-target/free-space review (no repository or share setup). Other included components are Core `0.1.0-8`, Auth `0.1.0-6`, Web `0.1.0-6`. All are pre-alpha; the current release does **not** implement working UrBackup jobs, an approved backup repository, active SMB shares, Drive Extender or Guardian replication.
 
 ## Build one DEB locally
 
@@ -12,7 +12,7 @@ On Ubuntu 26.04 or Debian 13 with Node.js 22, npm, Python 3 and `dpkg-deb` avail
 git clone https://github.com/edworthy/nexus.git
 cd nexus
 git fetch origin
-git switch --track origin/build/b011-glass-target-review-alpha3-6
+git switch --track origin/build/b011-smb-share-plan-alpha3-7
 bash build-next-deb.sh
 ```
 
@@ -21,9 +21,9 @@ The script tests the local Core/Auth/Recovery code, builds and tests the locked 
 Output after successful local testing:
 
 ```text
-out/nexus-suite/nexus-suite_0.1.0~alpha3-6_all.deb
-out/nexus-suite/nexus-suite_0.1.0~alpha3-6_all.deb.sha256
-out/nexus-suite/nexus-suite_0.1.0~alpha3-6_all.deb.qa.json
+out/nexus-suite/nexus-suite_0.1.0~alpha3-7_all.deb
+out/nexus-suite/nexus-suite_0.1.0~alpha3-7_all.deb.sha256
+out/nexus-suite/nexus-suite_0.1.0~alpha3-7_all.deb.qa.json
 ```
 
 The GitHub Suite CI workflow can be started **manually** if Actions is enabled on the repository. If Actions is disabled, no remote artifact is produced; build locally using the above command.
@@ -34,13 +34,13 @@ From the folder containing the built DEB, after separately backing up any existi
 
 ```bash
 sudo apt update
-sudo apt -s install ./nexus-suite_0.1.0~alpha3-6_all.deb
+sudo apt -s install ./nexus-suite_0.1.0~alpha3-7_all.deb
 ```
 
 Read the simulated APT transaction. The Suite `Conflicts/Replaces` existing modular `nexus-core`, `nexus-auth`, `nexus-web` and other split Nexus DEBs, so APT may propose removing them. **Stop if it would remove unrelated packages.** On an isolated clean test machine, proceed:
 
 ```bash
-sudo apt install ./nexus-suite_0.1.0~alpha3-6_all.deb
+sudo apt install ./nexus-suite_0.1.0~alpha3-7_all.deb
 sudo nexus-suite-setup
 nexus-console
 ```
@@ -66,6 +66,18 @@ The authenticated **Storage** page now includes an existing-mount selector and a
 ## B011 read-only backup target preflight
 
 The Glass Storage screen now lists observed, already-mounted paths under `/mnt`, `/media` and `/srv` with free space and warnings. Use it for planning only: **all targets remain unverified and no repository is configured**. No SMB share is enabled, no disk is formatted, and no backup client or job is started. See [B011 QA and remaining acceptance gates](../../docs/B011_QA.md).
+
+## SMB share planning (B011 — preview only)
+
+This release introduces `nexus-smb-plan`, a **local, non-privileged and read-only** companion to `nexus-backup-targets`. On an already mounted filesystem:
+
+```bash
+nexus-smb-plan --target /srv/backup-drive --share PrivateBackups --user backupuser --minimum-free-gib 100 --json
+```
+
+The command uses the live host mount preflight and produces a **proposed** named-user SMB share policy with these hard limits: **read-only access, guest access disabled, not browsable and no symlink following**. It rejects unsafe names, system accounts, unobserved/dangerous mounts and insufficient capacity. A proposal with no warnings is still only `manual_review_required` and cannot ever be approved automatically. A blocked proposal returns exit status `2` but prints the JSON diagnostics.
+
+It **does not** install/configure Samba, create the share or a user, modify permissions, change firewall rules, publish a network service or create a backup repository. The plan intentionally does not generate a deployable `smb.conf` or promise a working share; authenticated opt-in provisioning, LAN/ACL checks and real Windows/Linux read/write-denied validation remain future B011 work. No `sudo` is required.
 
 ## Updates and safety
 
