@@ -1,17 +1,8 @@
 name: Nexus Core B010 disk-inventory checks
+# Manual-only, matching Suite CI, to reduce unexpected Actions usage.
 on:
-  push:
-    paths:
-      - 'services/nexus-core/**'
-      - 'installer/packaging/versions.env'
-      - 'installer/qa/package_audit.py'
-      - '.github/workflows/core-ci.yml'
-  pull_request:
-    paths:
-      - 'services/nexus-core/**'
-      - 'installer/packaging/versions.env'
-      - 'installer/qa/package_audit.py'
-      - '.github/workflows/core-ci.yml'
+  workflow_dispatch:
+
 permissions:
   contents: read
 jobs:
