@@ -30,6 +30,7 @@ REQUIRED_FILES = {
     "usr/lib/nexus-core/nexus_disk_probe.py",
     "usr/lib/nexus-auth/nexus_auth.py",
     "usr/lib/nexus-helper/nexus_helper.py",
+    "usr/bin/nexus-backup-targets",
     "usr/bin/nexus-suite-setup",
     "usr/bin/nexus-console",
     "usr/bin/nexus-auth-setup",
