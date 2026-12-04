@@ -1,23 +1,13 @@
 name: Nexus Suite — one-file Debian 13 install package
 
+# Deliberately manual by default after merge to minimise Actions use.
+# This branch's single workflow-file push starts this requested DEB build.
 on:
   push:
     branches:
-      - build/nexus-suite-deb
+      - build/b011-target-preflight-deb
     paths:
       - '.github/workflows/suite-ci.yml'
-      - 'packages/nexus-suite/**'
-      - 'installer/packaging/versions.env'
-  pull_request:
-    paths:
-      - 'packages/nexus-suite/**'
-      - '.github/workflows/suite-ci.yml'
-      - 'installer/packaging/versions.env'
-      - 'services/nexus-core/**'
-      - 'services/nexus-recovery/**'
-      - 'services/nexus-auth/**'
-      - 'services/nexus-helper/**'
-      - 'web/nexus-web/**'
   workflow_dispatch:
 
 permissions:
@@ -54,10 +44,10 @@ jobs:
         run: |
           set -euo pipefail
           bash packages/nexus-suite/build-deb.sh out/nexus-suite
-          DEB=out/nexus-suite/nexus-suite_0.1.0~alpha3-1_all.deb
+          DEB=out/nexus-suite/nexus-suite_0.1.0~alpha3-3_all.deb
           test -s "$DEB"
           test -s "$DEB.qa.json"
-          (cd out/nexus-suite && sha256sum -c nexus-suite_0.1.0~alpha3-1_all.deb.sha256)
+          (cd out/nexus-suite && sha256sum -c nexus-suite_0.1.0~alpha3-3_all.deb.sha256)
           dpkg-deb -f "$DEB" Package Version Depends
           python3 packages/nexus-suite/qa/verify_suite.py "$DEB"
 
@@ -66,7 +56,7 @@ jobs:
         run: |
           set -euo pipefail
           bash packages/nexus-suite/build-deb.sh out/nexus-suite-repeated
-          cmp out/nexus-suite/nexus-suite_0.1.0~alpha3-1_all.deb out/nexus-suite-repeated/nexus-suite_0.1.0~alpha3-1_all.deb
+          cmp out/nexus-suite/nexus-suite_0.1.0~alpha3-3_all.deb out/nexus-suite-repeated/nexus-suite_0.1.0~alpha3-3_all.deb
 
       - name: APT install in disposable Debian 13 container
         shell: bash
@@ -80,9 +70,11 @@ jobs:
             debian:trixie \
             sh -ec '
               apt-get update
-              apt-get install -y --no-install-recommends /nexus-deb/nexus-suite_0.1.0~alpha3-1_all.deb
-              dpkg-query -W -f="\${Status} \${Version}\n" nexus-suite | grep -q "install ok installed 0.1.0~alpha3-1"
-              dpkg-query -W -f="\${Status}\n" firefox-esr | grep -q "install ok installed"
+              apt-get install -y --no-install-recommends /nexus-deb/nexus-suite_0.1.0~alpha3-3_all.deb
+              dpkg -s nexus-suite | grep -q "^Status: install ok installed$"
+              # Firefox is recommended, not mandatory for headless Core.
+              apt-cache show firefox-esr >/dev/null
+              test -x /usr/bin/nexus-console
               test -f /usr/share/nexus-web/index.html
               test -f /etc/firefox/policies/policies.json
               test -f /lib/systemd/system/nexus-core.service
@@ -93,14 +85,57 @@ jobs:
               echo "Disposable Debian 13 APT installation passed."
             '
 
+      - name: Test Ubuntu 26.04 APT dependency resolution
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo docker run --rm \
+            --mount "type=bind,source=$PWD/out/nexus-suite,target=/nexus-deb,readonly" \
+            --env DEBIAN_FRONTEND=noninteractive \
+            ubuntu:26.04 \
+            sh -ec '
+              apt-get update
+              apt-get -s install --no-install-recommends /nexus-deb/nexus-suite_0.1.0~alpha3-3_all.deb > /tmp/apt-plan
+              grep -q "Inst nexus-suite" /tmp/apt-plan
+              if grep -q "Inst firefox-esr" /tmp/apt-plan; then
+                echo "Unexpected Debian Firefox ESR requirement on Ubuntu" >&2; exit 1
+              fi
+              echo "Ubuntu 26.04 dependency simulation passed."
+            '
+
+      - name: Test replacing modular Core without deleting its state
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p out/nexus-legacy-core
+          bash services/nexus-core/packaging/build-deb.sh out/nexus-legacy-core
+          sudo docker run --rm \
+            --mount "type=bind,source=$PWD/out/nexus-suite,target=/suite,readonly" \
+            --mount "type=bind,source=$PWD/out/nexus-legacy-core,target=/legacy,readonly" \
+            --env DEBIAN_FRONTEND=noninteractive \
+            debian:trixie \
+            sh -ec '
+              apt-get update
+              apt-get install -y --no-install-recommends /legacy/nexus-core_0.1.0-5_all.deb
+              mkdir -p /var/lib/nexus-core
+              printf "retain me\n" > /var/lib/nexus-core/suite-migration-test-marker
+              apt-get -s install --no-install-recommends /suite/nexus-suite_0.1.0~alpha3-3_all.deb > /tmp/apt-plan
+              grep -q "Remv nexus-core" /tmp/apt-plan
+              grep -q "Inst nexus-suite" /tmp/apt-plan
+              apt-get install -y --no-install-recommends /suite/nexus-suite_0.1.0~alpha3-3_all.deb
+              test -f /var/lib/nexus-core/suite-migration-test-marker || { echo "Runtime state marker was lost" >&2; exit 1; }
+              dpkg -s nexus-suite | grep -q "^Status: install ok installed$"
+              echo "Modular Core replacement and runtime state preservation passed."
+            '
+
       - name: Upload one-file Debian package, checksum and source audit
         uses: actions/upload-artifact@v4
         with:
-          name: nexus-suite-debian13-prealpha3
+          name: nexus-suite-debian13-prealpha3-rev3
           path: |
-            out/nexus-suite/nexus-suite_0.1.0~alpha3-1_all.deb
-            out/nexus-suite/nexus-suite_0.1.0~alpha3-1_all.deb.sha256
-            out/nexus-suite/nexus-suite_0.1.0~alpha3-1_all.deb.qa.json
+            out/nexus-suite/nexus-suite_0.1.0~alpha3-3_all.deb
+            out/nexus-suite/nexus-suite_0.1.0~alpha3-3_all.deb.sha256
+            out/nexus-suite/nexus-suite_0.1.0~alpha3-3_all.deb.qa.json
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
