@@ -8,6 +8,20 @@ import unittest
 
 HERE = Path(__file__).resolve().parents[1]
 BUILD = HERE / 'packaging/build-deb.sh'
+MANIFEST = HERE.parents[1] / 'installer/packaging/versions.env'
+
+
+def declared_version(key):
+    values = [line.split('=', 1)[1].strip()
+              for line in MANIFEST.read_text(encoding='utf-8').splitlines()
+              if line.startswith(key + '=')]
+    if len(values) != 1 or not values[0]:
+        raise AssertionError('Missing or repeated version manifest key: ' + key)
+    return values[0]
+
+
+WEB_VERSION = declared_version('NEXUS_WEB_VERSION')
+AUTH_VERSION = declared_version('NEXUS_AUTH_VERSION')
 
 
 def contents(archive_bytes):
@@ -29,7 +43,7 @@ class WebDebTests(unittest.TestCase):
             (cls.staging/'assets'/'index-12345.js').write_text('console.log("fixture")')
             (cls.staging/'assets'/'index-12345.css').write_text('body{}')
         subprocess.run(['sh',str(BUILD),str(cls.build_dir)],check=True,capture_output=True)
-        cls.deb=cls.build_dir/'nexus-web_0.1.0-4_all.deb'
+        cls.deb=cls.build_dir/('nexus-web_' + WEB_VERSION + '_all.deb')
         cls.data=contents(subprocess.check_output(['dpkg-deb','--fsys-tarfile',str(cls.deb)]))
         cls.control=contents(subprocess.check_output(['dpkg-deb','--ctrl-tarfile',str(cls.deb)]))
 
@@ -53,7 +67,7 @@ class WebDebTests(unittest.TestCase):
 
     def test_archive_requires_auth_version(self):
         metadata=subprocess.check_output(['dpkg-deb','-f',str(self.deb),'Depends']).decode()
-        self.assertIn('nexus-auth (>= 0.1.0-5)',metadata)
+        self.assertIn('nexus-auth (>= ' + AUTH_VERSION + ')',metadata)
 
     def test_reproducible(self):
         with tempfile.TemporaryDirectory() as dest:
