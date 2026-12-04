@@ -2,7 +2,7 @@
 
 This single Debian package combines the current Nexus Core, Recovery, HTTPS Auth, Secure Helper, compiled Classic Glass Console and Welcome into a genuine dpkg-owned `.deb`, without installing nested packages or preconfigured credentials.
 
-**Current source revision (candidate; package build awaiting validation):** `nexus-suite_0.1.0~alpha3-7_all.deb` — B011 read-only exact-target/free-space review (no repository or share setup). Other included components are Core `0.1.0-8`, Auth `0.1.0-6`, Web `0.1.0-6`. All are pre-alpha; the current release does **not** implement working UrBackup jobs, an approved backup repository, active SMB shares, Drive Extender or Guardian replication.
+**Current source revision (candidate; package build awaiting validation):** `nexus-suite_0.1.0~alpha3-8_all.deb` — B011 read-only exact-target/free-space review (no repository or share setup). Other included components are Core `0.1.0-9`, Auth `0.1.0-6`, Web `0.1.0-6`. All are pre-alpha; the current release does **not** implement working UrBackup jobs, an approved backup repository, active SMB shares, Drive Extender or Guardian replication.
 
 ## Build one DEB locally
 
@@ -12,7 +12,7 @@ On Ubuntu 26.04 or Debian 13 with Node.js 22, npm, Python 3 and `dpkg-deb` avail
 git clone https://github.com/edworthy/nexus.git
 cd nexus
 git fetch origin
-git switch --track origin/build/b011-smb-share-plan-alpha3-7
+git switch --track origin/build/b011-smb-stage-alpha3-8
 bash build-next-deb.sh
 ```
 
@@ -21,9 +21,9 @@ The script tests the local Core/Auth/Recovery code, builds and tests the locked 
 Output after successful local testing:
 
 ```text
-out/nexus-suite/nexus-suite_0.1.0~alpha3-7_all.deb
-out/nexus-suite/nexus-suite_0.1.0~alpha3-7_all.deb.sha256
-out/nexus-suite/nexus-suite_0.1.0~alpha3-7_all.deb.qa.json
+out/nexus-suite/nexus-suite_0.1.0~alpha3-8_all.deb
+out/nexus-suite/nexus-suite_0.1.0~alpha3-8_all.deb.sha256
+out/nexus-suite/nexus-suite_0.1.0~alpha3-8_all.deb.qa.json
 ```
 
 The GitHub Suite CI workflow can be started **manually** if Actions is enabled on the repository. If Actions is disabled, no remote artifact is produced; build locally using the above command.
@@ -34,13 +34,13 @@ From the folder containing the built DEB, after separately backing up any existi
 
 ```bash
 sudo apt update
-sudo apt -s install ./nexus-suite_0.1.0~alpha3-7_all.deb
+sudo apt -s install ./nexus-suite_0.1.0~alpha3-8_all.deb
 ```
 
 Read the simulated APT transaction. The Suite `Conflicts/Replaces` existing modular `nexus-core`, `nexus-auth`, `nexus-web` and other split Nexus DEBs, so APT may propose removing them. **Stop if it would remove unrelated packages.** On an isolated clean test machine, proceed:
 
 ```bash
-sudo apt install ./nexus-suite_0.1.0~alpha3-7_all.deb
+sudo apt install ./nexus-suite_0.1.0~alpha3-8_all.deb
 sudo nexus-suite-setup
 nexus-console
 ```
@@ -78,6 +78,25 @@ nexus-smb-plan --target /srv/backup-drive --share PrivateBackups --user backupus
 The command uses the live host mount preflight and produces a **proposed** named-user SMB share policy with these hard limits: **read-only access, guest access disabled, not browsable and no symlink following**. It rejects unsafe names, system accounts, unobserved/dangerous mounts and insufficient capacity. A proposal with no warnings is still only `manual_review_required` and cannot ever be approved automatically. A blocked proposal returns exit status `2` but prints the JSON diagnostics.
 
 It **does not** install/configure Samba, create the share or a user, modify permissions, change firewall rules, publish a network service or create a backup repository. The plan intentionally does not generate a deployable `smb.conf` or promise a working share; authenticated opt-in provisioning, LAN/ACL checks and real Windows/Linux read/write-denied validation remain future B011 work. No `sudo` is required.
+
+## Inactive SMB configuration staging (alpha3-8)
+
+The new `nexus-smb-stage` command offers a safe, **operator-initiated offline** step after `nexus-smb-plan`:
+
+```bash
+# Normal user: display an informational Samba snippet, never write
+nexus-smb-stage preview --target /srv/backup-drive --share PrivateBackups --user backupuser --minimum-free-gib 100
+
+# Root only: explicitly confirm writing a NON-ACTIVE preview to private state
+sudo nexus-smb-stage stage --target /srv/backup-drive --share PrivateBackups --user backupuser --minimum-free-gib 100 --confirm 'STAGE PrivateBackups OFFLINE'
+
+# Discard that inactive preview; no Samba service is touched
+sudo nexus-smb-stage discard --share PrivateBackups --confirm 'DISCARD PrivateBackups PREVIEW'
+```
+
+The stage command rechecks real mounted-target observations and refuses insufficient/unsafe capacity and invalid user/share names. It writes **one root-owned `0600` JSON preview** in a root-private `0700` directory, `/var/lib/nexus-smb-stage`, under a `.preview.json` suffix **not included by Samba**. Existing previews cannot silently be overwritten. Root ownership, symlink and hardlink checks protect staging and discarding. Only very conservative ASCII mount paths are eligible; unusual paths need manual handling.
+
+**Critical:** This command is NOT a share installer. It does not install Samba, write `/etc/samba/smb.conf`, create an account, change ACLs, open ports, start/reload `smbd`, or modify backup data. It does not establish that the drive is physically independent. A later opt-in activation implementation requires separate testing with real Windows/Linux clients and Samba configuration validation. Nexus installation itself never stages anything.
 
 ## Updates and safety
 
