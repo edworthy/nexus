@@ -79,6 +79,10 @@ def audit_package(path):
             raise ValueError('Missing Core Python service')
         if 'usr/lib/nexus-core/nexus_network.py' not in data:
             raise ValueError('Missing B009 host-network sampler')
+        if version >= '0.1.0-9' and (
+                'usr/bin/nexus-smb-stage' not in data or
+                'usr/lib/nexus-core/nexus_smb_stage.py' not in data):
+            raise ValueError('Missing B011 offline root-owned SMB preview staging')
         if version >= '0.1.0-8' and (
                 'usr/bin/nexus-smb-plan' not in data or
                 'usr/lib/nexus-core/nexus_smb_plan.py' not in data):
