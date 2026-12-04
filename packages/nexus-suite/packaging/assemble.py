@@ -120,7 +120,7 @@ exit 0
 """
     prerm = """#!/bin/sh
 set -e
-if [ "$1" = remove ] && [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
+if { [ "$1" = remove ] || [ "$1" = upgrade ]; } && [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
   deb-systemd-invoke stop nexus-smb-guard.timer nexus-smb-guard.service \
     nexus-smb.service \
     nexus-disk-probe.timer nexus-disk-probe.service \
