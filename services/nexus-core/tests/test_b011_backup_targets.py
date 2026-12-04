@@ -222,6 +222,11 @@ class B011MountTests(unittest.TestCase):
         mounts = self.inventory(mount('/', '8:1') +
                                 mount('/media/My\\040Disk', '8:5'))
         self.assertEqual(mounts['mounts'][0]['mountpoint'], '/media/My Disk')
+        # Decoded space is unambiguous and still reviewable; raw backslash
+        # escape syntax is intentionally forbidden at the operator boundary.
+        safe = module.review_target(mounts, '/media/My Disk')
+        self.assertEqual(safe['status'], 'review_required')
+        self.assertFalse(safe['eligible_for_automated_backup'])
 
 
 if __name__ == '__main__':
