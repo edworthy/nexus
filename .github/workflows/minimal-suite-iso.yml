@@ -110,8 +110,12 @@ jobs:
             usr/bin/nexus-suite-setup \
             usr/bin/nexus-console \
             usr/share/nexus-web/index.html; do
-            test -s <(unsquashfs -cat "$TMP/root.squashfs" "$file") || {
-              echo "Missing Nexus runtime file: $file" >&2
+            unsquashfs -cat "$TMP/root.squashfs" "$file" > "$TMP/runtime-check" || {
+              echo "Could not read Nexus runtime file: $file" >&2
+              exit 1
+            }
+            test -s "$TMP/runtime-check" || {
+              echo "Empty Nexus runtime file: $file" >&2
               exit 1
             }
           done
