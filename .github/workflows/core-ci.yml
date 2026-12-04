@@ -1,4 +1,4 @@
-name: Nexus Core B010 disk-inventory checks
+name: Nexus Core B011 package and staging safety checks
 # Manual-only, matching Suite CI, to reduce unexpected Actions usage.
 on:
   workflow_dispatch:
