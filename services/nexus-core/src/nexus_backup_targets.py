@@ -180,6 +180,58 @@ def inventory(mountinfo: Path = Path("/proc/self/mountinfo"), *,
         "privileged_actions": False,
     }
 
+
+def review_target(report: dict, selected: str, *, minimum_free_gib: int = 10) -> dict:
+    """Non-mutating operator review for an EXACT existing mountpoint.
+
+    This is an observation and policy warning, never authorisation to create
+    repositories, format media, turn on SMB or start backups. Python-side
+    validation is independent from argparse so downstream callers cannot
+    smuggle relative paths or unrealistic thresholds.
+    """
+    if (not isinstance(selected, str) or len(selected) > 512 or
+            selected not in (selected.strip(),) or
+            not selected.startswith(ALLOW_PREFIXES) or
+            os.path.normpath(selected) != selected or
+            any(ord(ch) < 32 or ord(ch) == 127 for ch in selected)):
+        raise ValueError("Select a complete, absolute /mnt, /media or /srv mountpoint")
+    if type(minimum_free_gib) is not int or not 1 <= minimum_free_gib <= 100000:
+        raise ValueError("Minimum free space must be between 1 and 100000 GiB")
+    required = minimum_free_gib * 1024 ** 3
+    matches = [entry for entry in report.get("mounts", [])
+               if entry.get("mountpoint") == selected]
+    warnings = []
+    observed_free = None
+    if report.get("status") != "available":
+        warnings.append("root_mount_identity_unavailable")
+    if len(matches) != 1:
+        warnings.append("mount_not_uniquely_observed")
+    else:
+        observed_free = matches[0].get("available_bytes")
+        warnings.extend(matches[0].get("reasons", []))
+        if matches[0].get("status") != "candidate_unverified":
+            warnings.append("mount_not_recommended")
+        if observed_free is None:
+            warnings.append("capacity_unavailable")
+        elif observed_free < required:
+            warnings.append("below_required_free_space")
+    warnings = list(dict.fromkeys(warnings))
+    return {
+        "api_version": "v1",
+        "selected_mountpoint": selected,
+        "minimum_free_gib": minimum_free_gib,
+        "observed_available_bytes": observed_free,
+        "status": "review_required" if not warnings else "not_recommended",
+        "warnings": warnings,
+        "independent_physical_disk_verified": False,
+        "eligible_for_automated_backup": False,
+        "changes_performed": False,
+        "repository_status": "not_configured",
+        "smb_status": "not_configured",
+        "note": "Read-only assessment only; even review_required does not approve backup writes",
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     """Read-only local CLI. Print mount observations, never setup instructions."""
     parser = argparse.ArgumentParser(
@@ -187,10 +239,27 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--json", action="store_true",
                         help="Output machine-readable observations and warnings")
+    parser.add_argument("--target", metavar="/srv/my-backup-disk",
+                        help="Review one EXACT existing mountpoint; never configure or approve it")
+    parser.add_argument("--minimum-free-gib", type=int, default=10, metavar="GIB",
+                        help="Additional free-space requirement for --target (1 to 100000 GiB)")
     args = parser.parse_args(argv)
+    if args.target is None and args.minimum_free_gib != 10:
+        parser.error("--minimum-free-gib requires --target")
     report = inventory()
+    reviewed = None
+    if args.target is not None:
+        try:
+            reviewed = review_target(report, args.target,
+                                     minimum_free_gib=args.minimum_free_gib)
+        except ValueError as error:
+            parser.error(str(error))
     if args.json:
-        print(json.dumps(report, sort_keys=True, indent=2))
+        if reviewed is not None:
+            # Review is deliberately NOT a capability grant or safety approval.
+            print(json.dumps(reviewed, sort_keys=True, indent=2))
+        else:
+            print(json.dumps(report, sort_keys=True, indent=2))
     else:
         print("Nexus backup destination preflight (read-only, nothing configured)")
         if report["status"] != "available":
@@ -203,6 +272,12 @@ def main(argv: list[str] | None = None) -> int:
                     entry["available_bytes"] is not None else "capacity unverified")
             print(f"{entry['mountpoint']}: {entry['status']} "
                   f"[{entry['filesystem']}; {free}] - {reasons}")
+        if reviewed is not None:
+            print(f"Selection: {reviewed['selected_mountpoint']} — {reviewed['status']}")
+            print(f"Required free space: {reviewed['minimum_free_gib']} GiB")
+            print("Assessment: " + (", ".join(reviewed["warnings"]) or
+                 "No preflight warnings; independent disk still not verified"))
+            print("Approval: NEVER granted by this tool; no changes made")
         print("No backup repository, SMB share or disk-modifying action is configured")
     return 0
 
