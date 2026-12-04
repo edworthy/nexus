@@ -211,8 +211,8 @@
       "deliverable": "Select already-mounted data target, bootstrap Samba with limited-share ACL and define a backup repository outside active OS data.",
       "acceptance_gate": "Windows/Linux access checks pass; no silent formatter; permission and capacity failures are actionable.",
       "tracking_issue": 8,
-      "status": "planned",
-      "evidence_url": null,
+      "status": "in_progress",
+      "evidence_url": "docs/B011_QA.md",
       "artifact_url": null
     },
     {
