@@ -1,17 +1,8 @@
 name: Nexus Core B010 disk-inventory checks
+# Manual-only, matching Suite CI, to reduce unexpected Actions usage.
 on:
-  push:
-    paths:
-      - 'services/nexus-core/**'
-      - 'installer/packaging/versions.env'
-      - 'installer/qa/package_audit.py'
-      - '.github/workflows/core-ci.yml'
-  pull_request:
-    paths:
-      - 'services/nexus-core/**'
-      - 'installer/packaging/versions.env'
-      - 'installer/qa/package_audit.py'
-      - '.github/workflows/core-ci.yml'
+  workflow_dispatch:
+
 permissions:
   contents: read
 jobs:
@@ -27,15 +18,15 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/nexus-core-build"
           services/nexus-core/packaging/build-deb.sh "$RUNNER_TEMP/nexus-core-build"
-          python3 installer/qa/package_audit.py "$RUNNER_TEMP/nexus-core-build/nexus-core_0.1.0-7_all.deb"
+          python3 installer/qa/package_audit.py "$RUNNER_TEMP/nexus-core-build/nexus-core_0.1.0-8_all.deb"
       - name: Verify reproducible Core Debian package
         run: |
           mkdir -p "$RUNNER_TEMP/nexus-core-repeat"
           services/nexus-core/packaging/build-deb.sh "$RUNNER_TEMP/nexus-core-repeat"
-          cmp "$RUNNER_TEMP/nexus-core-build/nexus-core_0.1.0-7_all.deb" "$RUNNER_TEMP/nexus-core-repeat/nexus-core_0.1.0-7_all.deb"
+          cmp "$RUNNER_TEMP/nexus-core-build/nexus-core_0.1.0-8_all.deb" "$RUNNER_TEMP/nexus-core-repeat/nexus-core_0.1.0-8_all.deb"
       - name: Upload Debian package for disposable VM install
         uses: actions/upload-artifact@v4
         with:
           name: nexus-core-B010-prealpha
-          path: ${{ runner.temp }}/nexus-core-build/nexus-core_0.1.0-7_all.deb
+          path: ${{ runner.temp }}/nexus-core-build/nexus-core_0.1.0-8_all.deb
           if-no-files-found: error

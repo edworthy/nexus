@@ -80,3 +80,17 @@ Real kernel CPU deltas (first sample *warming_up*), memory, uptime, root filesys
 Nexus stores only measured interface byte deltas and observed sample durations in `network-history.sqlite3` under `StateDirectory=nexus-core` (mode `0600`). Five-minute history covers 24h; hourly history covers seven days; data retention is bounded. Database schema corruption/future versions cause **network monitoring to become unavailable**, not a wipe or a Core outage. No IPs, MACs, DNS, destinations, or packet content is read.
 
 Core routes: `/api/v1/network/live`, `/api/v1/network/history/24h`, `/api/v1/network/history/7d`. These unauthenticated **loopback-only** read endpoints must not be made public; the B009 Auth HTTPS gateway routes implement the protected browser boundary. [Build tests](../../docs/B009_QA.md).
+
+## B011 local SMB share planning — v0.1.0-alpha3-7 (dry-run only)
+
+Core `0.1.0-8` adds **`nexus-smb-plan`**, a normal-user, read-only preview tool that consumes the already-mounted Linux destination observations from `nexus-backup-targets`:
+
+```bash
+nexus-backup-targets --json
+nexus-smb-plan --target /srv/backup-drive --share PrivateBackups --user backupuser --minimum-free-gib 100 --json
+```
+
+It accepts **only existing approved-for-review** (not approved-for-write) mount observations and returns either `manual_review_required` or `blocked`. The command enforces strict share and dedicated username validation, rejects reserved/system accounts, checks the mounted volume and free space, and proposes a **read-only, named-user-only, non-browsable and guest-disabled** SMB policy. The result always states `automatic_configuration_approved=false`, `independent_physical_disk_verified=false` and `changes_performed=false`.
+
+The dry run **never generates a deployable Samba configuration, creates a user, sets ACLs, enables `smbd`, opens a firewall, creates a repository, formats or writes to a disk**. It does not require Samba to be installed. An invalid argument exits with an error; an unsafe or nonexistent mount prints warnings and exits status `2`. A no-warning result is still **not approval**. See [B011 acceptance checklist](../../docs/B011_QA.md).
+

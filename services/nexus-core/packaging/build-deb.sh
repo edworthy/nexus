@@ -16,6 +16,7 @@ install -m 0644 "$ROOT/src/nexus_telemetry.py" "$WORK/usr/lib/nexus-core/nexus_t
 install -m 0644 "$ROOT/src/nexus_network.py" "$WORK/usr/lib/nexus-core/nexus_network.py"
 install -m 0644 "$ROOT/src/nexus_disks.py" "$WORK/usr/lib/nexus-core/nexus_disks.py"
 install -m 0644 "$ROOT/src/nexus_backup_targets.py" "$WORK/usr/lib/nexus-core/nexus_backup_targets.py"
+install -m 0644 "$ROOT/src/nexus_smb_plan.py" "$WORK/usr/lib/nexus-core/nexus_smb_plan.py"
 install -m 0755 "$ROOT/src/nexus_disk_probe.py" "$WORK/usr/lib/nexus-core/nexus_disk_probe.py"
 cat > "$WORK/DEBIAN/control" <<EOF
 Package: nexus-core
@@ -150,6 +151,12 @@ cat > "$WORK/usr/bin/nexus-backup-targets" <<'SH'
 exec /usr/bin/python3 -I /usr/lib/nexus-core/nexus_backup_targets.py "$@"
 SH
 chmod 0755 "$WORK/usr/bin/nexus-backup-targets"
+# B011 Samba share plan is a dry run, never creates shares or accounts.
+cat > "$WORK/usr/bin/nexus-smb-plan" <<'SH'
+#!/bin/sh
+exec /usr/bin/python3 -I /usr/lib/nexus-core/nexus_smb_plan.py "$@"
+SH
+chmod 0755 "$WORK/usr/bin/nexus-smb-plan"
 cat > "$WORK/usr/share/doc/nexus-core/copyright" <<'EOF'
 Nexus Core pre-alpha. No additional third-party Python runtime dependencies.
 The Debian base system and upstream dependency licenses apply.

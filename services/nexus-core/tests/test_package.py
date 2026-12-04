@@ -62,6 +62,10 @@ class PackageTests(unittest.TestCase):
         self.assertIn('lib/systemd/system/nexus-core.service', self.data)
         self.assertIn('usr/bin/nexus-core-status', self.data)
         self.assertIn('usr/bin/nexus-backup-targets', self.data)
+        self.assertIn('usr/bin/nexus-smb-plan', self.data)
+        self.assertIn('usr/lib/nexus-core/nexus_smb_plan.py', self.data)
+        self.assertIn('exec /usr/bin/python3 -I /usr/lib/nexus-core/nexus_smb_plan.py',
+                      self.data['usr/bin/nexus-smb-plan'].decode())
         self.assertIn('exec /usr/bin/python3 -I /usr/lib/nexus-core/nexus_backup_targets.py',
                       self.data['usr/bin/nexus-backup-targets'].decode())
         self.assertIn('usr/lib/nexus-core/nexus_core.py', self.data)
