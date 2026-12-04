@@ -66,6 +66,18 @@ def _manifest_share(share: str, name: str | None = None):
     return result
 
 
+def ensure_private_passdb():
+    """Only create local root-owned state for the *unstarted* Nexus Samba DB."""
+    for folder in (STATE, STATE / "private"):
+        try:
+            os.mkdir(folder, 0o700)
+        except FileExistsError:
+            pass
+        info = folder.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+            raise AccessError("Samba private account database path is not root-private")
+
+
 def account_add(share: str, *, create_unix: bool, confirmation: str,
                 password: str | None = None) -> dict:
     runtime().require_root()
@@ -99,6 +111,8 @@ def account_add(share: str, *, create_unix: bool, confirmation: str,
             if existing.pw_uid == 0 or existing.pw_shell not in (
                     "/usr/sbin/nologin", "/sbin/nologin", "/bin/false"):
                 raise AccessError("Existing account must be non-root and login-disabled")
+        # The dedicated backend is deliberately not shared with system Samba.
+        ensure_private_passdb()
         # Samba's -s reads passwords from stdin; never present password as argv.
         _run(["/usr/bin/smbpasswd", "-c", str(runtime().CONFIG), "-a", "-s", name],
              secret=password + "\n" + password + "\n")
