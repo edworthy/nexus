@@ -208,6 +208,8 @@ def render_config(entries: list[dict], *, interface: str, address: str) -> str:
         "   usershare allow guests = no", "   load printers = no",
         "   printing = bsd", "   printcap name = /dev/null",
         "   disable spoolss = yes",
+        "   private dir = /var/lib/nexus-smb/private",
+        "   pid directory = /run/nexus-smb",
         "   passdb backend = tdbsam:/var/lib/nexus-smb/private/passdb.tdb",
         "   lock directory = /run/nexus-smb", "   state directory = /var/lib/nexus-smb",
         "   cache directory = /var/cache/nexus-smb", "   log file = /var/log/nexus-smb/smbd.log",
