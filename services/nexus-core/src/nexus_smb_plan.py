@@ -49,6 +49,12 @@ def plan_share(inventory: dict, *, target: str, share_name: str,
         raise ValueError("The host mount inventory is not a trusted read-only preflight")
     if not isinstance(inventory.get("mounts"), list) or len(inventory["mounts"]) > 128:
         raise ValueError("The host mount inventory is incomplete or oversized")
+    if any(not isinstance(entry, dict) or
+           not isinstance(entry.get("mountpoint"), str) or
+           entry.get("eligible_for_automated_backup") is not False or
+           entry.get("operator_must_verify_independent_disk") is not True
+           for entry in inventory["mounts"]):
+        raise ValueError("Malformed or auto-approved mount observation")
 
     review = _mount_module().review_target(
         inventory, target, minimum_free_gib=minimum_free_gib
