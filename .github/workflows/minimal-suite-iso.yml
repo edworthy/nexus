@@ -12,6 +12,15 @@ on:
       - 'installer/package-lists/**'
       - 'installer/packaging/versions.env'
       - 'packages/nexus-suite/**'
+  pull_request:
+    paths:
+      - '.github/workflows/minimal-suite-iso.yml'
+      - 'installer/build-iso.sh'
+      - 'installer/qa/verify_suite_iso.py'
+      - 'installer/tests/test_suite_iso.py'
+      - 'installer/package-lists/**'
+      - 'installer/packaging/versions.env'
+      - 'packages/nexus-suite/**'
   workflow_dispatch:
 
 permissions:
@@ -19,7 +28,7 @@ permissions:
 
 concurrency:
   group: nexus-minimal-suite-iso-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build-minimal-suite-iso:
