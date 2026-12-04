@@ -9,6 +9,20 @@ import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 BUILD = ROOT / 'packaging/build-deb.sh'
+MANIFEST = ROOT.parents[1] / 'installer/packaging/versions.env'
+
+
+def declared_version(key):
+    """Match the packaging source of truth rather than stale test literals."""
+    matches = [line.split('=', 1)[1].strip()
+               for line in MANIFEST.read_text(encoding='utf-8').splitlines()
+               if line.startswith(key + '=')]
+    if len(matches) != 1 or not matches[0]:
+        raise AssertionError('Missing or repeated version manifest key: ' + key)
+    return matches[0]
+
+
+CORE_VERSION = declared_version('NEXUS_CORE_VERSION')
 
 
 def output(*args):
@@ -27,7 +41,7 @@ class PackageTests(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.out = pathlib.Path(cls.tmp.name)
         subprocess.run(['sh', str(BUILD), str(cls.out)], check=True, capture_output=True)
-        cls.package = cls.out / 'nexus-core_0.1.0-4_all.deb'
+        cls.package = cls.out / 'nexus-core_' + CORE_VERSION + '_all.deb'
         cls.data = members(output('dpkg-deb', '--fsys-tarfile', str(cls.package)))
         cls.control = members(output('dpkg-deb', '--ctrl-tarfile', str(cls.package)))
 
@@ -41,7 +55,7 @@ class PackageTests(unittest.TestCase):
 
     def test_package_metadata(self):
         self.assertEqual(output('dpkg-deb', '-f', str(self.package), 'Package').decode().strip(), 'nexus-core')
-        self.assertEqual(output('dpkg-deb', '-f', str(self.package), 'Version').decode().strip(), '0.1.0-4')
+        self.assertEqual(output('dpkg-deb', '-f', str(self.package), 'Version').decode().strip(), CORE_VERSION)
         self.assertEqual(output('dpkg-deb', '-f', str(self.package), 'Architecture').decode().strip(), 'all')
 
     def test_installed_service_and_cli(self):
@@ -52,6 +66,7 @@ class PackageTests(unittest.TestCase):
         self.assertIn('usr/lib/nexus-core/nexus_network.py', self.data)
         self.assertNotIn('var/lib/nexus-core/state.sqlite3', self.data)
         self.assertIn('usr/lib/nexus-core/nexus_disks.py', self.data)
+        self.assertIn('usr/lib/nexus-core/nexus_backup_targets.py', self.data)
         self.assertIn('usr/lib/nexus-core/nexus_disk_probe.py', self.data)
         self.assertIn('lib/systemd/system/nexus-disk-probe.timer', self.data)
         probe = self.data['lib/systemd/system/nexus-disk-probe.service'].decode()
