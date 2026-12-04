@@ -154,6 +154,7 @@ describe('connected Glass Console',()=>{
     expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button',{name:/Drive Extender/}));
     expect(await screen.findByText('Backup destination preflight')).toBeTruthy();
+    expect(await screen.findByRole('option',{name:'/srv/backups'})).toBeTruthy();
     const selector = screen.getByLabelText('Review an existing mount');
     fireEvent.change(selector,{target:{value:'/srv/backups'}});
     expect(await screen.findByText('Manual review required · never approved')).toBeTruthy();
