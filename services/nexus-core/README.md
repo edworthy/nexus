@@ -94,3 +94,21 @@ It accepts **only existing approved-for-review** (not approved-for-write) mount 
 
 The dry run **never generates a deployable Samba configuration, creates a user, sets ACLs, enables `smbd`, opens a firewall, creates a repository, formats or writes to a disk**. It does not require Samba to be installed. An invalid argument exits with an error; an unsafe or nonexistent mount prints warnings and exits status `2`. A no-warning result is still **not approval**. See [B011 acceptance checklist](../../docs/B011_QA.md).
 
+
+## B011 inactive Samba configuration staging — v0.1.0-alpha3-8
+
+Core `0.1.0-9` additionally packages `nexus-smb-stage` for *offline*, opt-in review of a private SMB configuration proposal:
+
+```bash
+# Prints a read-only example without modifying any local file.
+nexus-smb-stage preview --target /srv/existing-disk --share PrivateBackups --user backupuser --minimum-free-gib 100
+
+# **Only after** reviewing the mount, account and storage identity:
+sudo nexus-smb-stage stage --target /srv/existing-disk --share PrivateBackups --user backupuser --minimum-free-gib 100 --confirm 'STAGE PrivateBackups OFFLINE'
+
+# Undo the inactive preview. Never touches a live Samba daemon.
+sudo nexus-smb-stage discard --share PrivateBackups --confirm 'DISCARD PrivateBackups PREVIEW'
+```
+
+The root-only stage writes only a `0600` JSON preview under `/var/lib/nexus-smb-stage` (`0700`), not an enabled `smb.conf` include; it refuses unsafe paths, forged approvals, untrusted mount observations, overwrites, symlinks, weak permissions, and insufficient capacity. The installer does not run it, there is **no Samba runtime dependency**, no automatically created account and no network port opened. A warning-free preflight still **does not** establish independent physical-disk identity, secure ACLs, backup protection or a functioning SMB share. See [B011 QA](../../docs/B011_QA.md).
+
