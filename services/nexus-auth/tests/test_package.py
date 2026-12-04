@@ -38,7 +38,7 @@ class PackageTests(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory()
         cls.out = Path(cls.temp.name)
         subprocess.run([str(BUILD), str(cls.out)], check=True, capture_output=True)
-        cls.file = cls.out / 'nexus-auth_' + AUTH_VERSION + '_all.deb'
+        cls.file = cls.out / ('nexus-auth_' + AUTH_VERSION + '_all.deb')
         cls.data = members(subprocess.check_output(['dpkg-deb','--fsys-tarfile',str(cls.file)]))
         cls.ctrl = members(subprocess.check_output(['dpkg-deb','--ctrl-tarfile',str(cls.file)]))
 
