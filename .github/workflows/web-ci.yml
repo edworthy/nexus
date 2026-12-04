@@ -47,8 +47,8 @@ jobs:
           services/nexus-auth/packaging/build-deb.sh "$RUNNER_TEMP/nexus-b007-repeated"
           web/nexus-web/packaging/build-deb.sh "$RUNNER_TEMP/nexus-b007-repeated"
           cmp "$RUNNER_TEMP/nexus-b007-debs/nexus-auth_0.1.0-6_all.deb" "$RUNNER_TEMP/nexus-b007-repeated/nexus-auth_0.1.0-6_all.deb"
-          cmp "$RUNNER_TEMP/nexus-b007-debs/nexus-web_0.1.0-5_all.deb" "$RUNNER_TEMP/nexus-b007-repeated/nexus-web_0.1.0-5_all.deb"
-          python3 installer/qa/package_audit.py "$RUNNER_TEMP/nexus-b007-debs/nexus-auth_0.1.0-6_all.deb" "$RUNNER_TEMP/nexus-b007-debs/nexus-web_0.1.0-5_all.deb"
+          cmp "$RUNNER_TEMP/nexus-b007-debs/nexus-web_0.1.0-6_all.deb" "$RUNNER_TEMP/nexus-b007-repeated/nexus-web_0.1.0-6_all.deb"
+          python3 installer/qa/package_audit.py "$RUNNER_TEMP/nexus-b007-debs/nexus-auth_0.1.0-6_all.deb" "$RUNNER_TEMP/nexus-b007-debs/nexus-web_0.1.0-6_all.deb"
       - name: Upload compiled Console and Debian DEBs
         uses: actions/upload-artifact@v4
         with:
