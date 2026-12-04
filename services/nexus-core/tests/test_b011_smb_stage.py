@@ -83,7 +83,7 @@ class InactiveSambaStageTests(unittest.TestCase):
         for mount in ("/srv/with;semicolon", "/srv/has#comment",
                       "/srv/with\nnewline", "/srv/unicode-café",
                       "/srv/../etc", "/srv/with\\escape", "/etc/shadow",
-                      "/srv/[section]"):
+                      "/srv/[section]", "/srv/trailing.", "/srv/trailing "):
             # Bypass upstream validation deliberately: even a forged
             # "no-warning" plan must not inject unexpected Samba syntax.
             good = make_plan()
