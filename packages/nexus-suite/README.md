@@ -1,38 +1,58 @@
-# Nexus Suite — single Debian 13.8 installer package
+# Nexus Suite — Debian package (v0.1.0-alpha3)
 
-Nexus Suite pre-alpha3 consolidates the **six implemented Nexus modules** into one real Debian .deb: Recovery, Core (including CPU/RAM/network/disk telemetry), Auth, Secure Helper, compiled Classic Glass, and Welcome. This is an experimental developer release, **not** functioning UrBackup, Drive Extender, Guardian or verified backups.
+This single Debian package combines the current Nexus Core, Recovery, HTTPS Auth, Secure Helper, compiled Classic Glass Console and Welcome into a genuine dpkg-owned `.deb`, without installing nested packages or preconfigured credentials.
 
-## Install on CLEAN Debian 13.8 GNOME
+**Current source revision:** `nexus-suite_0.1.0~alpha3-3_all.deb` — B011 part 1, read-only backup destination preflight. Other included components are Core `0.1.0-5`, Auth `0.1.0-6`, Web `0.1.0-5`. All are pre-alpha; the current release does **not** implement working UrBackup jobs, an approved backup repository, active SMB shares, Drive Extender or Guardian replication.
 
-Download `nexus-suite_0.1.0~alpha3-1_all.deb` from the successful [GitHub Suite workflow](../../.github/workflows/suite-ci.yml). Check its checksum against a trusted value, then use:
+## Build one DEB locally
+
+On Ubuntu 26.04 or Debian 13 with Node.js 22, npm, Python 3 and `dpkg-deb` available:
+
+```bash
+git clone https://github.com/edworthy/nexus.git
+cd nexus
+git fetch origin
+git switch build/b011-target-preflight-deb
+bash build-next-deb.sh
+```
+
+The script tests the local Core/Auth/Recovery code, builds and tests the locked React/TypeScript Glass application, creates the **one** Nexus Suite Debian archive, verifies its package security policy and SHA-256, then prints the output path. It never installs the DEB, touches host disks or starts services.
+
+Output after successful local testing:
+
+```text
+out/nexus-suite/nexus-suite_0.1.0~alpha3-3_all.deb
+out/nexus-suite/nexus-suite_0.1.0~alpha3-3_all.deb.sha256
+out/nexus-suite/nexus-suite_0.1.0~alpha3-3_all.deb.qa.json
+```
+
+The GitHub Suite CI workflow can be started **manually** if Actions is enabled on the repository. If Actions is disabled, no remote artifact is produced; build locally using the above command.
+
+## Install on clean test Debian 13
+
+From the folder containing the built DEB, after separately backing up any existing Nexus state:
 
 ```bash
 sudo apt update
-sudo apt install ./nexus-suite_0.1.0~alpha3-1_all.deb
-sudo nexus-suite-setup
+sudo apt -s install ./nexus-suite_0.1.0~alpha3-3_all.deb
 ```
 
-The first command installs the suite and official Debian dependencies. Core and Recovery start locally; Auth remains disabled until the explicit second setup command creates an owner (password at least 14 characters). No default login or TLS private key is shipped.
-
-Firefox ESR is the **only browser dependency** of the suite. Firefox's editable default homepage is `https://127.0.0.1:8768/console/`; this points to the local Glass Console, not a publicly reachable service. Expect a locally generated self-signed TLS certificate, whose fingerprint you must verify before trusting it. The package does not uninstall browsers or office apps already installed on the host, or install a GNOME desktop if you chose a headless Debian installation.
-
-On fresh installation:
-- Enabled: `nexus-core.service`, `nexus-recovery.service` (loopback only).
-- Opt-in: `nexus-auth.service` (owner setup), `nexus-helper.service`, `nexus-disk-probe.timer`.
-- Disabled network exposure, disk formatting, real backup jobs, restore jobs, replication and remote administration.
-
-## Update without reinstalling Debian
-
-Build and install newer `nexus-suite` versions with `sudo apt install ./nexus-suite_<new-version>_all.deb`. Debian preserves administrator changes to its /etc conffiles; the package never deletes Core SQLite, TLS identities, account databases, history, rescue images or logs. Back up those data independently before upgrading. There is no signed automatic Nexus package repository yet.
-
-This one-file suite **conflicts with the earlier separate Nexus component packages**. Use it on clean Debian. Upgrading existing modular Nexus installations is a distinct, unverified migration and must not happen without reviewing APT's removal transaction.
-
-## Build from trusted source on Ubuntu 26.04 / Debian 13
+Read the simulated APT transaction. The Suite `Conflicts/Replaces` existing modular `nexus-core`, `nexus-auth`, `nexus-web` and other split Nexus DEBs, so APT may propose removing them. **Stop if it would remove unrelated packages.** On an isolated clean test machine, proceed:
 
 ```bash
-(cd web/nexus-web && npm ci --no-audit --no-fund && npm run typecheck && npm test && npm run build)
-bash packages/nexus-suite/build-deb.sh
-python3 packages/nexus-suite/qa/verify_suite.py out/nexus-suite/nexus-suite_0.1.0~alpha3-1_all.deb
+sudo apt install ./nexus-suite_0.1.0~alpha3-3_all.deb
+sudo nexus-suite-setup
+nexus-console
 ```
 
-The builder audits the six individual component payloads, merges their contents as real Debian-owned files, and publishes one `.deb`, checksum and JSON audit. It **never installs anything on the build host**. CI checks reproducible bytes and apt installation in a disposable Debian 13 container. Container acceptance does not prove live systemd or desktop behaviour; clean installed-VM and actual hardware QA remain outstanding.
+Only Core and Recovery (local loopback) start on a clean installation; Auth enrolment requires explicit local operator setup. The portable Console launcher opens Firefox ESR (Debian) or Firefox (Ubuntu) at `https://127.0.0.1:8768/console/`; Firefox is **recommended but not a mandatory package dependency**. The generated TLS certificate is self-signed; verify its fingerprint before trusting it.
+
+## B011 read-only backup target preflight
+
+The Glass Storage screen now lists observed, already-mounted paths under `/mnt`, `/media` and `/srv` with free space and warnings. Use it for planning only: **all targets remain unverified and no repository is configured**. No SMB share is enabled, no disk is formatted, and no backup client or job is started. See [B011 QA and remaining acceptance gates](../../docs/B011_QA.md).
+
+## Updates and safety
+
+Further `nexus-suite` releases are installed through a reviewed local `sudo apt install ./nexus-suite_...deb` transaction, with Debian conffiles and application StateDirectory data retained. A proper independent backup remains essential before upgrades, and there is **no signed Nexus APT update repository** yet.
+
+Package audit, disposable Debian 13/Ubuntu dependency checks, real systemd service behaviour, actual backup disks and full SMB Windows/Linux access must be considered separately. No source-only or archive test proves production readiness.
