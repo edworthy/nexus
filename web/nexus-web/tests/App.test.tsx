@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor, cleanup } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within, cleanup } from '@testing-library/react';
 import App from '../src/App';
 import { api, ApiError, type Me, type HostTelemetry, type NetworkLive, type NetworkHistory, type BackupTargets } from '../src/api';
 
@@ -152,7 +152,7 @@ describe('connected Glass Console',()=>{
   it('reviews observed backup storage capacity without ever approving or modifying a disk',async()=>{
     loggedIn();render(<App/>);
     expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button',{name:/Drive Extender/}));
+    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:'Drive Extender'}));
     expect(await screen.findByText('Backup destination preflight')).toBeTruthy();
     expect(await screen.findByRole('option',{name:'/srv/backups'})).toBeTruthy();
     const selector = screen.getByLabelText('Review an existing mount');
@@ -169,7 +169,7 @@ describe('connected Glass Console',()=>{
     loggedIn();vi.spyOn(api,'backupTargets').mockRejectedValue(new ApiError(503,'backup_targets_unavailable'));
     render(<App/>);
     expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button',{name:/Drive Extender/}));
+    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:'Drive Extender'}));
     expect(await screen.findByText('Backup destination preflight')).toBeTruthy();
     expect(screen.getByText('Choose a destination to review')).toBeTruthy();
     expect(screen.queryByText('Manual review required · never approved')).toBeNull();
