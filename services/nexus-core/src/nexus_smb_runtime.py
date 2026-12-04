@@ -323,10 +323,17 @@ def verify_installed() -> dict:
     if not data:
         raise SmbError("No Nexus Samba configuration prepared")
     validate_lan(data["interface"], data["bind_address"])
+    planner = _load_neighbor("nexus_smb_plan.py", "_nexus_plan_for_verify")
+    inventory = planner._mount_module().inventory()
     for entry in data["shares"]:
         verified = check_disk_independence(entry["path"])
         if verified["target_disk"] != entry["disk_at_preparation"]:
             raise SmbError("Backup disk was replaced or remounted")
+        current = planner.plan_share(inventory, target=entry["path"],
+                                     share_name=entry["name"], username=entry["user"],
+                                     minimum_free_gib=entry["minimum_free_gib"])
+        if current["status"] != "manual_review_required":
+            raise SmbError("Mounted share no longer meets free-space or safety policy")
     run(["/usr/bin/testparm", "-s", str(CONFIG)])
     return {"verified": True, "active": False, "shares": len(data["shares"])}
 
@@ -343,11 +350,21 @@ def activate(confirmation: str) -> dict:
     if subprocess.run(["/usr/bin/systemctl", "is-active", "--quiet", "smbd.service"],
                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
         raise SmbError("Existing Samba service is active; refusing port conflicts")
+    access = _load_neighbor("nexus_smb_access.py", "_nexus_access_for_activate")
     for entry in data["shares"]:
         try:
-            pwd.getpwnam(entry["user"])
+            identity = pwd.getpwnam(entry["user"])
         except KeyError as exc:
             raise SmbError("Dedicated local Samba account is not provisioned") from exc
+        if identity.pw_uid == 0 or identity.pw_shell not in (
+                "/usr/sbin/nologin", "/sbin/nologin", "/bin/false"):
+            raise SmbError("SMB login account is not isolated from interactive system access")
+        account = run(["/usr/bin/pdbedit", "-L", "-c", str(CONFIG)])
+        if not any(line.split(":")[0] == entry["user"] for line in account.splitlines()):
+            raise SmbError("Dedicated Samba credential was not configured")
+        acl = access.check_acl(entry["name"])
+        if not acl["mounted_root_has_entry"]:
+            raise SmbError("Required mounted-root ACL was not verified")
     try:
         run(["/usr/bin/systemctl", "enable", "--now", SERVICE], timeout=40)
         run(["/usr/bin/systemctl", "is-active", SERVICE])
@@ -422,15 +439,27 @@ def main(argv=None) -> int:
             result = status()
         elif args.action == "verify-installed":
             result = verify_installed()
-        elif args.action == "prepare":
-            result = prepare(args.share, args.interface, args.bind,
-                             access=args.access, expected=args.confirm)
-        elif args.action == "activate":
-            result = activate(args.confirm)
-        elif args.action == "disable":
-            result = disable(args.confirm)
+        elif args.action in ("prepare", "activate", "disable", "rollback"):
+            require_root()
+            lock_fd = os.open(LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+            try:
+                lock_info = os.fstat(lock_fd)
+                if lock_info.st_uid != 0 or lock_info.st_mode & 0o077:
+                    raise SmbError("Unsafe Nexus SMB management lock permissions")
+                fcntl.flock(lock_fd, fcntl.LOCK_EX)
+                if args.action == "prepare":
+                    result = prepare(args.share, args.interface, args.bind,
+                                     access=args.access, expected=args.confirm)
+                elif args.action == "activate":
+                    result = activate(args.confirm)
+                elif args.action == "disable":
+                    result = disable(args.confirm)
+                else:
+                    result = rollback(args.confirm)
+            finally:
+                os.close(lock_fd)
         else:
-            result = rollback(args.confirm)
+            result = verify_installed()
         print(json.dumps(result, sort_keys=True, indent=2))
         return 0
     except (SmbError, OSError, ValueError, TypeError, KeyError) as exc:
