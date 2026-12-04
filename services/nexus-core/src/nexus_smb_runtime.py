@@ -356,6 +356,45 @@ def remove_share(share: str, confirmation: str) -> dict:
             "share_data_deleted": False, "repository_deleted": False}
 
 
+def verify_access(data: dict) -> None:
+    """Check dedicated account flags and effective ACLs before startup and while active."""
+    access = _load_neighbor("nexus_smb_access.py", "_nexus_access_for_verify")
+    for entry in data["shares"]:
+        name = access.user_name(entry["user"])
+        try:
+            identity = pwd.getpwnam(name)
+        except KeyError as exc:
+            raise SmbError("Dedicated local Samba account is not provisioned") from exc
+        if identity.pw_uid == 0 or identity.pw_shell not in (
+                "/usr/sbin/nologin", "/sbin/nologin", "/bin/false"):
+            raise SmbError("SMB login account is not isolated from interactive system access")
+        account = run(["/usr/bin/pdbedit", "--configfile=" + str(CONFIG),
+                       "-L", "-v", "-u", name])
+        names = re.findall(r"^Unix username:[ \t]*([^\r\n]+)$", account, re.MULTILINE)
+        flags = re.findall(r"^Account Flags:[ \t]*\[([A-Z ]+)\][ \t]*$", account, re.MULTILINE)
+        if len(names) != 1 or names[0].strip() != name or len(flags) != 1:
+            raise SmbError("Dedicated Samba account state could not be verified")
+        bits = set(flags[0].replace(" ", ""))
+        if "U" not in bits or bits - {"U", "X", "H"}:
+            raise SmbError("Dedicated Samba account disabled, locked, passwordless or unsupported")
+        acl = access.check_acl(entry["name"])
+        if acl.get("mounted_root_has_entry") is not True:
+            raise SmbError("Required mounted-root ACL was not verified")
+
+
+def shutdown_smb() -> None:
+    """Attempt all shutdown operations even when one fails."""
+    failures = []
+    for action, unit in (("stop", SERVICE), ("stop", "nexus-smb-guard.timer"),
+                         ("disable", SERVICE), ("disable", "nexus-smb-guard.timer")):
+        try:
+            run(["/usr/bin/systemctl", action, unit], timeout=40)
+        except SmbError:
+            failures.append((action, unit))
+    if failures:
+        raise SmbError("SMB shutdown/disable could not be fully confirmed; check systemctl immediately")
+
+
 def verify_installed() -> dict:
     data = _load_manifest()
     if not data:
@@ -373,7 +412,9 @@ def verify_installed() -> dict:
         if current["status"] != "manual_review_required":
             raise SmbError("Mounted share no longer meets free-space or safety policy")
     run(["/usr/bin/testparm", "-s", str(CONFIG)])
-    return {"verified": True, "active": False, "shares": len(data["shares"])}
+    verify_access(data)
+    return {"verified": True, "active": False, "shares": len(data["shares"]),
+            "bind_address": data["bind_address"]}
 
 
 def verify_listeners(expected_bind: str) -> dict:
@@ -404,12 +445,14 @@ def guard() -> dict:
     require_root()
     try:
         report = verify_installed()
-    except (SmbError, OSError, ValueError) as exc:
-        subprocess.run(["/usr/bin/systemctl", "disable", "--now", "nexus-smb-guard.timer"],
-                       capture_output=True)
-        subprocess.run(["/usr/bin/systemctl", "disable", "--now", SERVICE],
-                       capture_output=True)
-        raise SmbError("Guard stopped SMB due to invalid mount/configuration") from exc
+        verify_listeners(report["bind_address"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError,
+            subprocess.SubprocessError) as exc:
+        try:
+            shutdown_smb()
+        except SmbError as shutdown_error:
+            raise SmbError("SMB guard failed and shutdown is not confirmed; check systemctl immediately") from shutdown_error
+        raise SmbError("Guard stopped and disabled SMB due to failed safety checks") from exc
     return {"status": "observed_safe_to_continue", "shares": report["shares"],
             "monitoring_realtime": False, "poll_interval_seconds": 5}
 
@@ -426,31 +469,13 @@ def activate(confirmation: str) -> dict:
     if subprocess.run(["/usr/bin/systemctl", "is-active", "--quiet", "smbd.service"],
                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
         raise SmbError("Existing Samba service is active; refusing port conflicts")
-    access = _load_neighbor("nexus_smb_access.py", "_nexus_access_for_activate")
-    for entry in data["shares"]:
-        try:
-            identity = pwd.getpwnam(entry["user"])
-        except KeyError as exc:
-            raise SmbError("Dedicated local Samba account is not provisioned") from exc
-        if identity.pw_uid == 0 or identity.pw_shell not in (
-                "/usr/sbin/nologin", "/sbin/nologin", "/bin/false"):
-            raise SmbError("SMB login account is not isolated from interactive system access")
-        account = run(["/usr/bin/pdbedit", "-L", "-c", str(CONFIG)])
-        if not any(line.split(":")[0] == entry["user"] for line in account.splitlines()):
-            raise SmbError("Dedicated Samba credential was not configured")
-        acl = access.check_acl(entry["name"])
-        if not acl["mounted_root_has_entry"]:
-            raise SmbError("Required mounted-root ACL was not verified")
     try:
         run(["/usr/bin/systemctl", "enable", "--now", SERVICE], timeout=40)
         run(["/usr/bin/systemctl", "is-active", SERVICE])
         verify_listeners(data["bind_address"])
         run(["/usr/bin/systemctl", "enable", "--now", "nexus-smb-guard.timer"])
     except SmbError:
-        subprocess.run(["/usr/bin/systemctl", "disable", "--now", "nexus-smb-guard.timer"],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        subprocess.run(["/usr/bin/systemctl", "disable", "--now", SERVICE],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        shutdown_smb()
         raise
     return {"status": "active_on_private_lan", "shares": len(data["shares"]),
             "interface": data["interface"], "bind_address": data["bind_address"],
@@ -461,8 +486,7 @@ def disable(confirmation: str) -> dict:
     require_root()
     if confirmation != "DISABLE NEXUS SMB":
         raise SmbError("Explicit network service shutdown confirmation required")
-    run(["/usr/bin/systemctl", "disable", "--now", "nexus-smb-guard.timer"])
-    run(["/usr/bin/systemctl", "disable", "--now", SERVICE], timeout=40)
+    shutdown_smb()
     return {"status": "disabled", "data_deleted": False, "accounts_deleted": False}
 
 
