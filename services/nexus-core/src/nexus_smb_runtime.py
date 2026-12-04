@@ -1,0 +1,442 @@
+#!/usr/bin/env python3
+"""Experimental B011 SMB controller: standalone, opt-in, fail-closed Samba.
+
+Never edits /etc/samba/smb.conf. No service starts at package installation.
+All changes need a local root CLI, explicit confirmation and an existing
+root-owned inactive preview from nexus-smb-stage. No shell commands are used.
+"""
+from __future__ import annotations
+
+import argparse
+import fcntl
+import hashlib
+from importlib.util import module_from_spec, spec_from_file_location
+import ipaddress
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import stat
+import subprocess
+import sys
+
+CONFIG_DIR = Path("/etc/nexus-smb")
+CONFIG = CONFIG_DIR / "smb.conf"
+MANIFEST = CONFIG_DIR / "managed.json"
+PREVIOUS = CONFIG_DIR / "previous.json"
+STAGE_DIR = Path("/var/lib/nexus-smb-stage")
+LOCK = Path("/run/lock/nexus-smb.lock")
+SERVICE = "nexus-smb.service"
+SAFE_INTERFACE = re.compile(r"[A-Za-z0-9_.-]{1,15}\Z", re.ASCII)
+SAFE_SHARE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{2,31}\Z", re.ASCII)
+RFC1918 = tuple(ipaddress.ip_network(x) for x in
+                ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+
+
+class SmbError(ValueError):
+    pass
+
+
+def run(argv: list[str], *, input_text: str | None = None, timeout: int = 20) -> str:
+    """Fixed argv only; do not log stdin, stdout, credentials or environment."""
+    try:
+        result = subprocess.run(argv, input=input_text, text=True, timeout=timeout,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                check=False, env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
+                                                  "LC_ALL": "C"})
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise SmbError("Required Samba/system service command unavailable") from exc
+    if result.returncode:
+        raise SmbError("SMB prerequisite or service command failed: " + argv[0].split("/")[-1])
+    return result.stdout
+
+
+def require_root():
+    if os.geteuid() != 0:
+        raise SmbError("This operation requires local root and explicit confirmation")
+
+
+def validate_lan(interface: str, bind: str, *, addresses: dict | None = None) -> str:
+    if not isinstance(interface, str) or not SAFE_INTERFACE.fullmatch(interface):
+        raise SmbError("Unsafe or unspecified LAN interface")
+    try:
+        address = ipaddress.ip_address(bind)
+    except ValueError as exc:
+        raise SmbError("Invalid LAN bind address") from exc
+    if address.version != 4 or not any(address in net for net in RFC1918):
+        raise SmbError("Only an explicit RFC1918 LAN IPv4 address is supported")
+    if addresses is None:
+        try:
+            addresses = json.loads(run(["/usr/sbin/ip", "-j", "-4", "address",
+                                        "show", "dev", interface]))
+        except (json.JSONDecodeError, SmbError) as exc:
+            raise SmbError("Unable to verify a real, assigned LAN interface") from exc
+    if (not isinstance(addresses, list) or len(addresses) != 1 or
+            addresses[0].get("ifname") != interface or
+            not any(item.get("family") == "inet" and item.get("local") == bind
+                    for item in addresses[0].get("addr_info", []))):
+        raise SmbError("LAN address is not assigned to that interface")
+    return str(address)
+
+
+def disk_parent(device_id: str, *, sysfs: Path = Path("/sys/dev/block")) -> str:
+    """Resolve a real physical block ancestor. Reject virtual/DM/loop devices."""
+    if not re.fullmatch(r"\d{1,5}:\d{1,8}", device_id):
+        raise SmbError("Invalid mount major/minor identity")
+    link = sysfs / device_id
+    if not link.is_symlink():
+        raise SmbError("Unknown physical block device")
+    resolved = link.resolve(strict=True)
+    parts = resolved.parts
+    if "virtual" in parts or "block" not in parts:
+        raise SmbError("Virtual, layered or unknown disk requires manual review")
+    idx = parts.index("block")
+    if len(parts) <= idx + 1:
+        raise SmbError("Physical parent not found")
+    disk = parts[idx + 1]
+    if not re.fullmatch(r"(?:sd[a-z]+|nvme\d+n\d+|mmcblk\d+|vd[a-z]+)", disk):
+        raise SmbError("Only unambiguous local physical block devices supported")
+    return disk
+
+
+def check_disk_independence(target: str) -> dict:
+    """Require one root and target mount, separate sysfs physical disk parents."""
+    module = _load_neighbor("nexus_backup_targets.py", "_nexus_mount_for_smb_live")
+    report = module.inventory()
+    review = module.review_target(report, target, minimum_free_gib=10)
+    if review["status"] != "review_required" or review["warnings"]:
+        raise SmbError("Mounted target is unavailable, unsafe or below capacity")
+    mounts = module.read_mounts()
+    roots = [r for r in mounts if r["mountpoint"] == "/"]
+    selected = [r for r in mounts if r["mountpoint"] == target]
+    if len(roots) != 1 or len(selected) != 1:
+        raise SmbError("Root or target mount is ambiguous")
+    root_disk = disk_parent(roots[0]["dev"])
+    target_disk = disk_parent(selected[0]["dev"])
+    if root_disk == target_disk:
+        raise SmbError("Target belongs to the operating system's physical disk")
+    if not os.path.ismount(target):
+        raise SmbError("Selected location is no longer a mounted filesystem")
+    return {"target": target, "root_disk": root_disk, "target_disk": target_disk,
+            "checked": True, "independent_at_observation": True}
+
+
+def _load_neighbor(filename: str, name: str):
+    spec = spec_from_file_location(name, Path(__file__).with_name(filename))
+    if spec is None or spec.loader is None:
+        raise SmbError("Required Nexus component is missing")
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _read_private(path: Path, *, max_bytes: int = 65536) -> bytes:
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077 or info.st_nlink != 1:
+            raise SmbError("Unsafe root-owned SMB file")
+        data = os.read(fd, max_bytes + 1)
+        if len(data) > max_bytes:
+            raise SmbError("Oversized SMB file")
+        return data
+    finally:
+        os.close(fd)
+
+
+def _private_dir(path: Path, create: bool = False) -> None:
+    if create and not path.exists():
+        path.mkdir(mode=0o700)
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+        raise SmbError("SMB private directory ownership or permissions are unsafe")
+
+
+def _atomic_file(path: Path, data: bytes) -> None:
+    _private_dir(path.parent)
+    tmp = path.with_name(path.name + ".new")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    fd = os.open(tmp, flags, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        os.write(fd, data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.replace(tmp, path)
+
+
+def _staged(share: str) -> dict:
+    if not SAFE_SHARE.fullmatch(share):
+        raise SmbError("Invalid staged share name")
+    _private_dir(STAGE_DIR)
+    record = json.loads(_read_private(STAGE_DIR / (share + ".preview.json"), max_bytes=16384))
+    if (record.get("kind") != "nexus_b011_inactive_smb_preview" or
+            record.get("active") is not False or
+            record.get("configuration_included") is not False or
+            record.get("changes_to_backup_target") is not False or
+            record.get("share_name") != share or
+            record.get("manual_review_required") is not True or
+            record.get("plan_status") != "manual_review_required"):
+        raise SmbError("Inactive preview is malformed or already applied")
+    stage = _load_neighbor("nexus_smb_stage.py", "_nexus_stage_for_live")
+    current = stage._validated_plan(target=record["target_mountpoint"],
+                                    share=share, user=record["username"],
+                                    min_gib=record["minimum_free_gib"])
+    if current["status"] != "manual_review_required":
+        raise SmbError("Live mount preflight no longer passes")
+    if record["smb_conf_preview"] != stage.preview_config(current):
+        raise SmbError("Staged preview differs from live approved-for-review policy")
+    return record
+
+
+def render_config(entries: list[dict], *, interface: str, address: str) -> str:
+    if not entries or len(entries) > 16:
+        raise SmbError("One to sixteen private shares required")
+    if not SAFE_INTERFACE.fullmatch(interface):
+        raise SmbError("Invalid network interface")
+    ip = ipaddress.ip_address(address)
+    if ip.version != 4 or not any(ip in n for n in RFC1918):
+        raise SmbError("Non-private LAN binding rejected")
+    lines = [
+        "[global]", "   server role = standalone server", "   security = user",
+        "   map to guest = Never", "   restrict anonymous = 2",
+        "   smb ports = 445", f"   interfaces = {address}/32 127.0.0.1/8",
+        "   bind interfaces only = yes", "   server min protocol = SMB3_00",
+        "   server signing = mandatory", "   smb encrypt = required",
+        "   usershare allow guests = no", "   load printers = no",
+        "   printing = bsd", "   printcap name = /dev/null",
+        "   disable spoolss = yes",
+        "   passdb backend = tdbsam:/var/lib/nexus-smb/private/passdb.tdb",
+        "   lock directory = /run/nexus-smb", "   state directory = /var/lib/nexus-smb",
+        "   cache directory = /var/cache/nexus-smb", "   log file = /var/log/nexus-smb/smbd.log",
+        "   max log size = 1000",
+    ]
+    seen = set()
+    stage = _load_neighbor("nexus_smb_stage.py", "_nexus_stage_for_render")
+    for entry in sorted(entries, key=lambda e: e["name"].lower()):
+        name, path, user = entry["name"], entry["path"], entry["user"]
+        if name.lower() in seen:
+            raise SmbError("Duplicate share name")
+        seen.add(name.lower())
+        original = {
+            "kind": "b011_smb_share_dry_run", "status": "manual_review_required",
+            "warnings": [], "share_name": name, "target_mountpoint": path,
+            "username": user, "preview_policy": {
+                "guest_access": False, "read_only": True, "browseable": False,
+                "follow_symlinks": False, "access": "named_user_only", "share_path": path},
+            "changes_performed": False, "automatic_configuration_approved": False,
+            "independent_physical_disk_verified": False, "samba_config_modified": False,
+            "samba_service_enabled": False, "user_created": False,
+            "backup_repository_created": False,
+        }
+        snippet = stage.preview_config(original)
+        if entry.get("access") == "read-write":
+            snippet = snippet.replace("    read only = yes\n", "    read only = no\n")
+        elif entry.get("access") != "read-only":
+            raise SmbError("Unknown SMB access mode")
+        lines.append(snippet.rstrip())
+    return "\n".join(lines) + "\n"
+
+
+def _load_manifest() -> dict | None:
+    if not MANIFEST.exists():
+        return None
+    data = json.loads(_read_private(MANIFEST))
+    if not isinstance(data, dict) or data.get("version") != 1:
+        raise SmbError("Invalid managed Samba manifest")
+    if not isinstance(data.get("shares"), list):
+        raise SmbError("Invalid share manifest entries")
+    config = render_config(data["shares"], interface=data["interface"],
+                           address=data["bind_address"])
+    if hashlib.sha256(config.encode()).hexdigest() != data.get("sha256"):
+        raise SmbError("Manifest/config digest disagreement")
+    if _read_private(CONFIG) != config.encode():
+        raise SmbError("Samba configuration modified outside Nexus")
+    return data
+
+
+def _write_manifest(data: dict):
+    config = render_config(data["shares"], interface=data["interface"],
+                           address=data["bind_address"]).encode()
+    data = {**data, "sha256": hashlib.sha256(config).hexdigest()}
+    raw = (json.dumps(data, sort_keys=True, indent=2) + "\n").encode()
+    if MANIFEST.exists():
+        _atomic_file(PREVIOUS, _read_private(MANIFEST))
+    _atomic_file(CONFIG, config)
+    _atomic_file(MANIFEST, raw)
+
+
+def _ensure_inactive():
+    if subprocess.run(["/usr/bin/systemctl", "is-active", "--quiet", SERVICE],
+                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+        raise SmbError("Disable the Nexus SMB service before modifying shares")
+
+
+def prepare(share: str, interface: str, bind: str, *,
+            access: str = "read-only", expected: str = "") -> dict:
+    require_root()
+    if access not in ("read-only", "read-write"):
+        raise SmbError("Unknown access mode")
+    confirmation = f"PREPARE {share} {'RW' if access == 'read-write' else 'RO'}"
+    if expected != confirmation:
+        raise SmbError("Explicit share and access mode confirmation required")
+    _ensure_inactive()
+    record = _staged(share)
+    validate_lan(interface, bind)
+    observed = check_disk_independence(record["target_mountpoint"])
+    _private_dir(CONFIG_DIR, create=True)
+    existing = _load_manifest()
+    if existing is not None and (existing["interface"], existing["bind_address"]) != (interface, bind):
+        raise SmbError("All Nexus shares must use one configured LAN interface and address")
+    shares = list(existing["shares"]) if existing else []
+    if any(e["name"].lower() == share.lower() for e in shares):
+        raise SmbError("Existing share requires explicit removal before replacement")
+    shares.append({"name": share, "path": record["target_mountpoint"],
+                   "user": record["username"], "access": access,
+                   "minimum_free_gib": record["minimum_free_gib"],
+                   "disk_at_preparation": observed["target_disk"]})
+    data = {"version": 1, "interface": interface, "bind_address": bind,
+            "shares": shares, "automatic_activation": False}
+    prospective = render_config(shares, interface=interface, address=bind)
+    # testparm runs on a PRIVATE temporary config, never changing live Samba.
+    temp = CONFIG_DIR / "validate-only.conf"
+    fd = os.open(temp, os.O_WRONLY | os.O_EXCL | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        os.write(fd, prospective.encode())
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    try:
+        run(["/usr/bin/testparm", "-s", str(temp)])
+    finally:
+        temp.unlink()
+    _write_manifest(data)
+    return {"state": "prepared_inactive", "share": share, "read_only": access == "read-only",
+            "network_exposed": False, "service_started": False,
+            "independent_disk_checked_at_preparation": True}
+
+
+def verify_installed() -> dict:
+    data = _load_manifest()
+    if not data:
+        raise SmbError("No Nexus Samba configuration prepared")
+    validate_lan(data["interface"], data["bind_address"])
+    for entry in data["shares"]:
+        verified = check_disk_independence(entry["path"])
+        if verified["target_disk"] != entry["disk_at_preparation"]:
+            raise SmbError("Backup disk was replaced or remounted")
+    run(["/usr/bin/testparm", "-s", str(CONFIG)])
+    return {"verified": True, "active": False, "shares": len(data["shares"])}
+
+
+def activate(confirmation: str) -> dict:
+    require_root()
+    if confirmation != "ENABLE NEXUS SMB ON PRIVATE LAN":
+        raise SmbError("Explicit network exposure confirmation required")
+    data = _load_manifest()
+    if data is None:
+        raise SmbError("No prepared configuration")
+    verify_installed()
+    # Fail closed if another smbd instance may be listening on port 445.
+    if subprocess.run(["/usr/bin/systemctl", "is-active", "--quiet", "smbd.service"],
+                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+        raise SmbError("Existing Samba service is active; refusing port conflicts")
+    for entry in data["shares"]:
+        try:
+            pwd.getpwnam(entry["user"])
+        except KeyError as exc:
+            raise SmbError("Dedicated local Samba account is not provisioned") from exc
+    try:
+        run(["/usr/bin/systemctl", "enable", "--now", SERVICE], timeout=40)
+        run(["/usr/bin/systemctl", "is-active", SERVICE])
+    except SmbError:
+        subprocess.run(["/usr/bin/systemctl", "disable", "--now", SERVICE],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        raise
+    return {"status": "active_on_private_lan", "shares": len(data["shares"]),
+            "interface": data["interface"], "bind_address": data["bind_address"],
+            "firewall_rules_changed": False}
+
+
+def disable(confirmation: str) -> dict:
+    require_root()
+    if confirmation != "DISABLE NEXUS SMB":
+        raise SmbError("Explicit network service shutdown confirmation required")
+    run(["/usr/bin/systemctl", "disable", "--now", SERVICE], timeout=40)
+    return {"status": "disabled", "data_deleted": False, "accounts_deleted": False}
+
+
+def rollback(confirmation: str) -> dict:
+    require_root()
+    if confirmation != "ROLL BACK NEXUS SMB CONFIG":
+        raise SmbError("Explicit rollback confirmation required")
+    _ensure_inactive()
+    _private_dir(CONFIG_DIR)
+    if not PREVIOUS.exists():
+        raise SmbError("No previous approved configuration snapshot")
+    restored = json.loads(_read_private(PREVIOUS))
+    if not isinstance(restored, dict) or restored.get("version") != 1:
+        raise SmbError("Previous configuration is invalid")
+    prospective = render_config(restored["shares"], interface=restored["interface"],
+                                address=restored["bind_address"])
+    if hashlib.sha256(prospective.encode()).hexdigest() != restored.get("sha256"):
+        raise SmbError("Previous snapshot checksum mismatch")
+    _atomic_file(CONFIG, prospective.encode())
+    _atomic_file(MANIFEST, (json.dumps(restored, sort_keys=True, indent=2) + "\n").encode())
+    return {"status": "rolled_back_inactive", "service_started": False}
+
+
+def status() -> dict:
+    try:
+        data = _load_manifest()
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"status": "unverified", "active": None, "configured": None}
+    state = subprocess.run(["/usr/bin/systemctl", "is-active", "--quiet", SERVICE],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    return {"status": "active" if state else "inactive",
+            "active": state, "configured": data is not None,
+            "shares": [e["name"] for e in data["shares"]] if data else [],
+            "network_exposure": "configured_private_bind" if state else "none",
+            "filesystem_access_verified": False, "backup_restore_verified": False}
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="EXPERIMENTAL opt-in Nexus SMB management")
+    sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("status")
+    sub.add_parser("verify-installed")
+    pre = sub.add_parser("prepare")
+    pre.add_argument("--share", required=True)
+    pre.add_argument("--interface", required=True)
+    pre.add_argument("--bind", required=True)
+    pre.add_argument("--access", choices=("read-only", "read-write"), default="read-only")
+    pre.add_argument("--confirm", required=True)
+    for name in ("activate", "disable", "rollback"):
+        cmd = sub.add_parser(name)
+        cmd.add_argument("--confirm", required=True)
+    args = parser.parse_args(argv)
+    try:
+        if args.action == "status":
+            result = status()
+        elif args.action == "verify-installed":
+            result = verify_installed()
+        elif args.action == "prepare":
+            result = prepare(args.share, args.interface, args.bind,
+                             access=args.access, expected=args.confirm)
+        elif args.action == "activate":
+            result = activate(args.confirm)
+        elif args.action == "disable":
+            result = disable(args.confirm)
+        else:
+            result = rollback(args.confirm)
+        print(json.dumps(result, sort_keys=True, indent=2))
+        return 0
+    except (SmbError, OSError, ValueError, TypeError, KeyError) as exc:
+        print("Nexus SMB refused: " + str(exc), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
