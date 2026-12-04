@@ -64,6 +64,19 @@ class PackageTests(unittest.TestCase):
         self.assertIn('usr/bin/nexus-backup-targets', self.data)
         self.assertIn('usr/bin/nexus-smb-plan', self.data)
         self.assertIn('usr/bin/nexus-smb-stage', self.data)
+        for file in ('usr/bin/nexus-smbctl', 'usr/bin/nexus-smbaccess',
+                     'usr/bin/nexus-smbrepo',
+                     'usr/lib/nexus-core/nexus_smb_runtime.py',
+                     'usr/lib/nexus-core/nexus_smb_access.py',
+                     'usr/lib/nexus-core/nexus_smb_repository.py',
+                     'lib/systemd/system/nexus-smb.service'):
+            self.assertIn(file, self.data)
+        smb_unit = self.data['lib/systemd/system/nexus-smb.service'].decode()
+        self.assertIn('ExecStartPre=/usr/bin/python3 -I /usr/lib/nexus-core/nexus_smb_runtime.py verify-installed', smb_unit)
+        self.assertIn('ExecStart=/usr/sbin/smbd --foreground --no-process-group --configfile=/etc/nexus-smb/smb.conf', smb_unit)
+        self.assertNotIn('ExecStart=/usr/sbin/smbd --daemon', smb_unit)
+        self.assertIn('ProtectSystem=strict', smb_unit)
+
         self.assertIn('usr/lib/nexus-core/nexus_smb_stage.py', self.data)
         self.assertIn('exec /usr/bin/python3 -I /usr/lib/nexus-core/nexus_smb_stage.py',
                       self.data['usr/bin/nexus-smb-stage'].decode())
