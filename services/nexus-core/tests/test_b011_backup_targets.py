@@ -11,9 +11,11 @@ module = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(module)
 
 
-def mount(mountpoint, dev='8:2', fs='ext4', options='rw', source='/dev/sdb1'):
+def mount(mountpoint, dev='8:2', fs='ext4', options='rw', source=None, mount_root='/'):
     # mountinfo format: mount id, parent id, maj:min, root, mount, options, - fs source superopts
-    return f'37 1 {dev} / {mountpoint} {options},relatime - {fs} {source} rw\n'
+    if source is None:
+        source = '/dev/mock-' + dev.replace(':', '_')
+    return f'37 1 {dev} {mount_root} {mountpoint} {options},relatime - {fs} {source} rw\n'
 
 
 class FakeFS:
@@ -105,6 +107,57 @@ class B011MountTests(unittest.TestCase):
                                     'options': ('rw',)}, {'8:1'}, test_path=False)
         self.assertEqual(item['status'], 'not_recommended')
         self.assertIn('outside_data_mount_locations', item['reasons'])
+
+    def test_missing_or_ambiguous_root_mount_never_recommends_target(self):
+        missing = self.inventory(mount('/mnt/archive', '8:3'))
+        self.assertEqual(missing['status'], 'incomplete')
+        self.assertEqual(missing['candidate_count'], 0)
+        self.assertIn('os_root_mount_unavailable_or_ambiguous', missing['mounts'][0]['reasons'])
+        doubled = self.inventory(mount('/', '8:1') + mount('/', '8:99') +
+                                 mount('/srv/data', '8:3'))
+        self.assertEqual(doubled['status'], 'incomplete')
+        self.assertEqual(doubled['candidate_count'], 0)
+
+    def test_bind_mount_and_btrfs_subvolume_require_manual_review(self):
+        result = self.inventory(mount('/', '8:1') +
+                                mount('/srv/bind', '8:4', mount_root='/backup') +
+                                mount('/srv/subvol', '8:6', fs='btrfs', mount_root='/@data'))
+        self.assertEqual(result['candidate_count'], 0)
+        self.assertTrue(all('bind_mount_or_subvolume' in x['reasons']
+                            for x in result['mounts']))
+
+    def test_same_root_source_even_with_new_major_minor_rejected(self):
+        result = self.inventory(mount('/', '8:1', source='/dev/root') +
+                                mount('/mnt/backup', '8:8', source='/dev/root'))
+        self.assertEqual(result['candidate_count'], 0)
+        self.assertIn('same_source_as_os_root', result['mounts'][0]['reasons'])
+
+    def test_nested_mounts_do_not_claim_safe_independent_storage(self):
+        result = self.inventory(mount('/', '8:1') +
+                                mount('/srv/data', '8:3') +
+                                mount('/srv/data/submount', '8:4'))
+        self.assertEqual(result['candidate_count'], 0)
+        self.assertTrue(all('nested_mount_requires_review' in x['reasons']
+                            for x in result['mounts']))
+
+    def test_control_characters_and_truncated_mount_list_fail_closed(self):
+        raw = mount('/', '8:1') + mount('/srv/with\\012newline', '8:3')
+        result = self.inventory(raw)
+        self.assertEqual(result['mounts'], [])
+        oversized = mount('/', '8:1') + mount('/srv/foo', '8:3') * module.MAX_PARSED_MOUNTS
+        truncated = self.inventory(oversized)
+        self.assertEqual(truncated['status'], 'incomplete')
+        self.assertEqual(truncated['mounts'], [])
+
+    def test_cli_never_writes_and_reports_unverified_status(self):
+        from unittest.mock import patch
+        from io import StringIO
+        report = self.inventory(mount('/', '8:1') + mount('/srv/test', '8:3'))
+        out = StringIO()
+        with patch.object(module, 'inventory', return_value=report), patch('sys.stdout', out):
+            self.assertEqual(module.main(['--json']), 0)
+        self.assertIn('candidate_unverified', out.getvalue())
+        self.assertIn('"privileged_actions": false', out.getvalue())
 
     def test_escaped_spaces_are_safe_to_display(self):
         mounts = self.inventory(mount('/', '8:1') +

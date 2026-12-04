@@ -144,6 +144,12 @@ except (OSError, ValueError, KeyError, URLError) as exc:
     sys.exit(1)
 PY
 chmod 0755 "$WORK/usr/bin/nexus-core-status"
+# Local, non-privileged read-only backup target preflight.
+cat > "$WORK/usr/bin/nexus-backup-targets" <<'SH'
+#!/bin/sh
+exec /usr/bin/python3 -I /usr/lib/nexus-core/nexus_backup_targets.py "$@"
+SH
+chmod 0755 "$WORK/usr/bin/nexus-backup-targets"
 cat > "$WORK/usr/share/doc/nexus-core/copyright" <<'EOF'
 Nexus Core pre-alpha. No additional third-party Python runtime dependencies.
 The Debian base system and upstream dependency licenses apply.

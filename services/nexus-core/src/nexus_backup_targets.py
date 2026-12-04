@@ -7,6 +7,8 @@ writable by a future backup daemon or a working UrBackup destination.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -49,15 +51,19 @@ def read_mounts(path: Path = Path("/proc/self/mountinfo")) -> list[dict]:
         if len(cols) < 6 or len(tail) < 3 or not MOUNT_DEV.fullmatch(cols[2]):
             continue
         mount = unescape(cols[4])
+        mount_root = unescape(cols[3])
         fs = tail[0]
         source = unescape(tail[1])
-        if not mount.startswith("/") or "\x00" in mount or len(mount) > 512:
+        if (not mount.startswith("/") or len(mount) > 512 or
+                any(ord(ch) < 32 or ord(ch) == 127 for ch in mount)):
             continue
         mounts.append({"mountpoint": mount, "dev": cols[2],
+                       "mount_root": mount_root,
                        "fs_type": fs, "source": source,
                        "options": tuple(cols[5].split(","))})
+        # An incomplete mount table is unusable for safety decisions.
         if len(mounts) >= MAX_PARSED_MOUNTS:
-            break
+            return []
     return mounts
 
 
@@ -86,6 +92,10 @@ def assess_mount(row: dict, root_devices: set[str], *,
         reasons.append("unsupported_or_nonlocal_filesystem")
     if "rw" not in row["options"]:
         reasons.append("read_only_mount")
+    # Mountinfo's fourth field describes a bind mount or filesystem subpath.
+    # This includes Btrfs subvolumes: treat them as requiring manual review.
+    if row.get("mount_root", "/") != "/":
+        reasons.append("bind_mount_or_subvolume")
     if not mount.startswith(ALLOW_PREFIXES) or not os.path.normpath(mount) == mount:
         reasons.append("outside_data_mount_locations")
     if any(mount == p or mount.startswith(p + "/") for p in BLOCKED_PREFIXES):
@@ -122,7 +132,9 @@ def inventory(mountinfo: Path = Path("/proc/self/mountinfo"), *,
     for item in mounts:
         counts[item["mountpoint"]] = counts.get(item["mountpoint"], 0) + 1
     os_mounts = [m for m in mounts if m["mountpoint"] == "/"]
+    root_unambiguous = len(os_mounts) == 1
     os_devices = {m["dev"] for m in os_mounts}
+    root_sources = {m["source"] for m in os_mounts}
     candidates = []
     for item in mounts:
         if not item["mountpoint"].startswith(ALLOW_PREFIXES):
@@ -130,6 +142,23 @@ def inventory(mountinfo: Path = Path("/proc/self/mountinfo"), *,
         if item["mountpoint"] in ("/mnt/", "/media/", "/srv/"):
             continue
         result = assess_mount(item, os_devices, statvfs=statvfs, test_path=test_path)
+        risk_reasons = []
+        if not root_unambiguous:
+            risk_reasons.append("os_root_mount_unavailable_or_ambiguous")
+        if item["source"] in root_sources:
+            risk_reasons.append("same_source_as_os_root")
+        # Nested mounts may hide a different device or an overmounted path.
+        # Never infer safe storage from capacity alone.
+        if any(other["mountpoint"] != item["mountpoint"] and
+               (item["mountpoint"].startswith(other["mountpoint"].rstrip("/") + "/") or
+                other["mountpoint"].startswith(item["mountpoint"].rstrip("/") + "/")) and
+               other["mountpoint"] != "/" for other in mounts):
+            risk_reasons.append("nested_mount_requires_review")
+        if risk_reasons:
+            result["reasons"].extend(risk_reasons)
+            result["status"] = "not_recommended"
+            result["available_bytes"] = None
+            result["capacity_bytes"] = None
         if counts[item["mountpoint"]] != 1:
             result["reasons"].append("ambiguous_duplicate_mountpoint")
             result["status"] = "not_recommended"
@@ -142,7 +171,7 @@ def inventory(mountinfo: Path = Path("/proc/self/mountinfo"), *,
         "scope": "nexus_host_local_mounts",
         "sampled_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "data_simulated": False,
-        "status": "available" if os_mounts else "incomplete",
+        "status": "available" if root_unambiguous else "incomplete",
         "mounts": candidates[:MAX_MOUNTS],
         "candidate_count": sum(x["status"] == "candidate_unverified" for x in candidates[:MAX_MOUNTS]),
         "repository_status": "not_configured",
@@ -150,3 +179,33 @@ def inventory(mountinfo: Path = Path("/proc/self/mountinfo"), *,
         "smb_status": "not_configured",
         "privileged_actions": False,
     }
+
+def main(argv: list[str] | None = None) -> int:
+    """Read-only local CLI. Print mount observations, never setup instructions."""
+    parser = argparse.ArgumentParser(
+        description="Inspect existing mounted data paths; never format or approve backup disks"
+    )
+    parser.add_argument("--json", action="store_true",
+                        help="Output machine-readable observations and warnings")
+    args = parser.parse_args(argv)
+    report = inventory()
+    if args.json:
+        print(json.dumps(report, sort_keys=True, indent=2))
+    else:
+        print("Nexus backup destination preflight (read-only, nothing configured)")
+        if report["status"] != "available":
+            print("OS root mount identity unavailable; all candidates rejected")
+        if not report["mounts"]:
+            print("No existing /mnt, /media or /srv data mounts observed")
+        for entry in report["mounts"]:
+            reasons = ", ".join(entry["reasons"]) or "independent disk must still be verified"
+            free = (f"{entry['available_bytes']} bytes available" if
+                    entry["available_bytes"] is not None else "capacity unverified")
+            print(f"{entry['mountpoint']}: {entry['status']} "
+                  f"[{entry['filesystem']}; {free}] - {reasons}")
+        print("No backup repository, SMB share or disk-modifying action is configured")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -51,6 +51,13 @@ python3 packages/nexus-suite/qa/verify_suite.py "$DEB" >/dev/null
   cd "$OUT"
   sha256sum -c -- "nexus-suite_${VERSION}_all.deb.sha256"
 )
+# Independently assemble a second copy from the same trusted source tree.
+# Package reproducibility must not depend on build ordering or workdir.
+VERIFY_DIR="$(mktemp -d)"
+trap 'rm -rf "$VERIFY_DIR"' EXIT
+bash packages/nexus-suite/build-deb.sh "$VERIFY_DIR"
+cmp -- "$DEB" "$VERIFY_DIR/nexus-suite_${VERSION}_all.deb"
+printf 'Independent DEB rebuild: identical bytes\n'
 
 printf '\nBuilt and verified: %s\n' "$DEB"
 printf 'For installation on a TEST Debian 13 system, first preview the transaction:\n'
