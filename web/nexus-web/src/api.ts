@@ -40,6 +40,13 @@ export type DiskInventory = { api_version:'v1'; source:'linux_sysfs_read_only'; 
       mount_status:string;mountpoints:string[];filesystem_source:string}>;
     smart:{status:'available'|'standby'|'unavailable';health:'passed'|'failed'|'unknown';temperature_c:number|null;reason:string};
     assignment:string;eligible_for_pool:false}> };
+export type SmbServiceStatus = {
+  api_version: 'v1'; source: 'systemd_read_only';
+  status: 'active'|'inactive'|'unavailable'; enabled: boolean|null;
+  privileged_actions: false; configured_shares: 'unverified';
+  firewall_verified: false; windows_linux_access_verified: false;
+  backup_restore_verified: false; note: string;
+};
 export type BackupTargets = {api_version:'v1';source:'linux_mountinfo_statvfs_read_only';
   scope:'nexus_host_local_mounts'; sampled_at:string;data_simulated:false;
   status:'available'|'incomplete';candidate_count:number;repository_status:'not_configured';
@@ -92,6 +99,7 @@ export const api = {
   metrics: () => request<HostTelemetry>('private/metrics'),
   disks: () => request<DiskInventory>('private/disks'),
   backupTargets: () => request<BackupTargets>('private/backup/targets'),
+  smbStatus: () => request<SmbServiceStatus>('private/smb/status'),
   diagnostics: () => request<RedactedDiagnostics>('private/diagnostics'),
   networkLive: () => request<NetworkLive>('private/network/live'),
   networkHistory: (period: '24h'|'7d') => request<NetworkHistory>(`private/network/history/${period}`),
