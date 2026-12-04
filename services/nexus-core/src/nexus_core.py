@@ -56,6 +56,13 @@ if _backup_spec is None or _backup_spec.loader is None:
 _backup_module = module_from_spec(_backup_spec)
 _backup_spec.loader.exec_module(_backup_module)
 backup_targets_inventory = _backup_module.inventory
+_smb_status_path = Path(__file__).with_name('nexus_smb_status.py')
+_smb_status_spec = spec_from_file_location('_nexus_smb_status', _smb_status_path)
+if _smb_status_spec is None or _smb_status_spec.loader is None:
+    raise RuntimeError('Nexus SMB status module missing')
+_smb_status_module = module_from_spec(_smb_status_spec)
+_smb_status_spec.loader.exec_module(_smb_status_module)
+smb_status_sample = _smb_status_module.sample
 
 VERSION = '0.1.0-alpha.1'
 API_VERSION = 'v1'
@@ -342,6 +349,10 @@ def make_server(config: dict, recovery_probe=None, telemetry=None, network=None)
                 except (OSError, ValueError, RuntimeError):
                     return self.json_result(503, {'error': 'backup_targets_unavailable'}, head=head)
                 return self.json_result(200, report, head=head)
+            if url.path == '/api/v1/smb/status':
+                if not database_status(db):
+                    return self.json_result(503, {'error': 'database_unavailable'}, head=head)
+                return self.json_result(200, smb_status_sample(), head=head)
             if url.path == '/api/v1/capabilities':
                 if not database_status(db):
                     return self.json_result(503, {'error': 'database_unavailable'}, head=head)
