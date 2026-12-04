@@ -79,12 +79,12 @@ jobs:
               rc=0
               nexus-smb-plan --target /srv/nexus-not-present --share PrivateBackups --user backupuser --json > /tmp/smb-dry-run.json || rc=$?
               test "$rc" -eq 2
-              python3 -c "import json; p=json.load(open('/tmp/smb-dry-run.json')); assert p['status']=='blocked' and p['changes_performed'] is False and p['preview_policy']['read_only'] is True and p['preview_policy']['guest_access'] is False and p['samba_service_enabled'] is False and p['automatic_configuration_approved'] is False"
+              python3 -c "import json; p=json.load(open(\"/tmp/smb-dry-run.json\")); assert p[\"status\"]==\"blocked\" and p[\"changes_performed\"] is False and p[\"preview_policy\"][\"read_only\"] is True and p[\"preview_policy\"][\"guest_access\"] is False and p[\"samba_service_enabled\"] is False and p[\"automatic_configuration_approved\"] is False"
               test -x /usr/bin/nexus-backup-targets
               nexus-backup-targets --json > /tmp/backup-preflight.json
-              python3 -c "import json; r=json.load(open('/tmp/backup-preflight.json')); assert r['privileged_actions'] is False and r['repository_status']=='not_configured' and r['smb_status']=='not_configured'"
+              python3 -c "import json; r=json.load(open(\"/tmp/backup-preflight.json\")); assert r[\"privileged_actions\"] is False and r[\"repository_status\"]==\"not_configured\" and r[\"smb_status\"]==\"not_configured\""
               nexus-backup-targets --target /srv/nexus-does-not-exist --minimum-free-gib 100 --json > /tmp/backup-review.json
-              python3 -c "import json; r=json.load(open('/tmp/backup-review.json')); assert r['status']=='not_recommended' and r['changes_performed'] is False and r['eligible_for_automated_backup'] is False"
+              python3 -c "import json; r=json.load(open(\"/tmp/backup-review.json\")); assert r[\"status\"]==\"not_recommended\" and r[\"changes_performed\"] is False and r[\"eligible_for_automated_backup\"] is False"
               test -f /usr/share/doc/nexus-suite/component-versions.json
               python3 -c "import json; p=json.load(open(\"/etc/firefox/policies/policies.json\")); assert p[\"policies\"][\"Homepage\"][\"URL\"] == \"https://127.0.0.1:8768/console/\""
               ! dpkg-query -W -f="\${Status}" nexus-core 2>/dev/null | grep -q "install ok installed"
