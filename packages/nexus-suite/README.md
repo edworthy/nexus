@@ -2,7 +2,7 @@
 
 This single Debian package combines the current Nexus Core, Recovery, HTTPS Auth, Secure Helper, compiled Classic Glass Console and Welcome into a genuine dpkg-owned `.deb`, without installing nested packages or preconfigured credentials.
 
-**Current source revision (candidate; package build awaiting validation):** `nexus-suite_0.1.0~alpha3-5_all.deb` — B011 read-only exact-target/free-space review (no repository or share setup). Other included components are Core `0.1.0-7`, Auth `0.1.0-6`, Web `0.1.0-5`. All are pre-alpha; the current release does **not** implement working UrBackup jobs, an approved backup repository, active SMB shares, Drive Extender or Guardian replication.
+**Current source revision (candidate; package build awaiting validation):** `nexus-suite_0.1.0~alpha3-6_all.deb` — B011 read-only exact-target/free-space review (no repository or share setup). Other included components are Core `0.1.0-7`, Auth `0.1.0-6`, Web `0.1.0-6`. All are pre-alpha; the current release does **not** implement working UrBackup jobs, an approved backup repository, active SMB shares, Drive Extender or Guardian replication.
 
 ## Build one DEB locally
 
@@ -12,7 +12,7 @@ On Ubuntu 26.04 or Debian 13 with Node.js 22, npm, Python 3 and `dpkg-deb` avail
 git clone https://github.com/edworthy/nexus.git
 cd nexus
 git fetch origin
-git switch --track origin/build/b011-review-target-alpha3-5
+git switch --track origin/build/b011-glass-target-review-alpha3-6
 bash build-next-deb.sh
 ```
 
@@ -21,9 +21,9 @@ The script tests the local Core/Auth/Recovery code, builds and tests the locked 
 Output after successful local testing:
 
 ```text
-out/nexus-suite/nexus-suite_0.1.0~alpha3-5_all.deb
-out/nexus-suite/nexus-suite_0.1.0~alpha3-5_all.deb.sha256
-out/nexus-suite/nexus-suite_0.1.0~alpha3-5_all.deb.qa.json
+out/nexus-suite/nexus-suite_0.1.0~alpha3-6_all.deb
+out/nexus-suite/nexus-suite_0.1.0~alpha3-6_all.deb.sha256
+out/nexus-suite/nexus-suite_0.1.0~alpha3-6_all.deb.qa.json
 ```
 
 The GitHub Suite CI workflow can be started **manually** if Actions is enabled on the repository. If Actions is disabled, no remote artifact is produced; build locally using the above command.
@@ -34,13 +34,13 @@ From the folder containing the built DEB, after separately backing up any existi
 
 ```bash
 sudo apt update
-sudo apt -s install ./nexus-suite_0.1.0~alpha3-5_all.deb
+sudo apt -s install ./nexus-suite_0.1.0~alpha3-6_all.deb
 ```
 
 Read the simulated APT transaction. The Suite `Conflicts/Replaces` existing modular `nexus-core`, `nexus-auth`, `nexus-web` and other split Nexus DEBs, so APT may propose removing them. **Stop if it would remove unrelated packages.** On an isolated clean test machine, proceed:
 
 ```bash
-sudo apt install ./nexus-suite_0.1.0~alpha3-5_all.deb
+sudo apt install ./nexus-suite_0.1.0~alpha3-6_all.deb
 sudo nexus-suite-setup
 nexus-console
 ```
@@ -58,6 +58,10 @@ nexus-backup-targets --target /srv/backup-disk --minimum-free-gib 100 --json
 ```
 
 The exact-target review checks whether an already-mounted path has at least the specified free space, but **never grants approval** or creates anything. This observes *existing* Linux mounts and warns about read-only paths, OS-root ambiguity, bind mounts, Btrfs subvolumes, nested mounts and unknown capacity. It performs no disk I/O other than metadata reads, never creates a repository and never approves a device for backup.
+
+## Glass target review (B011)
+
+The authenticated **Storage** page now includes an existing-mount selector and a numeric minimum-free-space setting. It calculates a **read-only, advisory** result from actual Core mount observations, including warnings for insufficient capacity, unknown data and unsupported mounts. The selector never contains unobserved user-supplied paths; it performs **no API writes**. Even when no warnings are found the result is "Manual review required — never approved". The CLI remains authoritative for its independent validation and never grants write access.
 
 ## B011 read-only backup target preflight
 
