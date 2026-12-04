@@ -21,6 +21,7 @@ install -m 0644 "$ROOT/src/nexus_smb_stage.py" "$WORK/usr/lib/nexus-core/nexus_s
 install -m 0644 "$ROOT/src/nexus_smb_runtime.py" "$WORK/usr/lib/nexus-core/nexus_smb_runtime.py"
 install -m 0644 "$ROOT/src/nexus_smb_access.py" "$WORK/usr/lib/nexus-core/nexus_smb_access.py"
 install -m 0644 "$ROOT/src/nexus_smb_repository.py" "$WORK/usr/lib/nexus-core/nexus_smb_repository.py"
+install -m 0644 "$ROOT/src/nexus_smb_status.py" "$WORK/usr/lib/nexus-core/nexus_smb_status.py"
 install -m 0755 "$ROOT/src/nexus_disk_probe.py" "$WORK/usr/lib/nexus-core/nexus_disk_probe.py"
 cat > "$WORK/DEBIAN/control" <<EOF
 Package: nexus-core
