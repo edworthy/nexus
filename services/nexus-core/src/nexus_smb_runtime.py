@@ -338,6 +338,44 @@ def verify_installed() -> dict:
     return {"verified": True, "active": False, "shares": len(data["shares"])}
 
 
+def verify_listeners(expected_bind: str) -> dict:
+    """Require all TCP/445 listeners to be the intended LAN IP or loopback."""
+    output = run(["/usr/bin/ss", "-H", "-lnt"])
+    listeners = []
+    for line in output.splitlines():
+        columns = line.split()
+        if len(columns) < 5:
+            continue
+        local = columns[3]
+        if local.endswith(":445"):
+            listeners.append(local.rsplit(":", 1)[0].strip("[]"))
+    if not listeners or expected_bind not in listeners:
+        raise SmbError("Nexus SMB listener missing on intended private address")
+    if any(value not in (expected_bind, "127.0.0.1", "::1") for value in listeners):
+        raise SmbError("SMB unexpectedly bound to an unapproved address")
+    return {"listener_checked": True, "private_address": expected_bind,
+            "wildcard_listener_detected": False}
+
+
+def guard() -> dict:
+    """Run only from the opt-in five-second systemd guard timer.
+
+    Fail closed: stop both the service and timer after lost mount/device/config.
+    Mount disappearance before the next poll remains an acceptance-test risk.
+    """
+    require_root()
+    try:
+        report = verify_installed()
+    except (SmbError, OSError, ValueError) as exc:
+        subprocess.run(["/usr/bin/systemctl", "disable", "--now", "nexus-smb-guard.timer"],
+                       capture_output=True)
+        subprocess.run(["/usr/bin/systemctl", "disable", "--now", SERVICE],
+                       capture_output=True)
+        raise SmbError("Guard stopped SMB due to invalid mount/configuration") from exc
+    return {"status": "observed_safe_to_continue", "shares": report["shares"],
+            "monitoring_realtime": False, "poll_interval_seconds": 5}
+
+
 def activate(confirmation: str) -> dict:
     require_root()
     if confirmation != "ENABLE NEXUS SMB ON PRIVATE LAN":
@@ -368,7 +406,11 @@ def activate(confirmation: str) -> dict:
     try:
         run(["/usr/bin/systemctl", "enable", "--now", SERVICE], timeout=40)
         run(["/usr/bin/systemctl", "is-active", SERVICE])
+        verify_listeners(data["bind_address"])
+        run(["/usr/bin/systemctl", "enable", "--now", "nexus-smb-guard.timer"])
     except SmbError:
+        subprocess.run(["/usr/bin/systemctl", "disable", "--now", "nexus-smb-guard.timer"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         subprocess.run(["/usr/bin/systemctl", "disable", "--now", SERVICE],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         raise
@@ -381,6 +423,7 @@ def disable(confirmation: str) -> dict:
     require_root()
     if confirmation != "DISABLE NEXUS SMB":
         raise SmbError("Explicit network service shutdown confirmation required")
+    run(["/usr/bin/systemctl", "disable", "--now", "nexus-smb-guard.timer"])
     run(["/usr/bin/systemctl", "disable", "--now", SERVICE], timeout=40)
     return {"status": "disabled", "data_deleted": False, "accounts_deleted": False}
 
@@ -424,6 +467,7 @@ def main(argv=None) -> int:
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("status")
     sub.add_parser("verify-installed")
+    sub.add_parser("guard")
     pre = sub.add_parser("prepare")
     pre.add_argument("--share", required=True)
     pre.add_argument("--interface", required=True)
@@ -439,6 +483,8 @@ def main(argv=None) -> int:
             result = status()
         elif args.action == "verify-installed":
             result = verify_installed()
+        elif args.action == "guard":
+            result = guard()
         elif args.action in ("prepare", "activate", "disable", "rollback"):
             require_root()
             lock_fd = os.open(LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
