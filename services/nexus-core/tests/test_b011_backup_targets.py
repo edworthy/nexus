@@ -192,8 +192,12 @@ class B011MountTests(unittest.TestCase):
     def test_unsafe_selection_rejected_without_read_or_writes(self):
         report = self.inventory(mount('/', '8:1') + mount('/srv/data', '8:3'))
         for target in ('/', '/etc/shadow', '/srv/../etc',
-                       '/srv/data/', 'srv/data', '/srv/evil\\nline',
-                       '/srv/data\\x00', '', ' /srv/data'):
+                       '/srv/data/', 'srv/data',
+                       # Actual ASCII controls and literal escaped spellings
+                       # must both fail before any filesystem operation.
+                       '/srv/actual\nnewline', '/srv/actual\x00nul',
+                       '/srv/evil\\nline', '/srv/data\\x00',
+                       '/srv/disk\\040escaped', '', ' /srv/data'):
             with self.subTest(target=repr(target)), self.assertRaises(ValueError):
                 module.review_target(report, target)
         for gib in (0, -1, 100001, True, 1.5):
