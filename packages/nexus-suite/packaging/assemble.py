@@ -121,7 +121,9 @@ exit 0
     prerm = """#!/bin/sh
 set -e
 if [ "$1" = remove ] && [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
-  deb-systemd-invoke stop nexus-disk-probe.timer nexus-disk-probe.service \
+  deb-systemd-invoke stop nexus-smb-guard.timer nexus-smb-guard.service \
+    nexus-smb.service \
+    nexus-disk-probe.timer nexus-disk-probe.service \
     nexus-helper.service nexus-auth.service nexus-core.service \
     nexus-recovery.service >/dev/null || true
 fi
@@ -134,7 +136,9 @@ if command -v deb-systemd-helper >/dev/null 2>&1; then
     deb-systemd-helper mask nexus-core.service nexus-recovery.service >/dev/null || true
   fi
   if [ "$1" = purge ]; then
-    for unit in nexus-disk-probe.timer nexus-disk-probe.service \
+    for unit in nexus-smb-guard.timer nexus-smb-guard.service \
+      nexus-smb.service \
+      nexus-disk-probe.timer nexus-disk-probe.service \
       nexus-helper.service nexus-auth.service nexus-core.service \
       nexus-recovery.service; do
       deb-systemd-helper purge "$unit" >/dev/null || true
@@ -240,6 +244,7 @@ Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
 Depends: python3 (>= 3.11), openssl, systemd, init-system-helpers, xdg-utils, bash
 Recommends: firefox-esr | firefox, smartmontools
+Suggests: samba, samba-common-bin, acl, iproute2
 Provides: {provides}
 Conflicts: {conflicts}
 Replaces: {conflicts}
