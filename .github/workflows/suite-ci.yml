@@ -1,13 +1,8 @@
 name: Nexus Suite — one-file Debian 13 install package
 
-# Deliberately manual by default after merge to minimise Actions use.
-# This branch's single workflow-file push starts this requested DEB build.
+# Manual only: no push, pull_request, timer, or recurring Actions runs.
+# Start explicitly from GitHub Actions when a release package is required.
 on:
-  push:
-    branches:
-      - build/b011-hardening-deb-alpha3-4
-    paths:
-      - '.github/workflows/suite-ci.yml'
   workflow_dispatch:
 
 permissions:
