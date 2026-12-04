@@ -84,12 +84,22 @@ class InactiveSambaStageTests(unittest.TestCase):
                       "/srv/with\nnewline", "/srv/unicode-café",
                       "/srv/../etc", "/srv/with\\escape", "/etc/shadow",
                       "/srv/[section]"):
-            plan = make_plan(target=mount)
-            # The upstream planner may reject some, but staging must never
-            # emit a config line containing any untrusted path syntax.
-            if plan["status"] == "manual_review_required":
-                with self.subTest(mount=repr(mount)), self.assertRaises(stage.StageError):
-                    stage.preview_config(plan)
+            # Bypass upstream validation deliberately: even a forged
+            # "no-warning" plan must not inject unexpected Samba syntax.
+            good = make_plan()
+            forged = {**good, "target_mountpoint": mount,
+                      "preview_policy": {**good["preview_policy"], "share_path": mount}}
+            with self.subTest(mount=repr(mount)), self.assertRaises(stage.StageError):
+                stage.preview_config(forged)
+
+    def test_forged_reserved_share_or_system_user_never_stages(self):
+        good = make_plan()
+        for share in ("global", "homes", "printers", "admin$"):
+            with self.subTest(share=share), self.assertRaises(stage.StageError):
+                stage.preview_config({**good, "share_name": share})
+        for user in ("root", "nobody", "guest", "www-data"):
+            with self.subTest(user=user), self.assertRaises(stage.StageError):
+                stage.preview_config({**good, "username": user})
 
     def test_stage_writes_only_one_private_json_file_and_no_samba_config(self):
         with tempfile.TemporaryDirectory() as tmp:
