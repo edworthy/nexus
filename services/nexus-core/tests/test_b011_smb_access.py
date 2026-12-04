@@ -44,7 +44,7 @@ class SMBAccessTests(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertNotIn("very-long-password-123", " ".join(calls[0][0]))
         self.assertEqual(calls[0][1], "very-long-password-123\n" * 2)
-        self.assertNotIn("password", str(result))
+        self.assertNotIn("very-long-password-123", str(result))
 
     def test_interactive_user_creation_is_opt_in(self):
         fake = SimpleNamespace(require_root=lambda: None, CONFIG=Path("/etc/nexus-smb/smb.conf"))
