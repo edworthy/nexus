@@ -121,6 +121,41 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 WantedBy=multi-user.target
 EOF
 
+# Five-second mount/config guard. Timer is NEVER automatically enabled.
+cat > "$WORK/lib/systemd/system/nexus-smb-guard.service" <<'EOF'
+[Unit]
+Description=Nexus SMB physical mount and configuration guard (B011)
+After=nexus-smb.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/bin/python3 -I /usr/lib/nexus-core/nexus_smb_runtime.py guard
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+UMask=0077
+EOF
+cat > "$WORK/lib/systemd/system/nexus-smb-guard.timer" <<'EOF'
+[Unit]
+Description=Opt-in Nexus SMB mount/configuration safety polling
+
+[Timer]
+OnActiveSec=5s
+OnUnitActiveSec=5s
+AccuracySec=1s
+Persistent=false
+Unit=nexus-smb-guard.service
+
+[Install]
+WantedBy=timers.target
+EOF
+
 # The SMART probe is a separately executed, OPT-IN systemd oneshot.
 # Core remains DynamicUser, PrivateDevices=yes and does not access devices.
 cat > "$WORK/lib/systemd/system/nexus-disk-probe.service" <<'EOF'
@@ -259,6 +294,7 @@ cat > "$WORK/DEBIAN/prerm" <<'EOF'
 #!/bin/sh
 set -e
 if [ "$1" = remove ] && [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
+  deb-systemd-invoke stop nexus-smb-guard.timer nexus-smb-guard.service >/dev/null || true
   deb-systemd-invoke stop nexus-smb.service >/dev/null || true
   deb-systemd-invoke stop nexus-disk-probe.timer >/dev/null || true
   deb-systemd-invoke stop nexus-disk-probe.service >/dev/null || true
@@ -273,6 +309,7 @@ if [ "$1" = remove ] && command -v deb-systemd-helper >/dev/null 2>&1; then
   deb-systemd-helper mask nexus-core.service >/dev/null || true
 fi
 if [ "$1" = purge ] && command -v deb-systemd-helper >/dev/null 2>&1; then
+  deb-systemd-helper purge nexus-smb-guard.timer nexus-smb-guard.service >/dev/null || true
   deb-systemd-helper purge nexus-smb.service >/dev/null || true
   deb-systemd-helper purge nexus-disk-probe.timer >/dev/null || true
   deb-systemd-helper purge nexus-disk-probe.service >/dev/null || true
