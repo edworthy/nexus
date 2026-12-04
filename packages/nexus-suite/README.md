@@ -2,7 +2,7 @@
 
 This single Debian package combines the current Nexus Core, Recovery, HTTPS Auth, Secure Helper, compiled Classic Glass Console and Welcome into a genuine dpkg-owned `.deb`, without installing nested packages or preconfigured credentials.
 
-**Current source revision (candidate; package build awaiting validation):** `nexus-suite_0.1.0~alpha3-13_all.deb` — B011 read-only SMB planning and explicitly staged, inactive previews (no active share or repository). Other included components are Core `0.1.0-13`, Auth `0.1.0-7`, Web `0.1.0-7`. All are pre-alpha; the current release does **not** implement working UrBackup jobs, an approved backup repository, active SMB shares, Drive Extender or Guardian replication.
+**Current source revision (candidate; package build awaiting validation):** `nexus-suite_0.1.0~alpha3-14_all.deb` — B011 read-only SMB planning and explicitly staged, inactive previews (no active share or repository). Other included components are Core `0.1.0-14`, Auth `0.1.0-7`, Web `0.1.0-7`. All are pre-alpha; the current release does **not** implement working UrBackup jobs, an approved backup repository, active SMB shares, Drive Extender or Guardian replication.
 
 ## Build one DEB locally
 
@@ -12,7 +12,7 @@ On Ubuntu 26.04 or Debian 13 with Node.js 22, npm, Python 3 and `dpkg-deb` avail
 git clone https://github.com/edworthy/nexus.git
 cd nexus
 git fetch origin
-git switch --track origin/build/b011-smb-complete-alpha3-13
+git switch --track origin/build/b011-smb-hardening-alpha3-14
 bash build-next-deb.sh
 ```
 
@@ -21,9 +21,9 @@ The script tests the local Core/Auth/Recovery code, builds and tests the locked 
 Output after successful local testing:
 
 ```text
-out/nexus-suite/nexus-suite_0.1.0~alpha3-13_all.deb
-out/nexus-suite/nexus-suite_0.1.0~alpha3-13_all.deb.sha256
-out/nexus-suite/nexus-suite_0.1.0~alpha3-13_all.deb.qa.json
+out/nexus-suite/nexus-suite_0.1.0~alpha3-14_all.deb
+out/nexus-suite/nexus-suite_0.1.0~alpha3-14_all.deb.sha256
+out/nexus-suite/nexus-suite_0.1.0~alpha3-14_all.deb.qa.json
 ```
 
 The GitHub Suite CI workflow can be started **manually** if Actions is enabled on the repository. If Actions is disabled, no remote artifact is produced; build locally using the above command.
@@ -34,13 +34,13 @@ From the folder containing the built DEB, after separately backing up any existi
 
 ```bash
 sudo apt update
-sudo apt -s install ./nexus-suite_0.1.0~alpha3-13_all.deb
+sudo apt -s install ./nexus-suite_0.1.0~alpha3-14_all.deb
 ```
 
 Read the simulated APT transaction. The Suite `Conflicts/Replaces` existing modular `nexus-core`, `nexus-auth`, `nexus-web` and other split Nexus DEBs, so APT may propose removing them. **Stop if it would remove unrelated packages.** On an isolated clean test machine, proceed:
 
 ```bash
-sudo apt install ./nexus-suite_0.1.0~alpha3-13_all.deb
+sudo apt install ./nexus-suite_0.1.0~alpha3-14_all.deb
 sudo nexus-suite-setup
 nexus-console
 ```
@@ -111,3 +111,7 @@ See [experimental B011 operations and safety guide](../../docs/B011_SMB_MANAGEME
 Further `nexus-suite` releases are installed through a reviewed local `sudo apt install ./nexus-suite_...deb` transaction, with Debian conffiles and application StateDirectory data retained. A proper independent backup remains essential before upgrades, and there is **no signed Nexus APT update repository** yet.
 
 Package audit, disposable Debian 13/Ubuntu dependency checks, real systemd service behaviour, actual backup disks and full SMB Windows/Linux access must be considered separately. No source-only or archive test proves production readiness.
+
+### Alpha3-14: startup and guard hardening
+
+The experimental SMB service now checks the dedicated Samba account flags and mounted-root effective ACL before startup and during guard passes. The guard also checks the TCP/445 listener. Failed shutdown operations are reported explicitly; no package installation enables SMB. This source checkpoint is not an independently tested or published binary.
