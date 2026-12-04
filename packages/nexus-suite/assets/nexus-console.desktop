@@ -2,8 +2,8 @@
 Type=Application
 Name=Nexus Glass Console
 Comment=Open the local Nexus HTTPS management console
-Icon=firefox-esr
-Exec=firefox-esr https://127.0.0.1:8768/console/
+Icon=web-browser
+Exec=/usr/bin/nexus-console
 Terminal=false
 Categories=System;Network;
 StartupNotify=true

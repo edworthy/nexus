@@ -13,5 +13,10 @@ if ! command -v systemctl >/dev/null 2>&1; then
     echo 'systemctl is required.' >&2
     exit 1
 fi
+# A removed modular nexus-core may leave its unit masked/disabled.
+# Restoring the local read-only services is an explicit operator action here.
+# Never start the root helper or the SMART sampling timer.
+systemctl unmask nexus-core.service nexus-recovery.service
+systemctl enable --now nexus-core.service nexus-recovery.service
 systemctl enable --now nexus-auth.service
 exec /usr/bin/nexus-auth-setup

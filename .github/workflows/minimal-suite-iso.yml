@@ -1,0 +1,175 @@
+name: Nexus minimal Suite Live ISO (Debian 13)
+
+on:
+  push:
+    branches:
+      - build/minimal-suite-iso-alpha3
+    paths:
+      - '.github/workflows/minimal-suite-iso.yml'
+      - 'installer/build-iso.sh'
+      - 'installer/qa/verify_suite_iso.py'
+      - 'installer/tests/test_suite_iso.py'
+      - 'installer/package-lists/**'
+      - 'installer/packaging/versions.env'
+      - 'packages/nexus-suite/**'
+  pull_request:
+    paths:
+      - '.github/workflows/minimal-suite-iso.yml'
+      - 'installer/build-iso.sh'
+      - 'installer/qa/verify_suite_iso.py'
+      - 'installer/tests/test_suite_iso.py'
+      - 'installer/package-lists/**'
+      - 'installer/packaging/versions.env'
+      - 'packages/nexus-suite/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexus-minimal-suite-iso-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-minimal-suite-iso:
+    name: Minimal GNOME, Firefox and one Nexus Suite package
+    runs-on: ubuntu-26.04
+    timeout-minutes: 175
+    steps:
+      - name: Checkout exact tested Nexus revision
+        uses: actions/checkout@v4
+
+      - name: Compile Glass with locked Node.js dependencies
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/nexus-web/package-lock.json
+
+      - name: Run source regression tests and compile Glass
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n installer/build-iso.sh packages/nexus-suite/build-deb.sh
+          python3 -m py_compile installer/qa/verify_suite_iso.py
+          python3 -m unittest discover -s installer/tests -v
+          python3 -m unittest discover -s services/nexus-recovery/tests -v
+          python3 -m unittest discover -s services/nexus-core/tests -v
+          python3 -m unittest discover -s services/nexus-auth/tests -v
+          (cd web/nexus-web && npm ci --no-audit --no-fund && npm run typecheck && npm test && npm run build)
+
+      - name: Stage exactly one fully audited Nexus Suite DEB
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./installer/build-iso.sh --check --profile gnome --bundle suite
+          ./installer/build-iso.sh --prepare --profile gnome --bundle suite
+          PKG_DIR=out/nexus-installer/live-gnome-suite/config/packages.chroot
+          test "$(find "$PKG_DIR" -maxdepth 1 -type f -name 'nexus-*.deb' | wc -l)" -eq 1
+          test -s "$PKG_DIR/nexus-suite_0.1.0~alpha3-2_all.deb"
+          test -s out/nexus-installer/SUITE-PACKAGE-AUDIT.json
+          python3 packages/nexus-suite/qa/verify_suite.py "$PKG_DIR/nexus-suite_0.1.0~alpha3-2_all.deb"
+          ! grep -E '^(task-gnome-desktop|gnome-core|libreoffice|epiphany-browser|chromium|nodejs|npm)$' \
+            out/nexus-installer/live-gnome-suite/config/package-lists/desktop.list.chroot
+
+      - name: Prepare disposable ISO build runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h /
+          # Ephemeral GitHub Actions runner only; do not apply to user systems.
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache
+          sudo docker system prune -af || true
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends docker.io xorriso squashfs-tools
+          sudo systemctl start docker
+          sudo docker info
+          df -h /
+
+      - name: Build real Debian 13 minimal GNOME hybrid ISO
+        shell: bash
+        timeout-minutes: 140
+        run: |
+          set -euo pipefail
+          sudo ./installer/build-iso.sh --build --profile gnome --bundle suite
+
+      - name: Check ISO boot records and exact installed Live SquashFS contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          ISO=out/nexus-installer/dist/nexus-13.8.0-gnome-amd64-0.1.0-alpha3-suite.iso
+          sudo chown -R "$(id -un):$(id -gn)" out/nexus-installer/dist
+          (cd out/nexus-installer/dist && sha256sum -c nexus-13.8.0-gnome-amd64-0.1.0-alpha3-suite.iso.sha256)
+          python3 installer/qa/verify_iso.py "$ISO" --output "$ISO.qa.json"
+          TMP=$(mktemp -d)
+          trap 'rm -rf "$TMP"' EXIT
+          xorriso -osirrox on -indev "$ISO" -extract /live/filesystem.squashfs "$TMP/root.squashfs"
+          unsquashfs -cat "$TMP/root.squashfs" var/lib/dpkg/status > "$TMP/dpkg-status"
+          unsquashfs -cat "$TMP/root.squashfs" etc/nexus-release > "$TMP/release"
+          unsquashfs -cat "$TMP/root.squashfs" etc/firefox/policies/policies.json > "$TMP/firefox"
+          unsquashfs -cat "$TMP/root.squashfs" usr/share/doc/nexus-suite/component-versions.json > "$TMP/components"
+          for file in \
+            usr/lib/nexus-core/nexus_core.py \
+            usr/lib/nexus-core/nexus_network.py \
+            usr/lib/nexus-core/nexus_telemetry.py \
+            usr/lib/nexus-core/nexus_disks.py \
+            usr/lib/nexus-auth/nexus_auth.py \
+            usr/lib/nexus-recovery/nexus_recovery.py \
+            usr/lib/nexus-helper/nexus_helper.py \
+            usr/bin/nexus-suite-setup \
+            usr/bin/nexus-console \
+            usr/share/nexus-web/index.html; do
+            unsquashfs -cat "$TMP/root.squashfs" "$file" > "$TMP/runtime-check" || {
+              echo "Could not read Nexus runtime file: $file" >&2
+              exit 1
+            }
+            test -s "$TMP/runtime-check" || {
+              echo "Empty Nexus runtime file: $file" >&2
+              exit 1
+            }
+          done
+          python3 installer/qa/verify_suite_iso.py \
+            --status "$TMP/dpkg-status" --release "$TMP/release" \
+            --firefox-policy "$TMP/firefox" --components "$TMP/components" \
+            --manifest installer/packaging/versions.env \
+            --output "$ISO.packages.json"
+          df -h /
+
+      - name: Optional diskless BIOS and UEFI boot-screen smoke checks
+        timeout-minutes: 8
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils ovmf
+          ISO=out/nexus-installer/dist/nexus-13.8.0-gnome-amd64-0.1.0-alpha3-suite.iso
+          mkdir -p out/nexus-installer/boot-smoke-suite
+          python3 installer/qa/boot_smoke.py "$ISO" --firmware bios --wait 40 --out out/nexus-installer/boot-smoke-suite
+          python3 installer/qa/boot_smoke.py "$ISO" --firmware uefi --wait 40 --out out/nexus-installer/boot-smoke-suite
+
+      - name: Publish verified minimal Suite ISO and integrity reports
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-debian13-minimal-suite-live-iso-${{ github.sha }}
+          path: |
+            out/nexus-installer/dist/nexus-13.8.0-gnome-amd64-0.1.0-alpha3-suite.iso
+            out/nexus-installer/dist/nexus-13.8.0-gnome-amd64-0.1.0-alpha3-suite.iso.sha256
+            out/nexus-installer/dist/nexus-13.8.0-gnome-amd64-0.1.0-alpha3-suite.iso.qa.json
+            out/nexus-installer/dist/nexus-13.8.0-gnome-amd64-0.1.0-alpha3-suite.iso.packages.json
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      - name: Keep build logs and package-provenance audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-minimal-suite-iso-logs-${{ github.sha }}
+          path: |
+            out/nexus-installer/BUILD-INFO.txt
+            out/nexus-installer/SUITE-PACKAGE-AUDIT.json
+            out/nexus-installer/lb-config.log
+            out/nexus-installer/lb-build.log
+            out/nexus-installer/boot-smoke-suite/*
+          if-no-files-found: warn
+          retention-days: 14

@@ -35,8 +35,8 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 case "$BUNDLE" in
-  base|development) ;;
-  *) echo "Unsupported bundle: $BUNDLE (use base or development)" >&2; exit 2 ;;
+  base|development|suite) ;;
+  *) echo "Unsupported bundle: $BUNDLE (use base, development or suite)" >&2; exit 2 ;;
 esac
 case "$PROFILE" in
   gnome)
@@ -63,10 +63,21 @@ if [ "$BUNDLE" = development ]; then
     PROFILE_PACKAGE="nexus-welcome_${NEXUS_WELCOME_DEV_VERSION}_all.deb"
   fi
 fi
+if [ "$BUNDLE" = suite ]; then
+  if [ "$PROFILE" != gnome ]; then
+    echo 'The pre-alpha3 Suite Live ISO supports the minimal GNOME profile only.' >&2
+    exit 2
+  fi
+  LIVE="$WORKDIR/live-gnome-suite"
+  VERSION=0.1.0-alpha3
+  ISO_VOLUME='NEXUS_SUITE'
+fi
 DIST="$WORKDIR/dist"
 ISO_NAME="nexus-${BASELINE}-${PROFILE}-amd64-${VERSION}.iso"
 if [ "$BUNDLE" = development ]; then
   ISO_NAME="nexus-${BASELINE}-${PROFILE}-amd64-${VERSION}-development.iso"
+elif [ "$BUNDLE" = suite ]; then
+  ISO_NAME="nexus-${BASELINE}-gnome-amd64-${VERSION}-suite.iso"
 fi
 
 usage() {
@@ -83,13 +94,15 @@ Usage:
   sudo ./installer/build-iso.sh --build-native  Native Debian 13 only (advanced)
 
 All actions accept: --profile gnome|headless (default: gnome)
-and --bundle base|development (default: base).
+and --bundle base|development|suite (default: base).
 Examples:
   ./installer/build-iso.sh --prepare --profile headless
   sudo ./installer/build-iso.sh --build --profile headless
   (cd web/nexus-web && npm ci && npm run build)
   ./installer/build-iso.sh --prepare --profile gnome --bundle development
   sudo ./installer/build-iso.sh --build --profile gnome --bundle development
+  # Minimal GNOME + one preinstalled Nexus Suite alpha3-2 DEB:
+  sudo ./installer/build-iso.sh --build --profile gnome --bundle suite
 
 Environment:
   NEXUS_WORKDIR=/path/to/workspace  Output (default ./out/nexus-installer)
@@ -108,6 +121,9 @@ partition disks; Calamares performs interactive installation later.
 --build needs Debian mirror connectivity and significant free disk space.
 ISO output base: out/nexus-installer/dist/nexus-13.8.0-{gnome,headless}-amd64-0.1.0-alpha1.iso
 ISO output development: ...-0.1.0-alpha2-development.iso
+ISO output minimal Suite: ...-0.1.0-alpha3-suite.iso (GNOME only)
+The Suite image includes one consolidated Nexus package plus Firefox ESR and
+essential GNOME/Calamares; it does not add office apps or developer tools.
 Development requires prebuilt local web/nexus-web/dist assets (npm ci && npm run build).
 It includes Recovery, Core, Helper, Auth, Web and profile-specific login UX.
 Auth, Helper and SMART probing remain opt-in; no installed Nexus APT feed yet.
@@ -135,8 +151,13 @@ check() {
   test -f "$HERE/packaging/versions.env"
   test -f "$HERE/package-lists/$PROFILE_LIST"
   test -f "$HERE/package-lists/firmware.list.chroot"
-  if [ "$BUNDLE" = development ]; then
-    test -f "$HERE/package-lists/development.list.chroot"
+  if [ "$BUNDLE" = development ] || [ "$BUNDLE" = suite ]; then
+    if [ "$BUNDLE" = development ]; then
+      test -f "$HERE/package-lists/development.list.chroot"
+    else
+      test -f "$REPO/packages/nexus-suite/build-deb.sh"
+      test -f "$REPO/packages/nexus-suite/qa/verify_suite.py"
+    fi
     for module in nexus-core nexus-helper nexus-auth; do
       test -x "$REPO/services/$module/packaging/build-deb.sh" || {
         echo "Missing executable $module packaging script" >&2; exit 2;
@@ -159,36 +180,47 @@ check() {
 prepare() {
   check
   mkdir -p "$LIVE/config/packages.chroot" "$LIVE/config/package-lists" "$LIVE/config/hooks/live" "$LIVE/config/includes.chroot/etc" "$DIST"
-  # Prevent old Debian package revisions from being included in SHA256SUMS.
-  rm -f "$DIST"/nexus-recovery_*.deb "$DIST"/nexus-welcome_*.deb "$DIST"/nexus-headless_*.deb
-  if [ "$BUNDLE" = development ]; then
-    rm -f "$DIST"/nexus-core_*.deb "$DIST"/nexus-helper_*.deb "$DIST"/nexus-auth_*.deb "$DIST"/nexus-web_*.deb
-  fi
-  "$REPO/services/nexus-recovery/packaging/build-deb.sh" "$DIST"
-  if [ "$PROFILE" = gnome ]; then
-    if [ "$BUNDLE" = development ]; then
-      NEXUS_WELCOME_DEVELOPMENT=1 "$HERE/packages/nexus-welcome/build-deb.sh" "$DIST"
-    else
-      "$HERE/packages/nexus-welcome/build-deb.sh" "$DIST"
-    fi
-  else
-    "$HERE/packages/nexus-headless/build-deb.sh" "$DIST"
-  fi
+  # Each bundle stages exactly the Debian packages that the rootfs must own.
   find "$LIVE/config/packages.chroot" -maxdepth 1 -name 'nexus-*.deb' -type f -delete
-  cp "$DIST/nexus-recovery_${NEXUS_RECOVERY_VERSION}_all.deb" "$LIVE/config/packages.chroot/"
-  cp "$DIST/$PROFILE_PACKAGE" "$LIVE/config/packages.chroot/"
-  if [ "$BUNDLE" = development ]; then
-    "$REPO/services/nexus-core/packaging/build-deb.sh" "$DIST"
-    "$REPO/services/nexus-helper/packaging/build-deb.sh" "$DIST"
-    "$REPO/services/nexus-auth/packaging/build-deb.sh" "$DIST"
-    "$REPO/web/nexus-web/packaging/build-deb.sh" "$DIST"
-    for module in core helper auth web; do
-      name="NEXUS_${module^^}_VERSION"
-      ver="${!name}"
-      cp "$DIST/nexus-$module"_"${ver}"_all.deb "$LIVE/config/packages.chroot/"
-    done
-    # Audit each exact staged archive before any privileged live-build work.
-    python3 "$HERE/qa/package_audit.py" "$LIVE/config/packages.chroot/"*.deb > "$WORKDIR/DEV-PACKAGE-AUDIT.json"
+  if [ "$BUNDLE" = suite ]; then
+    # One real DEB, containing all six implemented modules with a single dpkg
+    # ownership identity; do NOT stage any of the conflicting split packages.
+    bash "$REPO/packages/nexus-suite/build-deb.sh" "$DIST"
+    local suite_package="nexus-suite_${NEXUS_SUITE_VERSION}_all.deb"
+    cp "$DIST/$suite_package" "$LIVE/config/packages.chroot/"
+    python3 "$REPO/packages/nexus-suite/qa/verify_suite.py" \
+      "$LIVE/config/packages.chroot/$suite_package" \
+      --output "$WORKDIR/SUITE-PACKAGE-AUDIT.json" > /dev/null
+  else
+    # Preserve the legacy base/development staging behavior.
+    rm -f "$DIST"/nexus-recovery_*.deb "$DIST"/nexus-welcome_*.deb "$DIST"/nexus-headless_*.deb
+    if [ "$BUNDLE" = development ]; then
+      rm -f "$DIST"/nexus-core_*.deb "$DIST"/nexus-helper_*.deb "$DIST"/nexus-auth_*.deb "$DIST"/nexus-web_*.deb
+    fi
+    "$REPO/services/nexus-recovery/packaging/build-deb.sh" "$DIST"
+    if [ "$PROFILE" = gnome ]; then
+      if [ "$BUNDLE" = development ]; then
+        NEXUS_WELCOME_DEVELOPMENT=1 "$HERE/packages/nexus-welcome/build-deb.sh" "$DIST"
+      else
+        "$HERE/packages/nexus-welcome/build-deb.sh" "$DIST"
+      fi
+    else
+      "$HERE/packages/nexus-headless/build-deb.sh" "$DIST"
+    fi
+    cp "$DIST/nexus-recovery_${NEXUS_RECOVERY_VERSION}_all.deb" "$LIVE/config/packages.chroot/"
+    cp "$DIST/$PROFILE_PACKAGE" "$LIVE/config/packages.chroot/"
+    if [ "$BUNDLE" = development ]; then
+      "$REPO/services/nexus-core/packaging/build-deb.sh" "$DIST"
+      "$REPO/services/nexus-helper/packaging/build-deb.sh" "$DIST"
+      "$REPO/services/nexus-auth/packaging/build-deb.sh" "$DIST"
+      "$REPO/web/nexus-web/packaging/build-deb.sh" "$DIST"
+      for module in core helper auth web; do
+        name="NEXUS_${module^^}_VERSION"
+        ver="${!name}"
+        cp "$DIST/nexus-$module"_"$ver"_all.deb "$LIVE/config/packages.chroot/"
+      done
+      python3 "$HERE/qa/package_audit.py" "$LIVE/config/packages.chroot/"*.deb > "$WORKDIR/DEV-PACKAGE-AUDIT.json"
+    fi
   fi
   # Remove stale GNOME/headless lists before applying the selected variant.
   find "$LIVE/config/package-lists" -maxdepth 1 -name '*.list.chroot' -type f -delete
@@ -208,6 +240,7 @@ DEBIAN_BASELINE="$BASELINE"
 DEBIAN_CODENAME="trixie"
 NEXUS_INSTALL_PROFILE="$PROFILE"
 NEXUS_BUNDLE="$BUNDLE"
+NEXUS_SUITE_VERSION="$NEXUS_SUITE_VERSION"
 # Debian repositories are rolling point-release updates; this baseline does
 # not imply that package versions remain pinned to a November 2026 snapshot.
 EOF
@@ -216,7 +249,8 @@ Project Nexus installer
 Target: Debian $BASELINE (trixie), amd64, $PROFILE_LABEL
 Profile: $PROFILE
 Nexus components: nexus-recovery $NEXUS_RECOVERY_VERSION, $PROFILE_PACKAGE
-Development bundle: $BUNDLE (Core $NEXUS_CORE_VERSION, Helper $NEXUS_HELPER_VERSION, Auth $NEXUS_AUTH_VERSION, Web $NEXUS_WEB_VERSION if selected)
+Nexus bundle: $BUNDLE (Suite $NEXUS_SUITE_VERSION; Core $NEXUS_CORE_VERSION, Helper $NEXUS_HELPER_VERSION, Auth $NEXUS_AUTH_VERSION, Web $NEXUS_WEB_VERSION)
+Security: Core/Recovery are loopback services. Owner Auth setup and root SMART/helper remain opt-in.
 Output target: $ISO_NAME
 Stage: configuration prepared; ISO is not built until --build succeeds.
 Safety: upstream Debian installer manages all disk selections and confirmations.
@@ -351,7 +385,7 @@ build_iso() {
       --bootloaders "syslinux grub-efi" \
       --debian-installer live \
       --archive-areas 'main non-free-firmware' \
-      --apt-recommends true \
+      --apt-recommends "$([ "$BUNDLE" = suite ] && printf false || printf true)" \
       --iso-application 'Project Nexus' \
       --iso-publisher 'Project Nexus' \
       --iso-volume "$ISO_VOLUME" \
