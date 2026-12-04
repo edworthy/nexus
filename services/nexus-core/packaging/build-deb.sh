@@ -295,7 +295,7 @@ EOF
 cat > "$WORK/DEBIAN/prerm" <<'EOF'
 #!/bin/sh
 set -e
-if [ "$1" = remove ] && [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
+if { [ "$1" = remove ] || [ "$1" = upgrade ]; } && [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
   deb-systemd-invoke stop nexus-smb-guard.timer nexus-smb-guard.service >/dev/null || true
   deb-systemd-invoke stop nexus-smb.service >/dev/null || true
   deb-systemd-invoke stop nexus-disk-probe.timer >/dev/null || true
