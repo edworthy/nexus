@@ -1,13 +1,7 @@
 name: Nexus Suite — one-file Debian 13 install package
 
-# Manual only: no push, pull_request, timer, or recurring Actions runs.
-# Start explicitly from GitHub Actions when a release package is required.
+# Manual only: user-initiated build, no push, PR or scheduled Actions jobs.
 on:
-  push:
-    branches:
-      - build/b011-review-target-alpha3-5
-    paths:
-      - '.github/workflows/suite-ci.yml'
   workflow_dispatch:
 
 permissions:
@@ -79,6 +73,9 @@ jobs:
               test -f /etc/firefox/policies/policies.json
               test -f /lib/systemd/system/nexus-core.service
               test -x /usr/bin/nexus-suite-setup
+              test -x /usr/bin/nexus-backup-targets
+              nexus-backup-targets --json > /tmp/backup-preflight.json
+              python3 -c "import json; r=json.load(open('/tmp/backup-preflight.json')); assert r['privileged_actions'] is False and r['repository_status']=='not_configured' and r['smb_status']=='not_configured'"
               test -f /usr/share/doc/nexus-suite/component-versions.json
               python3 -c "import json; p=json.load(open(\"/etc/firefox/policies/policies.json\")); assert p[\"policies\"][\"Homepage\"][\"URL\"] == \"https://127.0.0.1:8768/console/\""
               ! dpkg-query -W -f="\${Status}" nexus-core 2>/dev/null | grep -q "install ok installed"
