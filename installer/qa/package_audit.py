@@ -25,6 +25,16 @@ def run(*args):
     return result.stdout
 
 
+def debian_version_at_least(actual: str, minimum: str) -> bool:
+    """Use dpkg's Debian ordering (0.1.0-10 > 0.1.0-9), not lexical strings."""
+    proc = subprocess.run(
+        ['dpkg', '--compare-versions', actual, 'ge', minimum], check=False
+    )
+    if proc.returncode not in (0, 1):
+        raise ValueError('Invalid Debian package version for audit')
+    return proc.returncode == 0
+
+
 def members(data):
     with tarfile.open(fileobj=io.BytesIO(data), mode='r:') as archive:
         return {member.name.removeprefix('./'): (member, archive.extractfile(member).read() if member.isfile() else None) for member in archive.getmembers()}
@@ -79,17 +89,17 @@ def audit_package(path):
             raise ValueError('Missing Core Python service')
         if 'usr/lib/nexus-core/nexus_network.py' not in data:
             raise ValueError('Missing B009 host-network sampler')
-        if version >= '0.1.0-9' and (
+        if debian_version_at_least(version, '0.1.0-9') and (
                 'usr/bin/nexus-smb-stage' not in data or
                 'usr/lib/nexus-core/nexus_smb_stage.py' not in data):
             raise ValueError('Missing B011 offline root-owned SMB preview staging')
-        if version >= '0.1.0-8' and (
+        if debian_version_at_least(version, '0.1.0-8') and (
                 'usr/bin/nexus-smb-plan' not in data or
                 'usr/lib/nexus-core/nexus_smb_plan.py' not in data):
             raise ValueError('Missing B011 safe, read-only SMB share plan')
-        if version >= '0.1.0-6' and 'usr/bin/nexus-backup-targets' not in data:
+        if debian_version_at_least(version, '0.1.0-6') and 'usr/bin/nexus-backup-targets' not in data:
             raise ValueError('Missing B011 local read-only backup target CLI')
-        if version >= '0.1.0-5' and 'usr/lib/nexus-core/nexus_backup_targets.py' not in data:
+        if debian_version_at_least(version, '0.1.0-5') and 'usr/lib/nexus-core/nexus_backup_targets.py' not in data:
             raise ValueError('Missing B011 read-only backup target preflight')
         if 'usr/lib/nexus-core/nexus_telemetry.py' not in data:
             raise ValueError('Missing read-only Core telemetry module')
