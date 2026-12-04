@@ -159,10 +159,74 @@ class B011MountTests(unittest.TestCase):
         self.assertIn('candidate_unverified', out.getvalue())
         self.assertIn('"privileged_actions": false', out.getvalue())
 
+    def test_exact_selection_keeps_all_write_and_share_actions_disabled(self):
+        report = self.inventory(mount('/', '8:1') + mount('/srv/backup', '8:3'))
+        result = module.review_target(report, '/srv/backup', minimum_free_gib=30)
+        self.assertEqual(result['status'], 'review_required')
+        self.assertEqual(result['minimum_free_gib'], 30)
+        self.assertEqual(result['selected_mountpoint'], '/srv/backup')
+        self.assertEqual(result['warnings'], [])
+        self.assertFalse(result['eligible_for_automated_backup'])
+        self.assertFalse(result['independent_physical_disk_verified'])
+        self.assertFalse(result['changes_performed'])
+        self.assertEqual(result['repository_status'], 'not_configured')
+        self.assertEqual(result['smb_status'], 'not_configured')
+
+    def test_explicit_free_space_target_warning(self):
+        report = self.inventory(mount('/', '8:1') + mount('/mnt/backup', '8:3'))
+        result = module.review_target(report, '/mnt/backup', minimum_free_gib=500)
+        self.assertEqual(result['status'], 'not_recommended')
+        self.assertIn('below_required_free_space', result['warnings'])
+        self.assertFalse(result['eligible_for_automated_backup'])
+
+    def test_unobserved_mount_and_incomplete_root_fail_closed(self):
+        report = self.inventory(mount('/', '8:1') + mount('/srv/disk', '8:3'))
+        result = module.review_target(report, '/srv/not-here')
+        self.assertEqual(result['status'], 'not_recommended')
+        self.assertIn('mount_not_uniquely_observed', result['warnings'])
+        incomplete = self.inventory(mount('/srv/disk', '8:3'))
+        result = module.review_target(incomplete, '/srv/disk')
+        self.assertEqual(result['status'], 'not_recommended')
+        self.assertIn('root_mount_identity_unavailable', result['warnings'])
+
+    def test_unsafe_selection_rejected_without_read_or_writes(self):
+        report = self.inventory(mount('/', '8:1') + mount('/srv/data', '8:3'))
+        for target in ('/', '/etc/shadow', '/srv/../etc',
+                       '/srv/data/', 'srv/data',
+                       # Actual ASCII controls and literal escaped spellings
+                       # must both fail before any filesystem operation.
+                       '/srv/actual\nnewline', '/srv/actual\x00nul',
+                       '/srv/evil\\nline', '/srv/data\\x00',
+                       '/srv/disk\\040escaped', '', ' /srv/data'):
+            with self.subTest(target=repr(target)), self.assertRaises(ValueError):
+                module.review_target(report, target)
+        for gib in (0, -1, 100001, True, 1.5):
+            with self.subTest(gib=gib), self.assertRaises(ValueError):
+                module.review_target(report, '/srv/data', minimum_free_gib=gib)
+
+    def test_cli_exact_review_json_does_not_approve_target(self):
+        from unittest.mock import patch
+        from io import StringIO
+        import json
+        report = self.inventory(mount('/', '8:1') + mount('/srv/test', '8:3'))
+        out = StringIO()
+        with patch.object(module, 'inventory', return_value=report), patch('sys.stdout', out):
+            self.assertEqual(module.main(['--target', '/srv/test',
+                                          '--minimum-free-gib', '250', '--json']), 0)
+        result = json.loads(out.getvalue())
+        self.assertEqual(result['status'], 'not_recommended')
+        self.assertIn('below_required_free_space', result['warnings'])
+        self.assertFalse(result['changes_performed'])
+
     def test_escaped_spaces_are_safe_to_display(self):
         mounts = self.inventory(mount('/', '8:1') +
                                 mount('/media/My\\040Disk', '8:5'))
         self.assertEqual(mounts['mounts'][0]['mountpoint'], '/media/My Disk')
+        # Decoded space is unambiguous and still reviewable; raw backslash
+        # escape syntax is intentionally forbidden at the operator boundary.
+        safe = module.review_target(mounts, '/media/My Disk')
+        self.assertEqual(safe['status'], 'review_required')
+        self.assertFalse(safe['eligible_for_automated_backup'])
 
 
 if __name__ == '__main__':
