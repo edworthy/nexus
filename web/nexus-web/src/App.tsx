@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
   api, ApiError, confidence, capabilityLabel,
-  type ActivityRecord, type Capability, type Me, type UserRecord, type HostTelemetry, type NetworkLive, type NetworkHistory, type DiskInventory, type BackupTargets
+  type ActivityRecord, type Capability, type Me, type UserRecord, type HostTelemetry, type NetworkLive, type NetworkHistory, type DiskInventory, type BackupTargets, type SmbServiceStatus
 } from './api';
 import { reviewObservedTarget } from './backupReview';
 
@@ -216,7 +216,7 @@ function NetworkPage({live,history,period,onPeriod,error,checked}:{live:NetworkL
   </div>;
 }
 
-function DiskInventoryPage({report,error,targets,targetError}:{report:DiskInventory|null;error:string|null;targets:BackupTargets|null;targetError:string|null}) {
+function DiskInventoryPage({report,error,targets,targetError,smb,smbError}:{report:DiskInventory|null;error:string|null;targets:BackupTargets|null;targetError:string|null;smb:SmbServiceStatus|null;smbError:string|null}) {
   const [selectedMount,setSelectedMount] = useState('');
   const [minimumFreeGiB,setMinimumFreeGiB] = useState('100');
   // A mount disappearing during refresh must never remain a selectable target.
@@ -314,6 +314,23 @@ function DiskInventoryPage({report,error,targets,targetError}:{report:DiskInvent
       </div>
       <p className="small-muted">A passing capacity check does not prove the mount is an independent backup disk. SMB access and backup-job configuration require separate approved setup and real Windows/Linux access tests.</p>
     </Tile>
+    <Tile>
+      <div className="tile-title"><span><Icon name="storage"/> Private SMB sharing</span><span className="tag">B011 · Experimental</span></div>
+      {smbError && <ErrorMessage message={smbError}/>}
+      <p><strong>Service state:</strong> {smb?.status==='active'?'Running — access not independently verified':
+        smb?.status==='inactive'?'Inactive': 'Unavailable / unverified'}</p>
+      <p className="small-muted">Opt-in isolated Samba, restricted to an explicitly selected private LAN address. Guest login is disabled by the proposed policy. This console cannot install, start, stop or edit shares: root-only CLI and separate approval are required.</p>
+      <p className="small-muted">Share configuration, filesystem ACLs, firewall isolation, Windows/Linux access and restores are <strong>not verified by this service-status indicator</strong>.</p>
+      <details className="disk-details"><summary>Operator setup and recovery commands</summary>
+        <div className="disk-detail-content">
+          <p>1. Verify a separate physical disk and mount, then inspect with <code>nexus-backup-targets --json</code>.</p>
+          <p>2. Stage a private share using <code>nexus-smb-plan</code> and <code>nexus-smb-stage</code>.</p>
+          <p>3. Use <code>sudo nexus-smbctl prepare</code> to validate an isolated SMB3 config, then <code>sudo nexus-smbaccess</code> for a dedicated user and ACL.</p>
+          <p>4. Start explicitly using <code>sudo nexus-smbctl activate --confirm "ENABLE NEXUS SMB ON PRIVATE LAN"</code>. Stop with <code>sudo nexus-smbctl disable --confirm "DISABLE NEXUS SMB"</code>.</p>
+          <p>5. Complete the real Windows/Linux guest-denial and write-permission tests before using the share for any backups.</p>
+        </div>
+      </details>
+    </Tile>
     <Tile><div className="tile-title"><span><Icon name="shield"/> Drive Extender & Guardian</span><span className="tag">B022–B031 · Planned</span></div>
       <p>Mixed-size drive pooling, balancing, and independently verified per-folder protection remain future builds. No device is considered protected or safe to erase based on discovery alone.</p></Tile>
   </div>;
@@ -381,6 +398,8 @@ export default function App(){
   const [disksError,setDisksError]=useState<string|null>(null);
   const [backupTargets,setBackupTargets]=useState<BackupTargets|null>(null);
   const [backupTargetsError,setBackupTargetsError]=useState<string|null>(null);
+  const [smbStatus,setSmbStatus]=useState<SmbServiceStatus|null>(null);
+  const [smbStatusError,setSmbStatusError]=useState<string|null>(null);
   const [history,setHistory]=useState<NetworkHistory|null>(null);
   const [networkError,setNetworkError]=useState<string|null>(null);
   const [networkPeriod,setNetworkPeriod]=useState<'24h'|'7d'>('24h');
@@ -395,7 +414,7 @@ export default function App(){
   const refresh=useCallback(async()=>{
     setRefreshing(true);
     try {
-      const [caps, metrics, net, historic, diskResult, targetResult] = await Promise.allSettled([api.capabilities(), api.metrics(), api.networkLive(), api.networkHistory(networkPeriod), api.disks(), api.backupTargets()]);
+      const [caps, metrics, net, historic, diskResult, targetResult, smbResult] = await Promise.allSettled([api.capabilities(), api.metrics(), api.networkLive(), api.networkHistory(networkPeriod), api.disks(), api.backupTargets(), api.smbStatus()]);
       if (caps.status === 'fulfilled' && Array.isArray(caps.value.data)) {
         setModules(caps.value.data); setChecked(new Date()); setApiError(null);
       } else {
@@ -421,13 +440,19 @@ export default function App(){
           targetResult.value.data_simulated === false && targetResult.value.privileged_actions === false && Array.isArray(targetResult.value.mounts)) {
         setBackupTargets(targetResult.value);setBackupTargetsError(null);
       } else {setBackupTargets(null);setBackupTargetsError('Backup destination preflight unavailable; no targets are being inferred.');}
+      if (smbResult.status==='fulfilled' && smbResult.value?.source==='systemd_read_only' &&
+          smbResult.value.privileged_actions === false && smbResult.value.firewall_verified === false &&
+          smbResult.value.windows_linux_access_verified === false) {
+        setSmbStatus(smbResult.value);setSmbStatusError(null);
+      } else { setSmbStatus(null);setSmbStatusError('SMB service status unavailable; no configuration or safe access is being inferred.'); }
       if ((caps.status === 'rejected' && caps.reason instanceof ApiError && caps.reason.status === 401) ||
           (metrics.status === 'rejected' && metrics.reason instanceof ApiError && metrics.reason.status === 401) ||
           (net.status === 'rejected' && net.reason instanceof ApiError && net.reason.status === 401) ||
           (historic.status === 'rejected' && historic.reason instanceof ApiError && historic.reason.status === 401) ||
           (diskResult.status === 'rejected' && diskResult.reason instanceof ApiError && diskResult.reason.status === 401) ||
-          (targetResult.status === 'rejected' && targetResult.reason instanceof ApiError && targetResult.reason.status === 401)) {
-        setSession(null);setPhase('login');setTelemetry(null);setModules(null);setNetwork(null);setHistory(null);setDisks(null);setBackupTargets(null);
+          (targetResult.status === 'rejected' && targetResult.reason instanceof ApiError && targetResult.reason.status === 401) ||
+          (smbResult.status === 'rejected' && smbResult.reason instanceof ApiError && smbResult.reason.status === 401)) {
+        setSession(null);setPhase('login');setTelemetry(null);setModules(null);setNetwork(null);setHistory(null);setDisks(null);setBackupTargets(null);setSmbStatus(null);
       }
     } finally { setRefreshing(false); }
   },[networkPeriod]);
@@ -465,7 +490,7 @@ export default function App(){
     </aside>
     <div className="workspace"><header className="topbar"><div className="topbar-text"><span className="eyebrow">NEXUS / {current.group}</span><h1>{current.name}</h1></div><div className="topbar-actions"><span className="secure-indicator"><Icon name="lock" size={15}/> LOCAL HTTPS</span><button className="icon-button" onClick={()=>setDark(x=>!x)} aria-label={dark?'Switch to light theme':'Switch to dark theme'}><Icon name={dark?'sun':'moon'}/></button><button className="btn btn-light" disabled={refreshing} onClick={()=>void refresh()}><Icon name="refresh" size={17}/><span>{refreshing?'Checking…':'Refresh'}</span></button></div></header>
       <main id="main-content" tabIndex={-1} className="main-content">
-        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap}/></>}
+        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap}/></>}
       </main><footer className="footer"><span><Icon name="shield" size={15}/> Project Nexus · Local console · No sample data presented as live</span><span>Build B011 preflight · Connection {checked?'checked':'unverified'}</span></footer>
     </div>
   </div>;
