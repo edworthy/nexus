@@ -32,11 +32,11 @@ export function linuxSetupReadiness(input: LinuxSetupObservation): LinuxSetupRea
 export function linuxSetupCommand(preset: LinuxFolderPreset): string {
   switch (preset) {
     case 'test':
-      return 'mkdir -p "$HOME/NexusBackupTest" && sudo urbackupclientctl add-backupdir --path "$HOME/NexusBackupTest" && urbackupclientctl list-backupdirs';
+      return 'mkdir -p "$HOME/NexusBackupTest" && sudo urbackupclientctl add-backupdir --path "$HOME/NexusBackupTest" --no-follow-symlinks --one-filesystem && urbackupclientctl list-backupdirs';
     case 'documents':
-      return 'test -d "$HOME/Documents" && sudo urbackupclientctl add-backupdir --path "$HOME/Documents" && urbackupclientctl list-backupdirs';
+      return 'test -d "$HOME/Documents" && sudo urbackupclientctl add-backupdir --path "$HOME/Documents" --no-follow-symlinks --one-filesystem && urbackupclientctl list-backupdirs';
     case 'pictures':
-      return 'test -d "$HOME/Pictures" && sudo urbackupclientctl add-backupdir --path "$HOME/Pictures" && urbackupclientctl list-backupdirs';
+      return 'test -d "$HOME/Pictures" && sudo urbackupclientctl add-backupdir --path "$HOME/Pictures" --no-follow-symlinks --one-filesystem && urbackupclientctl list-backupdirs';
     default: {
       const exhaustive: never = preset;
       throw new Error('Unrecognised Linux backup folder preset: '+String(exhaustive));
