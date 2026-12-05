@@ -7,6 +7,7 @@
     "dev": "vite --host 127.0.0.1",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
+    "build:assets": "vite build",
     "build": "tsc -p tsconfig.json --noEmit && vite build"
   },
   "dependencies": {
