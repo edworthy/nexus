@@ -576,6 +576,15 @@ def lan_module():
     return module
 
 
+def installed_build():
+    spec = spec_from_file_location('_nexus_build_info', Path(__file__).with_name('nexus_build_info.py'))
+    if spec is None or spec.loader is None:
+        raise AuthError('Build observer module unavailable')
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.report()
+
+
 def broker_request(payload):
     """Fixed Unix socket only; never forward HTTP URLs, headers or credentials."""
     raw = json.dumps(payload, separators=(',', ':')).encode() + b'\n'
@@ -888,6 +897,11 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
                 if path == '/api/v1/private/backup/targets':
                     report = core_backup_targets()
                     return self.respond(200, report, head=head) if report is not None else self.respond(503, {'error': 'backup_targets_unavailable'}, head=head)
+                if path == '/api/v1/private/build':
+                    try:
+                        return self.respond(200, installed_build(), head=head)
+                    except (OSError, ValueError, ImportError):
+                        return self.respond(503, {'error': 'build_info_unavailable'}, head=head)
                 if path == '/api/v1/private/metrics':
                     metrics = core_telemetry('/api/v1/metrics')
                     return self.respond(200, metrics, head=head) if metrics is not None else self.respond(503, {'error': 'metrics_unavailable'}, head=head)
