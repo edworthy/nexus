@@ -12,6 +12,8 @@ import sys
 import tempfile
 import threading
 import unittest
+from functools import partial
+from unittest.mock import patch
 
 HERE = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE / 'src'))
@@ -50,6 +52,27 @@ class ConfigAndSchema(unittest.TestCase):
         with db(self.path) as conn:
             self.assertEqual(conn.execute('SELECT value FROM settings WHERE key="site_name"').fetchone()[0], 'safe')
             self.assertEqual(conn.execute('SELECT count(*) FROM schema_migrations').fetchone()[0], 2)
+
+    def test_systemd_state_alias_and_direct_config_share_core_database(self):
+        lib = pathlib.Path(self.temporary.name) / 'lib'
+        real = lib / 'private/nexus-core'
+        real.mkdir(parents=True, mode=0o700)
+        alias = lib / 'nexus-core'
+        alias.symlink_to('private/nexus-core')
+        resolver = partial(core._runtime.database_path, lib=lib, state_directory=str(alias),
+                           trusted_uid=os.geteuid(), service_uid=os.geteuid())
+        config = pathlib.Path(self.temporary.name) / 'config.json'
+        config.write_text(json.dumps({'database_path': str(alias / 'state.sqlite3')}))
+        with patch.object(core._runtime, 'database_path', resolver):
+            cfg = core.load_config(str(config))
+            self.assertEqual(cfg['database_path'], str(real / 'state.sqlite3'))
+            core.initialize_database(str(alias / 'state.sqlite3'))
+            with db(real / 'state.sqlite3') as conn:
+                conn.execute("INSERT INTO settings VALUES('retain','important','now')")
+            core.initialize_database(str(real / 'state.sqlite3'))
+            self.assertTrue(core.database_status(str(alias / 'state.sqlite3')))
+            with db(real / 'state.sqlite3') as conn:
+                self.assertEqual(conn.execute("SELECT value FROM settings WHERE key='retain'").fetchone()[0], 'important')
 
     def test_upgrades_v1_without_overwriting_settings(self):
         self.path.parent.mkdir()
