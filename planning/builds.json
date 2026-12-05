@@ -2,7 +2,7 @@
   "schema_version": 1,
   "project": "Project: Nexus",
   "baseline_date": "2026-12-02",
-  "workflow": "serial-builds-with-gated-optional-parallel-lanes",
+  "workflow": "dependency-gated-basic-first-then-detail-with-safe-parallel-lanes",
   "note": "All numbered builds are planned at baseline. Existing pre-alpha components are partial, not acceptance-gate completion.",
   "next_build": "B001",
   "statuses": [
@@ -47,6 +47,88 @@
       "goal": "Signed deliverables, migration support and full acceptance matrix for only the capabilities actually verified."
     }
   ],
+  "delivery_approach": {
+    "name": "basic-first-then-detail",
+    "updated": "2026-12-05",
+    "rules": [
+      "Deliver one bounded end-to-end function in a section before adding its full option and platform matrix.",
+      "Keep basic slices implemented_unverified until the original numbered build acceptance gate passes.",
+      "Do not bypass authentication, privilege, disposable-system, data-safety or release gates.",
+      "Parallelize only independent work after its declared prerequisites pass."
+    ],
+    "waves": [
+      {
+        "id": "foundation",
+        "title": "Secure installation and console foundation",
+        "builds": ["B001", "B002", "B003", "B004", "B005", "B006", "B007"],
+        "outcome": "Installable, authenticated Core and a connected console with no automatic disk or network mutations."
+      },
+      {
+        "id": "basic-slices",
+        "title": "Basic function across product sections",
+        "sections": [
+          {
+            "area": "Host and storage visibility",
+            "builds": ["B008", "B009", "B010"],
+            "basic_function": "Show truthful live host/network readings and read-only disk inventory."
+          },
+          {
+            "area": "Shared folders",
+            "builds": ["B011"],
+            "basic_function": "Review an observed target and plan, stage, observe and locally discard one inactive SMB preview."
+          },
+          {
+            "area": "Backup",
+            "builds": ["B012", "B013"],
+            "basic_function": "Connect one supported server and prove one Windows file backup and metadata-preserving file restore."
+          },
+          {
+            "area": "USB recovery",
+            "builds": ["B017"],
+            "start_after": ["B013"],
+            "basic_function": "Prove one Windows image restore from USB to a blank UEFI/GPT test disk."
+          },
+          {
+            "area": "Drive Extender",
+            "builds": ["B022", "B023"],
+            "start_after": ["B005", "B010"],
+            "basic_function": "Create a small mixed-size test pool and add one explicitly selected disposable disk."
+          },
+          {
+            "area": "Containers",
+            "builds": ["B032"],
+            "start_after": ["B005", "B025"],
+            "basic_function": "Manage one sample service and its persistent data in a disposable VM."
+          },
+          {
+            "area": "Virtual machines",
+            "builds": ["B034"],
+            "start_after": ["B005", "B031"],
+            "basic_function": "Create, start and stop one Linux guest with a private console."
+          },
+          {
+            "area": "Connected operations",
+            "builds": ["B037"],
+            "start_after": ["B008", "B016", "B029"],
+            "basic_function": "Show one local alert tied to an observed host/storage failure after its prerequisites pass."
+          }
+        ]
+      },
+      {
+        "id": "detail-pass",
+        "title": "Expand each section after its basic path",
+        "sections": [
+          {"area": "Backup clients and operations", "builds": ["B014", "B015", "B016"]},
+          {"area": "Network recovery and rehearsal", "builds": ["B018", "B019", "B020", "B021"]},
+          {"area": "Pool lifecycle and data protection", "builds": ["B024", "B025", "B026", "B027", "B028", "B029", "B030", "B031"]},
+          {"area": "Applications catalogue and data recovery", "builds": ["B033"]},
+          {"area": "VM backup and recovery", "builds": ["B035"]},
+          {"area": "Gateway visibility, offsite and remote access", "builds": ["B036", "B038", "B039"]},
+          {"area": "Stable release and full acceptance", "builds": ["B040", "B041"]}
+        ]
+      }
+    ]
+  },
   "builds": [
     {
       "id": "B001",
@@ -294,15 +376,15 @@
       "train": "0.2 Protection",
       "title": "Windows image and USB bare-metal recovery",
       "depends_on": [
-        "B013",
-        "B016"
+        "B013"
       ],
       "deliverable": "Test current UrBackup Windows image and official Restore Stick on clean UEFI/GPT/BitLocker-aware VM.",
       "acceptance_gate": "Blank-disk image restore boots Windows and recovers files; version/profile limitations published.",
       "tracking_issue": 7,
       "status": "planned",
       "evidence_url": null,
-      "artifact_url": null
+      "artifact_url": null,
+      "implementation_note": "Sequence updated 2026-12-05: prove the first Windows USB image restore as soon as B013's Windows backup/file-restore path passes; B014-B016 client breadth and scheduling/retention continue independently. B016 remains required for full 0.2 Protection sign-off and B041."
     },
     {
       "id": "B018",

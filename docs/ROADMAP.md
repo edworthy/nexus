@@ -6,6 +6,33 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Faster delivery: basic function first, detail second
+
+Build each section in two passes. First deliver one small, usable end-to-end path for a single supported setup. Then add broader platform support, options, automation and operational polish. This shortens feedback loops without weakening the existing B001–B041 acceptance gates: a basic slice stays **implemented / unverified** until its full gate passes.
+
+Keep the secure install, package, Core, authentication and console foundation (B001–B007). After that, use this section-first sequence. Independent work can proceed in parallel once its declared dependencies are met; risky disk, network and restore work remains confined to disposable test systems until accepted.
+
+| Area | Basic function first | Build out in detail |
+|---|---|---|
+| Host and storage visibility | B008–B010: truthful live host readings, network status and read-only disk inventory. | More host diagnostics, long-run history, device edge cases and installed-system validation. |
+| Shared folders | B011: review an observed mount; plan, stage, observe and locally clean up one inactive SMB preview. No browser-side privileged action or active-share claim. | B025: real Samba activation, multiple shares, ACLs, quotas, rollback, and Windows/Linux access tests. |
+| Backup | B012–B013: detect/manage one compatible server and prove one Windows file backup plus file restore. | B014–B016: broaden client OS support, then scheduling, exclusions, retention, quotas and restore workflows. |
+| Recovery | B017: prove one Windows image restore from USB on a blank UEFI/GPT test disk as soon as B013 passes. | B018–B021: network boot, Linux rescue, Windows PXE evaluation and recorded restore rehearsals. |
+| Drive Extender | B022–B023: mount a small mixed-size test pool and add one explicitly selected disposable disk. | B024–B031: evacuation, balancing, full share permissions, verified duplication, repair and parity options. |
+| Applications | B032: manage one sample container with persistent data in a disposable VM, after B025. | B033: reviewed catalogue, multiple apps, upgrades, rollback and data restore. |
+| Virtualisation | B034: create, start and stop one Linux guest with a private console, after B031. | B035: snapshots, backup and tested VM recovery. |
+| Connected operations | Start with one truthful local alert for an observed failure after B008, B016 and B029. | B036–B039: gateway flows, broader alert rules/UPS, offsite recovery and opt-in VPN management. |
+| Stable release | No partial stable claim. | B040–B041: signed updates, migration/release hardening and the complete cross-platform acceptance matrix. |
+
+### Delivery rules
+
+- Keep each source increment to one visible workflow and its required API/CLI boundary; reuse the same Core/Auth/Glass patterns.
+- Establish one honest happy path and actionable failure states before adding configuration breadth. Prefer a supported test profile over a simulated success badge.
+- Keep privileged operations local and explicit. The console may prepare or copy a command, but it does not run disk, Samba, backup, VM or network mutations.
+- Begin the first Windows USB recovery work after B013; do not make it wait for B014/B015 client breadth or B016 scheduling/retention detail. B016 still gates full Protection sign-off and B041.
+- Keep B001 as the formal release gate. Alpha/source slices can gather feedback sooner, but they do not replace install, upgrade, security or restore acceptance.
+- Record basic slices as **implemented / unverified**. Mark a numbered build done only after its original pass gate and evidence are complete.
+
 | Version | Codename | Objective | Acceptance gate |
 |---|---|---|---|
 | 0.0 | Foundation | Plan, CI, package design, API contract, threat model | Docs and architecture review complete |

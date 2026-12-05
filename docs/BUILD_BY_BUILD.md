@@ -1,6 +1,6 @@
 # Project: Nexus — Build-by-build execution plan
 
-**Plan issued:** 2 December 2026 · **Format:** 41 numbered, test-gated builds across the existing 0.1–1.0 release trains · **Next build:** **B001**
+**Plan issued:** 2 December 2026 · **Implementation approach updated:** 5 December 2026 · **Format:** 41 numbered, test-gated builds across the existing 0.1–1.0 release trains · **Next build:** **B001**
 
 [Feature inventory (99 requirements)](FEATURE_INVENTORY.md) · [Quality/release gate policy](RELEASE_GATES.md) · [Master architecture](PROJECT_PLAN.md) · [Project issues](https://github.com/edworthy/nexus/issues)
 
@@ -24,6 +24,12 @@ A build only becomes **Done** when its PR/commit, versioned source, artefact(s),
 - Optional features remain disabled when absent or unverified; stable core installation must remain unaffected.
 - Default source build host: **Ubuntu 26.04**, using the **Debian 13/Trixie** build container; image target Debian 13.8. Headless deployment must not require GNOME.
 
+## Faster implementation: basic slices, then detail
+
+Use the two-pass delivery strategy in the [roadmap](ROADMAP.md). After the secure foundation, establish one real, bounded workflow in each product area before expanding that area into all supported platforms and advanced options. Split large B-items into small source PRs where useful, and keep partial slices marked **implemented / unverified**. This changes implementation order, not acceptance criteria or data-safety rules.
+
+The first Windows USB recovery slice may start after B013's Windows backup and file-restore path. It does not need to wait for B014/B015 client breadth or B016 schedules and retention. B016 remains required for full 0.2 Protection sign-off and B041. Independent storage and optional-service work can use the existing parallel lanes after their prerequisites pass.
+
 ## At-a-glance build register
 
 | Build | Release train | Work item | Depends on | Completion evidence | Existing issue |
@@ -44,7 +50,7 @@ A build only becomes **Done** when its PR/commit, versioned source, artefact(s),
 | **B014** | 0.2 | Debian/Ubuntu/Arch/Fedora Linux clients | B012 | Fresh file backup+restore on four OS families; auto-updater tested where promised; limitations recorded. | [#6](https://github.com/edworthy/nexus/issues/6) |
 | **B015** | 0.2 | macOS client and optional Time Machine | B012,B011 | File restores on both architectures; Time Machine backup/restore validated separately; no generic image claim. | [#6](https://github.com/edworthy/nexus/issues/6) |
 | **B016** | 0.2 | Scheduling, retention, quotas and file restores | B013,B014,B015 | Backup freshness and successful restores accurate after reboot and DST; full repo errors/permissions tested. | [#6](https://github.com/edworthy/nexus/issues/6) |
-| **B017** | 0.2 | Windows image and USB bare-metal recovery | B013,B016 | Blank-disk image restore boots Windows and recovers files; version/profile limitations published. | [#7](https://github.com/edworthy/nexus/issues/7) |
+| **B017** | 0.2 | Windows image and USB bare-metal recovery | B013 | Blank-disk image restore boots Windows and recovers files; version/profile limitations published. | [#7](https://github.com/edworthy/nexus/issues/7) |
 | **B018** | 0.3 | LAN netboot.xyz/iPXE boot infrastructure | B005,B007 | Isolated BIOS/UEFI clients reach signed/hashed menu; installer never changes router DHCP automatically. | [#12](https://github.com/edworthy/nexus/issues/12) |
 | **B019** | 0.3 | Linux ReaR network rescue and recovery | B014,B018 | Wired PXE boot -> authorised blank-disk restore -> reboot and checksum/data checks pass. | [#7](https://github.com/edworthy/nexus/issues/7) |
 | **B020** | 0.3 | Windows iPXE restore proof or clear fallback | B017,B018 | If full network restore passes, enable named test profile; otherwise keep PXE choice disabled and documented USB path. | [#7](https://github.com/edworthy/nexus/issues/7) |
@@ -228,9 +234,9 @@ Deliver client-enrolled, file-restorable backups across Windows, Debian/Ubuntu, 
 
 #### B017 — Windows image and USB bare-metal recovery
 
-**Depends on:** B013,B016 · **Tracking:** [#7](https://github.com/edworthy/nexus/issues/7) · **Status:** Planned
+**Depends on:** B013 · **Tracking:** [#7](https://github.com/edworthy/nexus/issues/7) · **Status:** Planned
 
-**Deliver:** Test current UrBackup Windows image and official Restore Stick on clean UEFI/GPT/BitLocker-aware VM.
+**Deliver:** Test current UrBackup Windows image and official Restore Stick on a clean UEFI/GPT/BitLocker-aware VM. Start this as soon as the B013 Windows backup and file-restore path passes; broad client coverage and scheduling/retention can continue separately.
 
 **Pass gate:** Blank-disk image restore boots Windows and recovers files; version/profile limitations published.
 
@@ -452,7 +458,7 @@ Signed deliverables, migration support and full acceptance matrix for only the c
 
 ## Critical path, safe parallel work and decisions
 
-- **No bypass:** B001 (ISO install) → B003–B007 (packages/Core/privileged boundary/auth/UI) → B010–B012 (inventory, safe backup destination, UrBackup) → B013–B017 (real backup and restore) → B018–B021 (recovery) → B041 (final proof).
+- **No release-gate bypass:** B001 (ISO install) → B003–B007 (packages/Core/privileged boundary/auth/UI) → B010–B013 (inventory, safe backup destination, UrBackup and first Windows backup/restore). B017 may proceed after B013; B014–B016 remain required for full Protection sign-off, and B041 remains the final proof gate.
 - **Storage can advance in parallel only after privileged safety:** B022–B025 (mergerfs/drive lifecycle/SMB) require B005/B010 and disposable test disks; B027 duplication backend decision blocks B028 replica writes; B028 verified data copies block B029 Guardian repair claims.
 - **Core architecture decision in B004:** the plan presently proposes ASP.NET Core for the unified API, but the existing Recovery/Guardian modules are Python. Prove interoperability or deliberately choose a single core runtime before expanding service code; do not leave competing auth models.
 - **Disk ownership decision:** keep OS disk, Drive Extender, active backup repository, database and VM protected volumes separately configured; do not assume SnapRAID is a live backup engine.
@@ -461,11 +467,11 @@ Signed deliverables, migration support and full acceptance matrix for only the c
 
 ## Prioritized next builds
 
-1. **B001:** Build the actual Debian 13.8 ISO using the Ubuntu 26.04 Docker pipeline and complete UEFI/BIOS VM install and reboot checks. Preserve logs, hashes and the exact installed package list.
-2. **B002:** Split GNOME and headless profiles and confirm welcome/onboarding on a clean machine.
-3. **B003:** Prove package upgrades and config preservation; no post-install disk changes.
-4. **B004:** Decide/lock Core technology and API contract, integrating existing Python components without duplicating privilege models.
-5. **B005:** Implement privileged helper boundary before anyone is allowed to alter a storage device.
+1. **B001–B007:** Complete the install, package, secure Core, owner-auth and connected-console foundation. B001 remains the formal release gate.
+2. **B008–B013:** Deliver basic truthful host/storage visibility, a safe shared-folder planning slice and one real Windows backup/file restore.
+3. **B017:** Start the first Windows USB image-recovery path after B013, while B014–B016 broaden clients and backup operations.
+4. **B022–B023:** Advance the basic pool/add-drive slice in a disposable-storage lane once B005/B010 are ready.
+5. **B024–B041:** Deepen storage, backup, recovery, apps, VMs and connected operations section-by-section, then complete B040–B041 release proof.
 
 ## Build changes and planning updates
 
