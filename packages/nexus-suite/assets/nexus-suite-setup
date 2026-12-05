@@ -41,6 +41,12 @@ systemctl daemon-reload
 systemctl enable --now nexus-setup.socket
 systemctl enable --now nexus-auth.service
 systemctl restart nexus-auth.service
+systemctl enable --now nexus-lan-recovery.timer
+if command -v timedatectl >/dev/null 2>&1; then
+    if [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null || true)" != yes ]; then
+        echo 'Warning: clock synchronisation not verified. Run sudo nexus-doctor for details.' >&2
+    fi
+fi
 if [ "$MODE" = "--browser" ]; then
     exec /usr/bin/nexus-auth-setup --browser
 fi
