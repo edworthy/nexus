@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, type UrBackupClientsReply, type UrBackupFileHistoryReply } from './api';
 
 type Client = UrBackupClientsReply['clients'][number];
-type Props = { client: Client | null; csrf: string; serviceObserved: boolean };
+type Props = { client: Client | null; csrf: string; serviceObserved: boolean; onHistoryObserved: (history: UrBackupFileHistoryReply | null) => void };
 
 const warningText: Record<UrBackupFileHistoryReply['warning_codes'][number], string> = {
   client_offline: 'UrBackup reports this client offline.',
@@ -14,7 +14,7 @@ const warningText: Record<UrBackupFileHistoryReply['warning_codes'][number], str
   no_recent_file_activity_in_window: 'No file records for this client appear in the limited recent-activity window.'
 };
 
-export default function BackupHistoryPanel({ client, csrf, serviceObserved }: Props) {
+export default function BackupHistoryPanel({ client, csrf, serviceObserved, onHistoryObserved }: Props) {
   const [account, setAccount] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -24,8 +24,9 @@ export default function BackupHistoryPanel({ client, csrf, serviceObserved }: Pr
   useEffect(() => {
     setPassword('');
     setHistory(null);
+    onHistoryObserved(null);
     setError(null);
-  }, [client?.id, client?.name]);
+  }, [client?.id, client?.name, onHistoryObserved]);
 
   async function loadHistory(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -33,6 +34,7 @@ export default function BackupHistoryPanel({ client, csrf, serviceObserved }: Pr
     const passwordOnce = password;
     setPassword('');
     setHistory(null);
+    onHistoryObserved(null);
     setError(null);
     setBusy(true);
     try {
@@ -72,7 +74,9 @@ export default function BackupHistoryPanel({ client, csrf, serviceObserved }: Pr
              (Number.isSafeInteger(record.duration_seconds) && record.duration_seconds >= 0)));
       if(!valid) throw new Error('Invalid provider activity response');
       setHistory(observation);
+      onHistoryObserved(observation);
     } catch (cause) {
+      onHistoryObserved(null);
       setError(cause instanceof ApiError && cause.status === 403
         ? 'UrBackup did not authorise the history request. Use an account with status and lastacts permission.'
         : 'Recent backup history unavailable. No empty history or successful backup is inferred.');
