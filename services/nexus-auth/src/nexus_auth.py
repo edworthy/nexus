@@ -339,6 +339,17 @@ class Store:
                     self._event(db, 'viewer_revoked', actor, username)
                 return result.rowcount == 1
 
+    def authorize_setup_action(self, user, password, peer, action):
+        with self.lock, closing(connect(self.path)) as db:
+            key = self._failure_key('setup-action-' + user['username'], peer)
+            self._throttle(key, success=False)
+            row = db.execute("SELECT salt,hash,iterations FROM users WHERE id=? AND role='owner'", (user['id'],)).fetchone()
+            if row is None or not verify_password(password, *row):
+                raise AuthError('invalid_credentials')
+            self._throttle(key, success=True)
+            with db:
+                self._event(db, 'setup_action_authorized', user['username'], action)
+
     def rotate_password(self, user, current, new_password):
         salt, digest = _hash_password(new_password)
         with self.lock, closing(connect(self.path)) as db:
@@ -753,8 +764,16 @@ def make_server(config, store, *, tls_context, lan_policy=None):
                 origin = self.headers.get('Origin', '')
                 if origin != 'https://' + self.headers.get('Host', ''):
                     return self.respond(403, {'error': 'invalid_origin'})
-                if set(payload) != {'action', 'arguments', 'confirm'}:
+                if set(payload) != {'action', 'arguments', 'confirm', 'current_password'} or not isinstance(payload['action'], str):
                     return self.respond(400, {'error': 'invalid_fields'})
+                if payload['action'] not in {'hostname', 'network-review', 'backup-review', 'rdp-install', 'rdp-enable',
+                                              'rdp-disable', 'smart-install', 'smart-enable', 'smart-disable', 'finish'}:
+                    return self.respond(400, {'error': 'invalid_action'})
+                if payload['action'] not in {'network-review', 'backup-review', 'finish'}:
+                    try:
+                        store.authorize_setup_action(user, payload['current_password'], peer, payload['action'])
+                    except AuthError:
+                        return self.respond(403, {'error': 'owner_reauthentication_required'})
                 try:
                     result = broker_request({'action': payload['action'], 'arguments': payload['arguments'],
                                              'confirm': payload['confirm']})
