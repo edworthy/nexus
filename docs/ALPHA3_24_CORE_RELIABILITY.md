@@ -71,7 +71,7 @@ sandbox. Test both default and direct-path config on Debian, with existing
 SQLite settings and network history retained. No merge or host mutation.
 Advanced telemetry/history and B011 storage acceptance remain separate.
 
-## CPU team identity (dashboard refinement)
+## Follow-up: alpha3-25 CPU team identity (dashboard refinement)
 
 The host identity row includes a compact Team Red / AMD or Team Blue / Intel
 badge and matching CPU-card accent, derived exclusively from the kernel's
