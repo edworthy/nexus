@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 
 PORT = 3389
+PIN = Path("/etc/nexus-auth/rdp-lan.json")
 MAX_CLIENTS = 24
 CHUNK = 65536
 
@@ -23,7 +24,8 @@ def load_policy_module():
 
 def permitted(module, policy, peer):
     try:
-        return module.peer_allowed(policy, peer) and module.read_policy() == policy
+        return (module.peer_allowed(policy, peer) and module.read_policy() == policy and
+                module.read_policy(PIN) == policy)
     except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
         return False
 
@@ -51,9 +53,12 @@ async def close_writer(writer):
 
 async def main():
     module = load_policy_module()
-    policy = await asyncio.to_thread(module.read_policy)
-    if not policy:
-        raise ValueError("No approved private LAN address")
+    policy = await asyncio.to_thread(module.read_policy, PIN)
+    if not policy or not await asyncio.to_thread(permitted, module, policy, policy["address"]):
+        raise ValueError("No matching RDP LAN approval")
+    await asyncio.to_thread(subprocess.run, ["/usr/bin/openssl", "verify", "-CAfile", "/etc/xrdp/nexus-rdp.crt",
+                            "-verify_ip", policy["address"], "/etc/xrdp/nexus-rdp.crt"],
+                            check=True, capture_output=True, timeout=5)
     clients = set()
 
     async def accept(reader, writer):
