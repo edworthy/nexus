@@ -6,6 +6,16 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Alpha3-44 — privacy-filtered job warnings and errors
+
+The Computer Backups page can now request selected-client UrBackup
+`logs` warning/error **counts** through a one-time restricted account.
+No raw log messages, file paths or other-client activity are exposed.
+The provider's limited recent list supports failure triage but cannot
+verify backup completion or recovery success. See
+[Alpha3-44 scope and QA](ALPHA3_44_BACKUP_LOG_DIAGNOSTICS.md).
+**Source implemented; full build and installed-system testing pending.**
+
 ## Alpha3-43 — recovery evidence review without false success
 
 Join the selected Windows client's UrBackup recent file-backup metadata
