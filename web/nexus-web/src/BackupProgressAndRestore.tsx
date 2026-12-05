@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, ApiError, type UrBackupClientsReply, type UrBackupFileProgressReply } from './api';
+import { api, ApiError, type UrBackupClientsReply, type UrBackupFileProgressReply, type UrBackupFileHistoryReply } from './api';
 import { compareRestoredFiles, type RestoreComparison } from './restoreComparison';
 import BackupHistoryPanel from './BackupHistoryPanel';
+import RecoveryEvidenceReview from './RecoveryEvidenceReview';
 
 type Client = UrBackupClientsReply['clients'][number];
 type Props = { client: Client | null; csrf: string; serviceObserved: boolean };
@@ -16,11 +17,13 @@ export default function BackupProgressAndRestore({ client, csrf, serviceObserved
   const [restored, setRestored] = useState<File | null>(null);
   const [checking, setChecking] = useState(false);
   const [comparison, setComparison] = useState<RestoreComparison | null>(null);
+  const [history, setHistory] = useState<UrBackupFileHistoryReply | null>(null);
   const [compareError, setCompareError] = useState<string | null>(null);
 
   useEffect(() => {
     setPassword('');setProgress(null);setProgressError(null);
     setOriginal(null);setRestored(null);setComparison(null);setCompareError(null);
+    setHistory(null);
   }, [client?.id, client?.name]);
 
   async function readProgress(event: FormEvent<HTMLFormElement>) {
@@ -91,7 +94,8 @@ export default function BackupProgressAndRestore({ client, csrf, serviceObserved
       <p className="small-muted">A reported 100% or disappearing action is not proof the backup completed. Re-read the last file backup status and inspect UrBackup history.</p>
     </div>}
 
-    <BackupHistoryPanel client={client} csrf={csrf} serviceObserved={serviceObserved}/>
+    <BackupHistoryPanel client={client} csrf={csrf} serviceObserved={serviceObserved}
+      onHistoryObserved={setHistory}/>
     <h4>Compare a Windows test-file restore</h4>
     <p className="small-muted">After restoring a disposable test file to a different folder using UrBackup, choose the original and restored copies here. Their SHA-256 hashes are calculated locally in your browser; neither file is uploaded to Nexus. Limit: 16 MiB per file.</p>
     <form onSubmit={event=>void verifyBytes(event)} aria-label="Compare original and restored test files">
@@ -115,5 +119,6 @@ export default function BackupProgressAndRestore({ client, csrf, serviceObserved
       {comparison.restoredSha256&&<p className="small-muted">Restored SHA-256: <code>{comparison.restoredSha256}</code></p>}
       <p className="small-muted">Matching bytes show only that the two selected files have identical contents. Nexus cannot establish that the restored copy originated from the selected UrBackup backup. No restore-verification status is stored or reported.</p>
     </div>}
+    <RecoveryEvidenceReview client={client} history={history} comparison={comparison}/>
   </div>;
 }
