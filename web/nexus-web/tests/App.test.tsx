@@ -159,6 +159,38 @@ describe('connected Glass Console',()=>{
     expect(screen.getByText('CPU Package:',{exact:false})).toBeTruthy();
     expect(screen.getByText('No client attribution or destination URLs',{exact:false})).toBeTruthy();
   });
+  it('shows measured CPU threads and AMD sensor values without inventing missing readings',async()=>{
+    loggedIn();
+    vi.spyOn(api,'metrics').mockResolvedValue({...hostSample,
+      cpu_threads:{status:'available',truncated:false,frequency_source:'scaling_cur_freq',threads:[
+        {cpu:0,usage_percent:0,status:'available',scaling_khz:3200000,governor:'schedutil',driver:'amd-pstate'},
+        {cpu:1,usage_percent:null,status:'warming_up',scaling_khz:null,governor:null,driver:null}]},
+      graphics:[{...hostSample.graphics![0],sensors:{gfx_clock_mhz:1500,memory_clock_mhz:null,
+        gpu_temperature_celsius:42.1,reported_soc_power_w:7.5,fan_rpm:0,memory_busy_percent:null}}]});
+    render(<App/>);
+    expect(await screen.findByText('CPU & graphics details')).toBeTruthy();
+    fireEvent.click(screen.getByText('CPU & graphics details'));
+    const cpu0=(await screen.findByText('CPU 0')).closest('.thread-card') as HTMLElement;
+    const cpu1=screen.getByText('CPU 1').closest('.thread-card') as HTMLElement;
+    expect(within(cpu0).getByText('0.0%')).toBeTruthy();
+    expect(within(cpu0).getByText('3200 MHz · schedutil')).toBeTruthy();
+    expect(within(cpu1).getByText('Sampling…')).toBeTruthy();
+    expect(within(cpu1).getByText('Frequency unavailable')).toBeTruthy();
+    const gpu=screen.getByText('Graphics sensors').closest('section') as HTMLElement;
+    expect(within(gpu).getByText('1500 MHz')).toBeTruthy();
+    expect(within(gpu).getByText('42.1 °C')).toBeTruthy();
+    expect(within(gpu).getByText('7.5 W')).toBeTruthy();
+    expect(within(gpu).getByText('0 RPM')).toBeTruthy();
+    expect(within(gpu).getAllByText('Unavailable').length).toBe(2);
+    expect(within(gpu).getByText(/On APUs, reported SoC power can include the CPU/)).toBeTruthy();
+  });
+  it('keeps older host samples usable when detailed readings are absent',async()=>{
+    loggedIn();render(<App/>);
+    expect(await screen.findByText('CPU & graphics details')).toBeTruthy();
+    fireEvent.click(screen.getByText('CPU & graphics details'));
+    expect(await screen.findByText('No per-thread readings are available from the host.')).toBeTruthy();
+    expect(screen.getByText('18.3%')).toBeTruthy();
+  });
   it('leaves failed sensors visibly unavailable, never prints zero degrees',async()=>{
     loggedIn();vi.spyOn(api,'metrics').mockResolvedValue({...hostSample,temperatures:{status:'unavailable',readings:[]},cpu:{status:'warming_up',usage_percent:null}});
     render(<App/>);

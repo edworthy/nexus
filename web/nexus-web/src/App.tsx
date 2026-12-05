@@ -163,6 +163,41 @@ function durationText(seconds: number | null | undefined): string {
   const days = Math.floor(seconds / 86400), hours = Math.floor(seconds % 86400 / 3600), mins = Math.floor(seconds % 3600 / 60);
   return days ? `${days}d ${hours}h` : `${hours}h ${mins}m`;
 }
+function sensorValue(value: number | null | undefined, suffix: string, min = 0, max = 1e9): string {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max
+    ? `${Number.isInteger(value) ? value : value.toFixed(1)} ${suffix}` : 'Unavailable';
+}
+function HostDetails({ metrics }: { metrics: HostTelemetry | null }) {
+  const [expanded,setExpanded]=useState(false);
+  const valid = metrics?.source === 'linux_kernel_read_only' && metrics.scope === 'nexus_host_only' && metrics.data_simulated === false;
+  const threads = valid && Array.isArray(metrics.cpu_threads?.threads) ? metrics.cpu_threads.threads.filter(row=>
+    row && Number.isSafeInteger(row.cpu) && row.cpu >= 0) : [];
+  const graphics = valid && Array.isArray(metrics.graphics) ? metrics.graphics : [];
+  return <details className="host-details" onToggle={event=>setExpanded(event.currentTarget.open)}><summary><span><Icon name="cpu" size={18}/> CPU &amp; graphics details</span><small>Live, read-only observations</small></summary>
+    {expanded && <div className="host-details-body"><section aria-labelledby="thread-heading"><div className="detail-heading"><h3 id="thread-heading">Logical CPU threads</h3><span className="tag">{threads.length ? `${threads.length} shown` : 'Unavailable'}</span></div>
+      <p className="detail-caption">Load is calculated from consecutive kernel samples. Reported scaling frequency may differ from the actual clock.</p>
+      {threads.length ? <div className="thread-grid">{threads.map(row=>{
+        const value=observedPercent(row.usage_percent,row.status);
+        const frequency=typeof row.scaling_khz==='number' && Number.isFinite(row.scaling_khz) && row.scaling_khz>0 && row.scaling_khz<=20000000
+          ? `${(row.scaling_khz / 1000).toFixed(0)} MHz` : 'Frequency unavailable';
+        return <div className="thread-card" key={row.cpu}><div><span>CPU {row.cpu}</span><strong>{value===null ? (row.status==='warming_up' ? 'Sampling…' : 'Unavailable') : `${value.toFixed(1)}%`}</strong></div>
+          <svg className="thread-track" viewBox="0 0 100 5" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="5" className="thread-track-bg"/>{value!==null&&<rect width={value} height="5" className="thread-track-fill"/>}</svg><small>{frequency}{row.governor ? ` · ${row.governor}` : ''}</small></div>;
+      })}</div> : <p className="small-muted">No per-thread readings are available from the host.</p>}
+      {valid && metrics.cpu_threads?.truncated && <p className="small-muted">Only the first 128 logical threads are shown.</p>}
+    </section><section aria-labelledby="graphics-heading"><div className="detail-heading"><h3 id="graphics-heading">Graphics sensors</h3><span className="tag">Driver-reported</span></div>
+      {graphics.length ? <div className="gpu-detail-list">{graphics.map(gpu=>{
+        const s=gpu.sensors;
+        const readings:[string,string][]=[['Graphics clock',sensorValue(s?.gfx_clock_mhz,'MHz')],['Memory clock',sensorValue(s?.memory_clock_mhz,'MHz')],
+          ['GPU temperature',sensorValue(s?.gpu_temperature_celsius,'°C',-40,180)],['SoC power (average)',sensorValue(s?.reported_soc_power_w,'W')],
+          ['Fan speed',sensorValue(s?.fan_rpm,'RPM')],['Memory activity',sensorValue(s?.memory_busy_percent,'%',0,100)]];
+        return <div className="gpu-detail" key={gpu.device}><strong>{gpu.name || gpu.device}</strong><small>{gpu.driver || 'Driver unavailable'} · {gpu.device}</small>
+          {gpu.driver==='amdgpu' ? <dl>{readings.map(([name,value])=><div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+            : <p className="small-muted">Detailed sensors are not available for this driver in this build.</p>}</div>;
+      })}</div> : <p className="small-muted">No supported graphics device was observed.</p>}
+      <p className="detail-caption">AMD sensor availability depends on the driver and hardware. On APUs, reported SoC power can include the CPU.</p>
+    </section></div>}
+  </details>;
+}
 function HostSnapshot({ metrics, message, owner, onDownload }: { metrics: HostTelemetry | null;
   message: string | null; owner: boolean; onDownload: () => void }) {
   const valid = metrics?.source === 'linux_kernel_read_only' && metrics.scope === 'nexus_host_only' && metrics.data_simulated === false;
@@ -219,6 +254,7 @@ function HostSnapshot({ metrics, message, owner, onDownload }: { metrics: HostTe
       : <p className="small-muted">No accessible temperature sensors. This does not imply a cool or healthy system.</p>}</div>
       <div className="telemetry-services"><strong>Nexus services</strong>{valid ? <div className="telemetry-readings host-service-readings">{Object.entries(metrics.services || {}).map(([name,state])=><span key={name}><i className={'host-service-dot host-service-'+(state==='active'?'active':state==='failed'?'failed':'other')}/>{name}: <strong>{state === 'active' ? 'Running' : state === 'inactive' ? 'Inactive' : state === 'failed' ? 'Failed' : state === 'not_installed' ? 'Not installed' : state === 'activating' ? 'Starting' : state === 'deactivating' ? 'Stopping' : state === 'reloading' ? 'Reloading' : state === 'maintenance' ? 'Maintenance' : 'Unknown'}</strong></span>)}</div>
         : <p className="small-muted">Service status unavailable.</p>}</div></div>
+    <HostDetails metrics={valid ? metrics : null}/>
     <div className="telemetry-foot"><span>{valid ? `Host-only sample · ${metrics.sampled_at}` : 'No verified host readings'} · Refresh ~5s · Trends from this browser session only</span>
       {owner && <button type="button" className="btn btn-subtle btn-small" onClick={onDownload}>Download redacted support report</button>}
     </div>

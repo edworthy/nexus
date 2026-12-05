@@ -145,6 +145,46 @@ class SyntheticLinux(unittest.TestCase):
         self.assertIn('graphics', result['unavailable'])
         self.assertEqual(result['memory']['status'],'available')
 
+    def test_thread_and_device_details_are_integrated_and_measured(self):
+        now=[10.0]
+        self.reader.thread_sampler.clock=lambda:now[0]
+        stat=self.proc/'stat'
+        stat.write_text('cpu 10 0 10 80 0 0 0 0\ncpu0 10 0 10 80 0 0 0 0\n')
+        cpu=self.sys/'devices/system/cpu/cpu0/cpufreq';cpu.mkdir(parents=True)
+        (cpu/'scaling_cur_freq').write_text('3200000')
+        device=self.sys/'class/drm/card0/device';device.mkdir(parents=True)
+        (device/'vendor').write_text('0x1002');(device/'device').write_text('0x1636')
+        driver=self.root/'amdgpu';driver.mkdir();(device/'driver').symlink_to(driver)
+        hwmon=device/'hwmon/hwmon0';hwmon.mkdir(parents=True)
+        (hwmon/'name').write_text('amdgpu');(hwmon/'power1_average').write_text('7500000')
+        first=self.reader.sample()
+        self.assertEqual(first['cpu_threads']['threads'][0]['status'],'warming_up')
+        self.assertEqual(first['graphics'][0]['sensors']['reported_soc_power_w'],7.5)
+        self.assertIsNone(first['graphics'][0]['sensors']['gpu_temperature_celsius'])
+        now[0]+=5
+        stat.write_text('cpu 20 0 10 90 0 0 0 0\ncpu0 20 0 10 90 0 0 0 0\n')
+        second=self.reader.sample()
+        self.assertEqual(second['cpu_threads']['threads'][0]['usage_percent'],50.0)
+        self.assertEqual(second['cpu_threads']['threads'][0]['scaling_khz'],3200000)
+
+    def test_detail_failures_do_not_remove_host_or_graphics(self):
+        fake_gpu={'device':'card0','driver':'amdgpu'}
+        with mock.patch.object(t._host_hardware,'graphics',return_value=[fake_gpu]), \
+             mock.patch.object(self.reader.thread_sampler,'sample',side_effect=OSError('fixture')), \
+             mock.patch.object(t._host_detail,'gpu_sensors',side_effect=OSError('fixture')):
+            report=self.reader.sample()
+        self.assertEqual(report['cpu_threads']['status'],'unavailable')
+        self.assertIsNone(report['graphics'][0]['sensors'])
+        self.assertEqual(report['memory']['status'],'available')
+
+    def test_bounded_thread_details_fit_the_authenticated_proxy_limit(self):
+        rows=[{'cpu':i,'usage_percent':50.0,'status':'available','scaling_khz':3200000,
+               'governor':'g'*64,'driver':'d'*64} for i in range(128)]
+        detail={'status':'available','threads':rows,'truncated':True,'frequency_source':'scaling_cur_freq'}
+        with mock.patch.object(self.reader.thread_sampler,'sample',return_value=detail):
+            report=self.reader.sample()
+        self.assertLessEqual(len(json.dumps(report).encode('utf-8')),65536)
+
     def test_collector_returns_no_mock_data(self):
         result=self.reader.sample()
         self.assertFalse(result['data_simulated'])
@@ -165,6 +205,7 @@ class SyntheticLinux(unittest.TestCase):
         bundle=t.support_bundle(fake)
         self.assertNotIn('hardware',bundle['telemetry'])
         self.assertNotIn('graphics',bundle['telemetry'])
+        self.assertNotIn('cpu_threads',bundle['telemetry'])
         text=json.dumps(bundle)
         self.assertNotIn('0123456789',text)
         self.assertEqual(bundle['format'],'nexus-redacted-support-bundle-v1')

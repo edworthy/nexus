@@ -16,6 +16,7 @@ install -m 0644 "$ROOT/src/nexus_runtime.py" "$WORK/usr/lib/nexus-core/nexus_run
 install -m 0644 "$ROOT/src/nexus_service_state.py" "$WORK/usr/lib/nexus-core/nexus_service_state.py"
 install -m 0644 "$ROOT/src/nexus_telemetry.py" "$WORK/usr/lib/nexus-core/nexus_telemetry.py"
 install -m 0644 "$ROOT/src/nexus_host_hardware.py" "$WORK/usr/lib/nexus-core/nexus_host_hardware.py"
+install -m 0644 "$ROOT/src/nexus_host_detail.py" "$WORK/usr/lib/nexus-core/nexus_host_detail.py"
 install -m 0644 "$ROOT/src/nexus_network.py" "$WORK/usr/lib/nexus-core/nexus_network.py"
 install -m 0644 "$ROOT/src/nexus_disks.py" "$WORK/usr/lib/nexus-core/nexus_disks.py"
 install -m 0644 "$ROOT/src/nexus_backup_targets.py" "$WORK/usr/lib/nexus-core/nexus_backup_targets.py"
