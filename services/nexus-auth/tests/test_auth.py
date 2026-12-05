@@ -359,6 +359,46 @@ class HTTPAuthentication(unittest.TestCase):
         finally:
             self.store.remove_viewer('StatusViewer')
 
+    def test_file_progress_owner_csrf_local_only_no_password_reflection(self):
+        route='/api/v1/private/backup/urbackup/progress'
+        fields={'username':'progressreader','password':'secret-progress-password',
+                'client_id':17,'client_name':'WindowsTest'}
+        present={'package_status':'installed','service_status':'active',
+                 'local_web_port':{'status':'reachable_unverified'}}
+        reply={'api_version':'v1','source':'urbackup_authenticated_progress_api',
+               'scope':'selected_client_file_actions_only','data_simulated':False,
+               'client_id':17,'client_name':'WindowsTest','observed_epoch':1796500000,
+               'progress_state':'active_file_actions',
+               'actions':[{'action_id':22,'kind':'full_file','percent':55.0}],
+               'backup_completed':False,'restore_verified':False,
+               'credentials_stored':False,'note':'No proof of completion'}
+        self.assertEqual(self.req('POST',route,fields)[0],401)
+        self.assertEqual(self.req('POST',route,fields,cookie=self.owner)[0],403)
+        self.assertEqual(self.req('POST',route,{**fields,'stop_clientid':17},
+                                  cookie=self.owner,csrf=self.csrf)[0],400)
+        with patch.object(auth,'core_urbackup_status',return_value=None), \
+             patch.object(auth,'urbackup_file_progress') as probe:
+            self.assertEqual(self.req('POST',route,fields,
+                                     cookie=self.owner,csrf=self.csrf)[0],503)
+            probe.assert_not_called()
+        with patch.object(auth,'core_urbackup_status',return_value=present), \
+             patch.object(auth,'urbackup_file_progress',return_value=reply) as probe:
+            status,body,headers=self.req('POST',route,fields,
+                                          cookie=self.owner,csrf=self.csrf)
+            self.assertEqual(status,200)
+            self.assertEqual(body,reply)
+            self.assertEqual(headers.get('Cache-Control'),'no-store')
+            self.assertNotIn(fields['password'],json.dumps(body))
+            probe.assert_called_once_with('progressreader','secret-progress-password',
+                                          17,'WindowsTest')
+        with patch.object(auth,'core_urbackup_status',return_value=present), \
+             patch.object(auth,'urbackup_file_progress',
+                          side_effect=auth._ub_clients.ClientStatusError('denied')) as probe:
+            status,body,_=self.req('POST',route,fields,
+                                    cookie=self.owner,csrf=self.csrf)
+            self.assertEqual((status,body),(503,{'error':'urbackup_progress_unavailable'}))
+            probe.assert_called_once()
+
     def test_confirmed_file_backup_is_owner_only_and_rate_limited(self):
         route='/api/v1/private/backup/urbackup/start-file'
         fields={'username':'backupoperator','password':'private-ephemeral-pass',
