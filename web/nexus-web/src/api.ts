@@ -10,9 +10,13 @@ export type ActivityRecord = { timestamp: number; action: string; actor: string;
 export type HostReading = { status: 'available' | 'unavailable' | 'warming_up'; usage_percent?: number | null; seconds?: number | null;
   total_bytes?: number | null; available_bytes?: number | null; used_bytes?: number | null;
   swap_total_bytes?: number | null; swap_used_bytes?: number | null; path?: string; logical_cores?: number | null };
+export type GraphicsReading = {device:string;name:string;vendor_id:string|null;device_id:string|null;driver:string|null;
+  usage_percent:number|null;status:'available'|'unavailable';load_source:string|null;reported_vram_total_bytes:number|null;reported_vram_used_bytes:number|null};
+export type InstalledBuild = {status:'installed'|'unavailable';source:'dpkg_database';package:'nexus-suite'|'nexus-web'|null;version:string|null};
 export type HostTelemetry = { api_version: 'v1'; source: 'linux_kernel_read_only'; scope: 'nexus_host_only';
   sampled_at: string; data_simulated: false; system: { os: string; kernel: string; architecture: string }; cpu: HostReading; memory: HostReading; uptime: HostReading;
   root_filesystem: HostReading; temperatures: { status: 'available' | 'unavailable'; readings: { label: string; celsius: number; source: string }[] };
+  hardware?:{cpu_model:string|null;manufacturer:string|null;product:string|null}; graphics?:GraphicsReading[];
   services: Record<string, string>; unavailable: string[]; privileged_actions: false };
 export type TrafficInterface = {name:string;kind:'physical'|'wireless'|'bridge'|'vlan'|'bond'|'virtual';physical_total:boolean;
   status:'available'|'warming_up'|'unavailable'|'stale';rx_mbps:number|null;tx_mbps:number|null};
@@ -135,6 +139,7 @@ export const api = {
   password: (csrf: string, current_password: string, new_password: string) => request<{ status: string }>('auth/password', 'POST', { current_password, new_password }, csrf),
   capabilities: () => request<CapabilitiesReply>('private/capabilities'),
   metrics: () => request<HostTelemetry>('private/metrics'),
+  buildInfo: () => request<InstalledBuild>('private/build'),
   disks: () => request<DiskInventory>('private/disks'),
   backupTargets: () => request<BackupTargets>('private/backup/targets'),
   smbStatus: () => request<SmbServiceStatus>('private/smb/status'),
