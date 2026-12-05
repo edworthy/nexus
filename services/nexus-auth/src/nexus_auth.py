@@ -379,6 +379,8 @@ def _certificate(directory, lan_address=None, dns_names=()):
     if cert.exists() != key.exists():
         raise AuthError('TLS key or certificate missing; refusing partial overwrite')
     if not cert.exists():
+        if not lan_module().clock_plausible():
+            raise AuthError('System clock predates release; correct time before generating TLS identity')
         # No shell, user-provided subject or remote CA; private local development identity only.
         previous_umask = os.umask(0o077)
         try:
@@ -395,22 +397,9 @@ def _certificate(directory, lan_address=None, dns_names=()):
         os.chmod(cert, 0o600)
     regular_private(key)
     regular_private(cert)
-    check = subprocess.run(['/usr/bin/openssl', 'x509', '-in', str(cert),
-                            '-noout', '-checkend', '0'], capture_output=True,
-                           check=False, timeout=10)
-    if check.returncode:
-        raise AuthError('Local TLS identity expired or invalid; administrator renewal required')
-    if lan_address is not None:
-        check = subprocess.run(['/usr/bin/openssl', 'verify', '-CAfile', str(cert), '-verify_ip', lan_address, str(cert)],
-                               capture_output=True, check=False, timeout=10)
-        if check.returncode:
-            raise AuthError('LAN certificate address mismatch')
-    for name in dns_names:
-        check = subprocess.run(['/usr/bin/openssl', 'verify', '-CAfile', str(cert),
-                                '-verify_hostname', name, str(cert)], capture_output=True,
-                               check=False, timeout=10)
-        if check.returncode:
-            raise AuthError('LAN certificate hostname mismatch')
+    report = lan_module().certificate_report(cert, lan_address or '127.0.0.1', names=dns_names)
+    if report['state'] != 'valid':
+        raise AuthError('TLS certificate verification refused: ' + report['state'])
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.options |= ssl.OP_NO_COMPRESSION
@@ -593,7 +582,7 @@ def broker_request(payload):
     if len(raw) > 8192:
         raise AuthError('setup_request_too_large')
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-        conn.settimeout(35)
+        conn.settimeout(50)
         conn.connect('/run/nexus-setup.sock')
         conn.sendall(raw)
         with conn.makefile('rb') as reply:
@@ -993,14 +982,14 @@ def main(argv=None):
                             if server_name and server_name.lower() in names:
                                 connection.context = named_tls
                         lan_tls.set_servername_callback(select_name)
-                    except (ValueError, OSError, subprocess.SubprocessError, ssl.SSLError):
-                        LOG.warning('Hostname TLS identity unavailable; IP console retained.')
+                    except (ValueError, OSError, subprocess.SubprocessError, ssl.SSLError) as exc:
+                        LOG.warning('Hostname TLS identity unavailable; IP console retained: %s', exc if isinstance(exc, AuthError) else type(exc).__name__)
                         names = ()
                 servers.append(make_server({**cfg, 'bind_host': policy['address']}, state,
                                            tls_context=lan_tls, lan_policy=policy, lan_names=names))
                 LOG.info('Explicit private LAN HTTPS listener active.')
-        except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError, ssl.SSLError):
-            LOG.warning('LAN listener refused; local console remains available.')
+        except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError, ssl.SSLError) as exc:
+            LOG.warning('LAN listener refused; local console remains available: %s', exc if isinstance(exc, (AuthError, ValueError)) else type(exc).__name__)
         stop = threading.Event()
         signal.signal(signal.SIGTERM, lambda *_: stop.set())
         signal.signal(signal.SIGINT, lambda *_: stop.set())

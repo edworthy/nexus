@@ -1,0 +1,258 @@
+#!/usr/bin/python3 -I
+"""Read-only Nexus health report and explicitly enabled LAN service recovery."""
+import argparse
+import fcntl
+from importlib.util import module_from_spec, spec_from_file_location
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import time
+
+AUTH = "nexus-auth.service"
+REDIRECT = "nexus-http-redirect.service"
+SETUP = "nexus-setup.socket"
+XRDP = "xrdp.service"
+SESMAN = "xrdp-sesman.service"
+RELAY = "nexus-rdp-lan.service"
+NATIVE = "gnome-remote-desktop.service"
+TIMER = "nexus-lan-recovery.timer"
+UNITS = (AUTH, REDIRECT, SETUP, XRDP, SESMAN, RELAY, NATIVE, TIMER)
+STATE = Path("/var/lib/nexus-auth")
+CONFIG = Path("/etc/nexus-auth/config.json")
+PIN = Path("/etc/nexus-auth/rdp-lan.json")
+MANAGED = Path("/var/lib/nexus-rdp/managed.json")
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+ENABLED = ("enabled", "enabled-runtime")
+BUSY = ("activating", "deactivating", "reloading", "refreshing")
+
+
+def command(*argv, timeout=4):
+    return subprocess.run(argv, env=ENV, capture_output=True, text=True,
+                          check=True, timeout=timeout).stdout
+
+
+def fields(raw):
+    return dict(line.split("=", 1) for line in raw.splitlines() if "=" in line)
+
+
+def load_lan():
+    spec = spec_from_file_location("_nexus_doctor_lan", "/usr/lib/nexus-auth/nexus_lan.py")
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def unit(name):
+    try:
+        row = fields(command("/usr/bin/systemctl", "show", "-p", "LoadState", "-p",
+                             "ActiveState", "-p", "UnitFileState", "-p",
+                             "ActiveEnterTimestampMonotonic", name))
+        age = int(row.get("ActiveEnterTimestampMonotonic", "0")) / 1000000
+        return {"active": row.get("ActiveState", "unknown"),
+                "enabled": row.get("UnitFileState", "unknown"),
+                "load": row.get("LoadState", "unknown"),
+                "age_seconds": max(0, int(time.monotonic() - age)) if age else None}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {"active": "unknown", "enabled": "unknown", "load": "unknown", "age_seconds": None}
+
+
+def observe_clock(module):
+    try:
+        row = fields(command("/usr/bin/timedatectl", "show", "-p", "NTPSynchronized",
+                             "-p", "NTP", "-p", "CanNTP", "-p", "RTCTimeUSec",
+                             "-p", "Timezone", timeout=3))
+    except (OSError, subprocess.SubprocessError):
+        row = {}
+    def yes_no(key):
+        return {"yes": True, "no": False}.get(row.get(key))
+    return {"epoch": int(time.time()), "plausible": module.clock_plausible(),
+            "synchronized": yes_no("NTPSynchronized"), "ntp_active": yes_no("NTP"),
+            "ntp_available": yes_no("CanNTP"), "rtc": row.get("RTCTimeUSec") or None,
+            "timezone": row.get("Timezone") or None}
+
+
+def endpoints():
+    try:
+        raw = command("/usr/bin/ss", "-H", "-ltn")
+        return sorted({row.split()[3] for row in raw.splitlines() if len(row.split()) >= 5})
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def auth_certificate(module, directory, address, names=()):
+    report = module.certificate_report(directory / "https.crt", address, names=names)
+    cert, key = directory / "https.crt", directory / "https.key"
+    if cert.is_file() != key.is_file() or cert.is_symlink() or key.is_symlink():
+        report["state"] = "partial_or_unsafe"
+    return report
+
+
+def observe(include_dns=False):
+    module = load_lan()
+    clock = observe_clock(module)
+    units = {name: unit(name) for name in UNITS}
+    policy, policy_state = None, "not_configured"
+    try:
+        policy = module.read_policy()
+        if policy:
+            policy_state = "approved"
+        elif module.POLICY.exists():
+            policy_state = "local_only"
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+        policy_state = "review_required"
+    try:
+        cfg = json.loads(CONFIG.read_text())
+        port = cfg["bind_port"]
+        if cfg["bind_host"] != "127.0.0.1" or type(port) is not int or not 1024 <= port <= 65535:
+            raise ValueError("Invalid port")
+    except (OSError, ValueError, TypeError, KeyError):
+        port = None
+    names = module.hostname_aliases()
+    certificates = {"local": auth_certificate(module, STATE, "127.0.0.1")}
+    matching_pin = False
+    if policy:
+        address = policy["address"]
+        certificates["lan"] = auth_certificate(module, STATE / ("lan-" + address), address)
+        if names:
+            certificates["hostname"] = auth_certificate(module, STATE / ("lan-" + address + "-" + names[0]), address, names)
+        if MANAGED.is_file():
+            certificates["rdp"] = module.certificate_report("/etc/xrdp/nexus-rdp.crt", address)
+            try:
+                matching_pin = module.read_policy(PIN) == policy
+            except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+                pass
+    discovery = {}
+    if include_dns:
+        for name in names:
+            try:
+                raw = command("/usr/bin/getent", "ahostsv4", name, timeout=2)
+                addresses = sorted({line.split()[0] for line in raw.splitlines() if line.strip()})
+                discovery[name] = {"addresses": addresses, "matches_lan": bool(policy and policy["address"] in addresses)}
+            except (OSError, subprocess.SubprocessError):
+                discovery[name] = {"addresses": [], "matches_lan": False}
+    observed = endpoints()
+    relevant = {80, 3389, 3390}
+    if port is not None:
+        relevant.add(port)
+    if observed is not None:
+        observed = [value for value in observed if value.rsplit(":", 1)[-1].isdigit() and int(value.rsplit(":", 1)[-1]) in relevant]
+    return {"clock": clock, "units": units, "lan": policy, "lan_state": policy_state,
+            "port": port, "hostnames": list(names), "certificates": certificates,
+            "listeners": observed, "rdp_pin_matches": matching_pin, "dns": discovery,
+            "client_login_verified": False}
+
+
+def recovery_plan(report):
+    """Only previously enabled units, valid certificates and unchanged LAN."""
+    if not report["clock"]["plausible"] or report["listeners"] is None:
+        return []
+    units, certs = report["units"], report["certificates"]
+    bound = set(report["listeners"])
+    lan, port = report["lan"], report["port"]
+    def enabled(name):
+        return units[name]["enabled"] in ENABLED and units[name]["load"] == "loaded"
+    def ready(name):
+        return certs.get(name, {}).get("state") in ("valid", "missing")
+    def inactive(name):
+        return units[name]["active"] in ("inactive", "failed")
+    actions = []
+    if enabled(AUTH) and port and ready("local"):
+        local = f"127.0.0.1:{port}"
+        wanted = f"{lan['address']}:{port}" if lan else None
+        if inactive(AUTH) and local not in bound and (not wanted or wanted not in bound):
+            actions.append(("start", AUTH))
+        elif units[AUTH]["active"] == "active" and wanted and wanted not in bound and ready("lan"):
+            if local in bound and (units[AUTH].get("age_seconds") or 0) >= 45:
+                actions.append(("restart", AUTH))
+        if lan and units[AUTH]["active"] == "active" and wanted in bound and inactive(REDIRECT):
+            if f"{lan['address']}:80" not in bound and units[REDIRECT]["load"] == "loaded":
+                actions.append(("start", REDIRECT))
+        if enabled(SETUP) and inactive(SETUP):
+            actions.append(("start", SETUP))
+    if (lan and report["rdp_pin_matches"] and certs.get("rdp", {}).get("state") == "valid"
+            and all(enabled(name) for name in (XRDP, SESMAN, RELAY))
+            and units[NATIVE]["active"] in ("inactive", "unknown") and units[NATIVE]["enabled"] not in ENABLED):
+        local = "127.0.0.1:3389"
+        target = f"{lan['address']}:3389"
+        # An occupied or unexpected listener is not evidence of a safe profile.
+        if any(value.endswith(":3389") and value not in (local, target) for value in bound):
+            return actions
+        if local not in bound and target not in bound:
+            if inactive(SESMAN):
+                actions.append(("start", SESMAN))
+            if inactive(XRDP):
+                actions.append(("start", XRDP))
+        if target not in bound and inactive(RELAY):
+            if local in bound or ("start", XRDP) in actions:
+                actions.append(("start", RELAY))
+    return actions
+
+
+def recover(report, quiet=False):
+    # Separate lock prevents timer and interactive recovery racing each other.
+    fd = os.open("/run/nexus-doctor.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "r+") as lock:
+        info = os.fstat(lock.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077 or info.st_nlink != 1:
+            raise ValueError("Unsafe recovery lock")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return []
+        results = []
+        for action, name in recovery_plan(report):
+            try:
+                current = unit(name)
+                if current["active"] in BUSY or current["load"] != "loaded":
+                    continue
+                if name == REDIRECT:
+                    if unit(AUTH)["enabled"] not in ENABLED or unit(AUTH)["active"] != "active":
+                        continue
+                elif current["enabled"] not in ENABLED:
+                    continue
+                if action == "start" and current["active"] == "active":
+                    continue
+                if name in (XRDP, SESMAN, RELAY):
+                    if Path("/var/lib/nexus-gnome-rdp").exists():
+                        continue
+                    command("/usr/bin/nexus-rdp", "verify-policy", timeout=8)
+                    if name == RELAY and unit(XRDP)["active"] != "active":
+                        continue
+                if current["active"] == "failed":
+                    command("/usr/bin/systemctl", "reset-failed", name)
+                command("/usr/bin/systemctl", action, name, timeout=40)
+                results.append({"unit": name, "action": action, "requested": True})
+            except (OSError, ValueError, subprocess.SubprocessError):
+                results.append({"unit": name, "action": action, "requested": False})
+        if results or not quiet:
+            print(json.dumps({"recovery_requests": results, "login_verified": False}))
+        return results
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", nargs="?", default="status", choices=("status", "recover"))
+    parser.add_argument("--json", action="store_true")
+    parser.add_argument("--dns", action="store_true", help="optional server-side hostname resolution")
+    parser.add_argument("--quiet", action="store_true")
+    parser.add_argument("--confirm")
+    args = parser.parse_args()
+    if os.geteuid() != 0:
+        parser.error("Run using sudo")
+    if args.action == "recover" and args.confirm != "RECOVER ENABLED NEXUS":
+        parser.error("Explicit recovery confirmation required")
+    try:
+        report = observe(include_dns=args.dns)
+        if args.action == "recover":
+            results = recover(report, quiet=args.quiet)
+            return 1 if any(not result["requested"] for result in results) else 0
+        print(json.dumps(report, indent=None if args.json else 2))
+        return 0
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        parser.exit(2, "Nexus diagnostics unavailable: " + type(exc).__name__ + "\n")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

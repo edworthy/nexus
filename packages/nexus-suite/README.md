@@ -135,3 +135,7 @@ The browser must trust the local HTTPS certificate; see [LAN redirect, certifica
 ## alpha3-19 hostname and GNOME Remote Login
 
 After setup, use http://HOSTNAME/ or http://HOSTNAME.local/ on the selected private LAN. The bare name requires local DNS; .local uses mDNS (avahi-daemon recommended). IP recovery remains available. A separate exact-SAN hostname certificate is selected through SNI; verify and trust it independently. Glass detects GNOME/GDM and offers a separate opt-in native Remote Login provider with observed status, preparation and service controls. Native credentials/TLS remain in GNOME; a scoped nftables guard requires explicit approval. See [alpha3-19 hostname and GNOME guide](../../docs/ALPHA3_19_HOSTNAMES_GNOME.md). This is an unvalidated source candidate.
+
+## alpha3-20 reliability
+
+Fresh Suite installs on a running systemd host now default to private-LAN HTTPS when an eligible interface can be selected unambiguously; owner enrollment still requires a local one-time code. Existing policies and enabled states are preserved on upgrade. The package requires an NTP provider and RTC tools, classifies certificate validity errors and adds bounded recovery of enabled LAN services, `sudo nexus-doctor` and a read-only System health tab in Glass. No automatic RDP provider switch or certificate rotation. See [alpha3-20 reliability and acceptance](../../docs/ALPHA3_20_RELIABILITY.md).

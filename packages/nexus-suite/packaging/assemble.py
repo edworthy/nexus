@@ -89,43 +89,72 @@ def put(root: Path, name: str, data: bytes, mode: int = 0o644) -> None:
 def scripts(root: Path) -> None:
     postinst = """#!/bin/sh
 set -e
+warn() { echo "Nexus: $*" >&2; }
 if [ "$1" = configure ]; then
-  # Static access group for the optional socket; no users or services started.
   getent group nexus-setup-client >/dev/null || /usr/sbin/groupadd --system nexus-setup-client
-  # On fresh install: start only local, unprivileged read-only Core and Recovery.
-  # Auth, Helper and SMART probe are strictly opt-in.
   if command -v deb-systemd-helper >/dev/null 2>&1; then
     for unit in nexus-core.service nexus-recovery.service; do
-      deb-systemd-helper unmask "$unit" >/dev/null || true
-      if [ -z "$2" ]; then
-        deb-systemd-helper enable "$unit" >/dev/null || true
-      elif deb-systemd-helper --quiet was-enabled "$unit"; then
-        deb-systemd-helper enable "$unit" >/dev/null || true
+      deb-systemd-helper unmask "$unit" >/dev/null || warn "could not unmask $unit"
+      if [ -z "${2:-}" ] || deb-systemd-helper --quiet was-enabled "$unit"; then
+        deb-systemd-helper enable "$unit" >/dev/null || warn "could not enable $unit"
       else
-        deb-systemd-helper update-state "$unit" >/dev/null || true
+        deb-systemd-helper update-state "$unit" >/dev/null || warn "could not update $unit"
       fi
     done
-  fi
-  if [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
-    command -v systemctl >/dev/null 2>&1 && systemctl --system daemon-reload >/dev/null 2>&1 || true
-    if [ -z "$2" ]; then
-      deb-systemd-invoke start nexus-core.service nexus-recovery.service >/dev/null || true
-    else
-      deb-systemd-invoke try-restart nexus-core.service nexus-recovery.service >/dev/null || true
-      # Restore previously enabled Auth even if the previous upgrade stopped it.
-      if systemctl is-enabled --quiet nexus-auth.service; then
-        deb-systemd-invoke restart nexus-auth.service >/dev/null || true
-      else
-        deb-systemd-invoke try-restart nexus-auth.service >/dev/null || true
-      fi
-      # Only restore a socket the operator previously explicitly enabled.
-      if systemctl is-enabled --quiet nexus-setup.socket; then
-        deb-systemd-invoke start nexus-setup.socket >/dev/null || true
-      fi
+    # Fresh Suite installation defaults to LAN web access (or loopback if
+    # ambiguous). On upgrades preserve disabled/masked services and policy.
+    if [ -z "${2:-}" ]; then
+      for unit in nexus-auth.service nexus-setup.socket; do
+        deb-systemd-helper enable "$unit" >/dev/null || warn "could not enable $unit"
+      done
+    fi
+    if deb-systemd-helper --quiet was-enabled nexus-lan-recovery.timer; then
+      deb-systemd-helper enable nexus-lan-recovery.timer >/dev/null || warn "could not enable recovery timer"
     fi
   fi
-  echo 'Nexus installed. Click Nexus Setup or run: sudo nexus-suite-setup'
-  echo 'Console: https://127.0.0.1:8768/console/ (after setup, http://SERVER-IP redirects on LAN)'
+  if [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
+    systemctl --system daemon-reload || warn 'daemon-reload failed'
+    # Do not replace another NTP provider or turn on a previously disabled
+    # time service. Debian package installation handles new provider startup.
+    if systemctl is-enabled --quiet systemd-timesyncd.service; then
+      deb-systemd-invoke start systemd-timesyncd.service || warn 'time synchronization service startup failed'
+      deb-systemd-invoke try-restart systemd-timedated.service || warn 'time service detection refresh failed'
+    fi
+    if [ -z "${2:-}" ]; then
+      if [ ! -d /etc/nexus-auth ] || [ -L /etc/nexus-auth ]; then
+        warn 'unsafe Auth configuration directory; no automatic LAN policy'
+      else
+        /usr/bin/python3 -I /usr/lib/nexus-auth/nexus_lan.py --auto-default || warn 'LAN selection refused; inspect with sudo nexus-doctor'
+      fi
+      deb-systemd-invoke start nexus-core.service nexus-recovery.service || warn 'Core/Recovery startup failed'
+      if systemctl is-enabled --quiet nexus-setup.socket; then
+        deb-systemd-invoke start nexus-setup.socket || warn 'setup socket startup failed'
+      fi
+      if systemctl is-enabled --quiet nexus-auth.service; then
+        deb-systemd-invoke start nexus-auth.service || warn 'Auth startup failed'
+      fi
+    else
+      deb-systemd-invoke try-restart nexus-core.service nexus-recovery.service || warn 'Core/Recovery restart failed'
+      if systemctl is-enabled --quiet nexus-setup.socket; then
+        deb-systemd-invoke start nexus-setup.socket || warn 'setup socket restoration failed'
+      fi
+      if systemctl is-enabled --quiet nexus-auth.service; then
+        deb-systemd-invoke restart nexus-auth.service || warn 'Auth restoration failed'
+      else
+        deb-systemd-invoke try-restart nexus-auth.service || warn 'active Auth restart failed'
+      fi
+      # Previously enabled RDP is recovered by the timer, never enable
+      # or restart a working RDP session in a package transaction.
+    fi
+    if systemctl is-enabled --quiet nexus-lan-recovery.timer; then
+      deb-systemd-invoke start nexus-lan-recovery.timer || warn 'recovery timer startup failed'
+    fi
+    if [ "$(timeout 5s timedatectl show -p NTPSynchronized --value 2>/dev/null || true)" != yes ]; then
+      warn 'clock synchronization not verified; inspect sudo nexus-doctor'
+    fi
+  fi
+  echo 'Nexus installed. Run sudo nexus-doctor to inspect actual access and clock health.'
+  echo 'Owner enrolment: sudo nexus-suite-setup (one-time local code).'
 fi
 exit 0
 """
@@ -142,13 +171,13 @@ if [ "$1" = remove ] && [ -d /run/systemd/system ] && [ -f /var/lib/nexus-rdp/ma
   /usr/bin/nexus-rdp disable --confirm 'DISABLE NEXUS RDP'
 fi
 if { [ "$1" = remove ] || [ "$1" = upgrade ]; } && [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
-  systemctl stop nexus-setup.socket nexus-setup.service
+  systemctl stop nexus-lan-recovery.timer nexus-lan-recovery.service nexus-setup.socket nexus-setup.service
   deb-systemd-invoke stop nexus-smb-guard.timer nexus-smb-guard.service \
     nexus-smb.service \
     nexus-disk-probe.timer nexus-disk-probe.service \
     nexus-helper.service >/dev/null || true
   if [ "$1" = remove ]; then
-    systemctl disable nexus-setup.socket
+    systemctl disable nexus-setup.socket nexus-lan-recovery.timer
     deb-systemd-invoke stop nexus-auth.service nexus-core.service nexus-recovery.service >/dev/null || true
   fi
 fi
@@ -161,7 +190,7 @@ if command -v deb-systemd-helper >/dev/null 2>&1; then
     deb-systemd-helper mask nexus-core.service nexus-recovery.service >/dev/null || true
   fi
   if [ "$1" = purge ]; then
-    for unit in nexus-gnome-rdp-guard.timer nexus-gnome-rdp-guard.service nexus-http-redirect.service nexus-rdp-lan.service nexus-setup.socket nexus-setup.service nexus-smb-guard.timer nexus-smb-guard.service \
+    for unit in nexus-lan-recovery.timer nexus-lan-recovery.service nexus-gnome-rdp-guard.timer nexus-gnome-rdp-guard.service nexus-http-redirect.service nexus-rdp-lan.service nexus-setup.socket nexus-setup.service nexus-smb-guard.timer nexus-smb-guard.service \
       nexus-smb.service \
       nexus-disk-probe.timer nexus-disk-probe.service \
       nexus-helper.service nexus-auth.service nexus-core.service \
@@ -247,6 +276,8 @@ def assemble(components: Path, staging: Path, repo: Path, versions: dict[str, st
             (assets / "assets/nexus-console.desktop").read_bytes())
     for source, target in (
         ("nexus_setup_broker.py", "usr/lib/nexus-suite/nexus_setup_broker.py"),
+        ("nexus-lan-recovery.service", "lib/systemd/system/nexus-lan-recovery.service"),
+        ("nexus-lan-recovery.timer", "lib/systemd/system/nexus-lan-recovery.timer"),
         ("nexus_http_redirect.py", "usr/lib/nexus-suite/nexus_http_redirect.py"),
         ("nexus-http-redirect.service", "lib/systemd/system/nexus-http-redirect.service"),
         ("nexus_rdp_lan.py", "usr/lib/nexus-suite/nexus_rdp_lan.py"),
@@ -264,6 +295,8 @@ def assemble(components: Path, staging: Path, repo: Path, versions: dict[str, st
         (assets / "assets/nexus-first-run.desktop").read_bytes())
     put(staging, "usr/bin/nexus-gnome-rdp",
         (assets / "assets/nexus-gnome-rdp").read_bytes(), 0o755)
+    put(staging, "usr/bin/nexus-doctor",
+        (assets / "assets/nexus-doctor").read_bytes(), 0o755)
     put(staging, "usr/bin/nexus-rdp",
         (assets / "assets/nexus-rdp").read_bytes(), 0o755)
     put(staging, "usr/lib/nexus-suite/nexus-rdp-session",
@@ -290,16 +323,16 @@ Section: admin
 Priority: optional
 Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
-Depends: python3 (>= 3.11), openssl, systemd, init-system-helpers, xdg-utils, bash, iproute2, passwd
-Recommends: firefox-esr | firefox, avahi-daemon
-Suggests: samba, samba-common-bin, acl, util-linux, xrdp, xorgxrdp, xfce4, dbus-x11, xfonts-base, smartmontools, gnome-remote-desktop, nftables, libnss-mdns
+Depends: python3 (>= 3.11), openssl, systemd, init-system-helpers, xdg-utils, bash, iproute2, passwd, systemd-timesyncd | time-daemon, util-linux-extra, ca-certificates
+Recommends: firefox-esr | firefox, avahi-daemon, libnss-mdns
+Suggests: samba, samba-common-bin, acl, util-linux, xrdp, xorgxrdp, xfce4, dbus-x11, xfonts-base, smartmontools, gnome-remote-desktop, nftables
 Provides: {provides}
 Conflicts: {conflicts}
 Replaces: {conflicts}
 Description: Nexus all-in-one local server console (pre-alpha)
  Integrates Core, Recovery, HTTPS owner Auth, compiled Classic Glass,
  diagnostics, network metrics and read-only disk monitoring.
- Core/Recovery run locally; Auth requires owner setup and root tools are off.
+ Core/Recovery run locally; private LAN HTTPS defaults on for fresh installs; owner enrolment requires a local one-time code. Root storage tools remain off.
  This is not a finished backup, disk pooling or verified recovery server.
 """
     put(staging, "DEBIAN/control", control.encode())

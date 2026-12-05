@@ -1,0 +1,10 @@
+[Unit]
+Description=Recover previously enabled Nexus LAN listeners after network/time recovery
+After=network-online.target time-set.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/nexus-doctor recover --quiet --confirm "RECOVER ENABLED NEXUS"
+TimeoutStartSec=180s
+UMask=0077

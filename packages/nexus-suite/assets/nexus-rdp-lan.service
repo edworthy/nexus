@@ -1,14 +1,13 @@
 [Unit]
 Description=Nexus private LAN Remote Desktop relay
 BindsTo=xrdp.service
-After=xrdp.service network-online.target
+After=xrdp.service network-online.target time-set.target
 Wants=network-online.target
 PartOf=xrdp.service
 ConditionPathExists=/var/lib/nexus-rdp/managed.json
 ConditionPathExists=/etc/nexus-auth/lan.json
 ConditionPathExists=/etc/nexus-auth/rdp-lan.json
-StartLimitIntervalSec=60
-StartLimitBurst=3
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
@@ -27,7 +26,7 @@ CapabilityBoundingSet=
 AmbientCapabilities=
 UMask=0077
 Restart=on-failure
-RestartSec=5s
+RestartSec=30s
 
 [Install]
 WantedBy=multi-user.target

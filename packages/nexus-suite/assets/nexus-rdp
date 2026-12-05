@@ -54,11 +54,15 @@ def local_listener_only(rows):
     return rows == ["127.0.0.1:3389"]
 
 
-def lan_policy():
+def lan_policy_module():
     spec = spec_from_file_location("_nexus_rdp_policy", "/usr/lib/nexus-auth/nexus_lan.py")
     module = module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.read_policy()
+    return module
+
+
+def lan_policy():
+    return lan_policy_module().read_policy()
 
 
 def pinned_lan_policy():
@@ -81,11 +85,16 @@ def ensure_lan_certificate(policy):
     if policy is None:
         return
     address = policy["address"]
-    try:
-        run("/usr/bin/openssl", "verify", "-CAfile", str(CERT), "-verify_ip", address, str(CERT))
+    module = lan_policy_module()
+    report = module.certificate_report(CERT, address)
+    if report["state"] == "valid":
         return
-    except subprocess.CalledProcessError:
-        pass
+    if not module.clock_plausible() or report["state"] != "ip_or_chain_invalid":
+        raise Refused("RDP certificate refused: " + report["state"] + "; review clock/TLS with sudo nexus-doctor")
+    if module.certificate_report(CERT, "127.0.0.1")["state"] != "valid":
+        raise Refused("Existing RDP identity is not valid; local certificate review required")
+    # An explicit enable can change an otherwise valid loopback/IP identity.
+    # Never rotate a certificate just because the clock is wrong or it expired.
     # Explicit RDP enable authorises a new IP-matching TLS certificate if
     # necessary. Preserve the old identity privately and update the hashes.
     with tempfile.TemporaryDirectory(dir=STATE, prefix="tls-") as directory:
@@ -227,6 +236,8 @@ def stop_and_mask():
 
 
 def install(*, noninteractive=False):
+    if not lan_policy_module().clock_plausible():
+        raise Refused("Correct the system clock before installing RDP/TLS identities")
     if Path("/var/lib/nexus-gnome-rdp").exists() or Path("/var/lib/nexus-gnome-rdp").is_symlink():
         raise Refused("Native GNOME RDP profile exists; review before switching")
     if listeners():
