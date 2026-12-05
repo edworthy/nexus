@@ -141,7 +141,7 @@ describe('B012 UrBackup observation panel',()=>{
     expect(await screen.findByText('Installed (observed)')).toBeTruthy();
     expect(screen.getByText('Running (observed)')).toBeTruthy();
     expect(screen.getByText('Reachable (identity unverified)')).toBeTruthy();
-    expect(screen.getByText(/No backup configuration, clients or completed restores have been verified/)).toBeTruthy();
+    expect(screen.getByText(/No backups or restores have been independently verified/)).toBeTruthy();
     expect(screen.queryByText('Backups complete')).toBeNull();
   });
   it('does not infer UrBackup installed state when the read-only API fails',async()=>{
