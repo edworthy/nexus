@@ -118,8 +118,51 @@ def check_disk_independence(target: str) -> dict:
         raise SmbError("Target belongs to the operating system's physical disk")
     if not os.path.ismount(target):
         raise SmbError("Selected location is no longer a mounted filesystem")
+    # Device names and major/minor numbers locate a live observation only.
+    # Never persist them as the authority for a prepared share.
+    mount = selected[0]
+    if mount.get("mount_root") != "/":
+        raise SmbError("Only whole filesystem mounts are supported")
+    dev = mount["dev"]
+    device = "/dev/block/" + dev
+    identity = _load_neighbor("nexus_smb_identity.py", "_nexus_storage_identity")
+
+    def check_live_binding():
+        info = os.stat(device)
+        mounted = os.stat(target)
+        if (not stat.S_ISBLK(info.st_mode) or
+                f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}" != dev or
+                f"{os.major(mounted.st_dev)}:{os.minor(mounted.st_dev)}" != dev or
+                not os.path.ismount(target) or disk_parent(dev) != target_disk):
+            raise SmbError("Mounted filesystem device changed during verification")
+        current = module.read_mounts()
+        if ([r for r in current if r["mountpoint"] == target] != selected or
+                [r for r in current if r["mountpoint"] == "/"] != roots or
+                disk_parent(roots[0]["dev"]) != root_disk):
+            raise SmbError("Mount or physical parent changed during verification")
+
+    try:
+        check_live_binding()
+        rows = identity.read_inventory(run)
+        observed = identity.identify(rows, target_disk, dev, mount["fs_type"],
+                                     identity.probe_filesystem(run, device))
+        check_live_binding()
+    except (identity.IdentityError, OSError) as exc:
+        raise SmbError(str(exc)) from exc
     return {"target": target, "root_disk": root_disk, "target_disk": target_disk,
-            "checked": True, "independent_at_observation": True}
+            "storage_identity": observed, "checked": True,
+            "independent_at_observation": True}
+
+
+def verify_prepared_storage(entry: dict) -> dict:
+    identity = _load_neighbor("nexus_smb_identity.py", "_nexus_storage_verify")
+    try:
+        expected = identity.validate_record(entry.get("storage_identity"))
+        observed = check_disk_independence(entry["path"])
+        identity.verify(expected, observed["storage_identity"])
+    except identity.IdentityError as exc:
+        raise SmbError(str(exc)) from exc
+    return observed
 
 
 def _load_neighbor(filename: str, name: str):
@@ -242,15 +285,34 @@ def render_config(entries: list[dict], *, interface: str, address: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _load_manifest() -> dict | None:
+def _validate_manifest_storage(data: dict, *, allow_legacy: bool = False) -> None:
+    version = data.get("version")
+    if type(version) is not int or version not in (1, 2):
+        raise SmbError("Invalid managed Samba manifest")
+    if not isinstance(data.get("shares"), list):
+        raise SmbError("Invalid share manifest entries")
+    if version == 1:
+        if allow_legacy:
+            return
+        raise SmbError("Legacy device-name manifest: offline removal and re-preparation required")
+    identity = _load_neighbor("nexus_smb_identity.py", "_nexus_manifest_identity")
+    for entry in data["shares"]:
+        try:
+            if not isinstance(entry, dict):
+                raise SmbError("Invalid share manifest entry")
+            identity.validate_record(entry.get("storage_identity"))
+        except identity.IdentityError as exc:
+            raise SmbError(str(exc)) from exc
+
+
+def _load_manifest(*, allow_legacy: bool = False) -> dict | None:
     if not MANIFEST.exists():
         return None
     _private_dir(CONFIG_DIR)
     data = json.loads(_read_private(MANIFEST))
-    if not isinstance(data, dict) or data.get("version") != 1:
+    if not isinstance(data, dict):
         raise SmbError("Invalid managed Samba manifest")
-    if not isinstance(data.get("shares"), list):
-        raise SmbError("Invalid share manifest entries")
+    _validate_manifest_storage(data, allow_legacy=allow_legacy)
     config = render_config(data["shares"], interface=data["interface"],
                            address=data["bind_address"])
     if hashlib.sha256(config.encode()).hexdigest() != data.get("sha256"):
@@ -294,13 +356,15 @@ def prepare(share: str, interface: str, bind: str, *,
     if existing is not None and (existing["interface"], existing["bind_address"]) != (interface, bind):
         raise SmbError("All Nexus shares must use one configured LAN interface and address")
     shares = list(existing["shares"]) if existing else []
+    for entry in shares:
+        verify_prepared_storage(entry)
     if any(e["name"].lower() == share.lower() for e in shares):
         raise SmbError("Existing share requires explicit removal before replacement")
     shares.append({"name": share, "path": record["target_mountpoint"],
                    "user": record["username"], "access": access,
                    "minimum_free_gib": record["minimum_free_gib"],
-                   "disk_at_preparation": observed["target_disk"]})
-    data = {"version": 1, "interface": interface, "bind_address": bind,
+                   "storage_identity": observed["storage_identity"]})
+    data = {"version": 2, "interface": interface, "bind_address": bind,
             "shares": shares, "automatic_activation": False}
     prospective = render_config(shares, interface=interface, address=bind)
     # testparm runs on a PRIVATE temporary config, never changing live Samba.
@@ -315,6 +379,8 @@ def prepare(share: str, interface: str, bind: str, *,
         run(["/usr/bin/testparm", "-s", str(temp)])
     finally:
         temp.unlink()
+    # Recheck the selected identity immediately before persisting it.
+    verify_prepared_storage(shares[-1])
     _write_manifest(data)
     return {"state": "prepared_inactive", "share": share, "read_only": access == "read-only",
             "network_exposed": False, "service_started": False,
@@ -327,7 +393,8 @@ def remove_share(share: str, confirmation: str) -> dict:
     if not SAFE_SHARE.fullmatch(share) or confirmation != f"REMOVE OFFLINE SHARE {share}":
         raise SmbError("Exact offline share removal confirmation required")
     _ensure_inactive()
-    manifest = _load_manifest()
+    # Legacy definitions may only be removed offline, never silently blessed.
+    manifest = _load_manifest(allow_legacy=True)
     if not manifest or not any(row["name"] == share for row in manifest["shares"]):
         raise SmbError("Named Nexus share is not configured")
     remaining = [row for row in manifest["shares"] if row["name"] != share]
@@ -403,9 +470,7 @@ def verify_installed() -> dict:
     planner = _load_neighbor("nexus_smb_plan.py", "_nexus_plan_for_verify")
     inventory = planner._mount_module().inventory()
     for entry in data["shares"]:
-        verified = check_disk_independence(entry["path"])
-        if verified["target_disk"] != entry["disk_at_preparation"]:
-            raise SmbError("Backup disk was replaced or remounted")
+        verify_prepared_storage(entry)
         current = planner.plan_share(inventory, target=entry["path"],
                                      share_name=entry["name"], username=entry["user"],
                                      minimum_free_gib=entry["minimum_free_gib"])
@@ -499,8 +564,11 @@ def rollback(confirmation: str) -> dict:
     if not PREVIOUS.exists():
         raise SmbError("No previous approved configuration snapshot")
     restored = json.loads(_read_private(PREVIOUS))
-    if not isinstance(restored, dict) or restored.get("version") != 1:
+    if not isinstance(restored, dict):
         raise SmbError("Previous configuration is invalid")
+    _validate_manifest_storage(restored)
+    for entry in restored["shares"]:
+        verify_prepared_storage(entry)
     prospective = render_config(restored["shares"], interface=restored["interface"],
                                 address=restored["bind_address"])
     if hashlib.sha256(prospective.encode()).hexdigest() != restored.get("sha256"):
