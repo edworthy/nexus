@@ -24,10 +24,15 @@ export default function LinuxEasyBackup({server,clients,client}:Props) {
   const [preset,setPreset] = useState<LinuxFolderPreset>('test');
   const [copyState,setCopyState] = useState<'idle'|'copied'|'failed'>('idle');
   const serviceActive = server?.package_status==='installed' &&
-    server?.service_status==='active';
+    server?.service_status==='active' &&
+    server?.local_web_port?.status==='reachable_unverified';
+  const ageSeconds = clients===null ? null :
+    Math.floor(Date.now()/1000)-clients.observed_epoch;
+  const snapshotFresh = ageSeconds!==null && Number.isFinite(ageSeconds) &&
+    ageSeconds>=-300 && ageSeconds<=1800;
   const state = linuxSetupReadiness({
     serverInstalled:server?.package_status==='installed',
-    serviceActive,clientListRead:clients!==null,
+    serviceActive,clientListRead:snapshotFresh,
     clientSelected:client!==null,clientOnline:client?.online===true,
     fileBackupEpoch:client?.last_file_backup_epoch??null,
   });
@@ -52,9 +57,9 @@ export default function LinuxEasyBackup({server,clients,client}:Props) {
     </p>
     <div className="settings-grid" aria-label="Linux backup setup progress">
       <div><small>1 · Client folder</small><strong>Configure once on Linux</strong></div>
-      <div><small>2 · Server connection</small><strong>{client?.online===true?'Online (reported)':'Not confirmed'}</strong></div>
+      <div><small>2 · Server connection</small><strong>{snapshotFresh&&client?.online===true?'Online (reported)':'Not confirmed'}</strong></div>
       <div><small>3 · Automatic backups</small><strong>Server-managed · not verified</strong></div>
-      <div><small>Last backup</small><strong>{client?.last_file_backup_epoch
+      <div><small>Last backup</small><strong>{snapshotFresh&&client?.last_file_backup_epoch
         ? 'Provider timestamp available':'Not confirmed'}</strong></div>
     </div>
     <p role="status"><strong>Next step:</strong> {descriptions[state]}</p>
