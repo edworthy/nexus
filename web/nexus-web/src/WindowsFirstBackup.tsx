@@ -25,10 +25,11 @@ export default function WindowsFirstBackup({ clients, server, csrf }: Props) {
     server.service_status === 'active' &&
     server.local_web_port?.status === 'reachable_unverified';
 
-  const freshSnapshot = clients?.observed_epoch !== undefined &&
-    Number.isSafeInteger(clients.observed_epoch) &&
-    Date.now()/1000 - clients.observed_epoch <= 300 &&
-    Date.now()/1000 - clients.observed_epoch >= -300;
+  const snapshotEpoch = clients?.observed_epoch;
+  const freshSnapshot = typeof snapshotEpoch==='number' &&
+    Number.isSafeInteger(snapshotEpoch) &&
+    Date.now()/1000 - snapshotEpoch <= 300 &&
+    Date.now()/1000 - snapshotEpoch >= -300;
   const canStart = Boolean(serviceObserved && freshSnapshot && chosen?.online === true &&
     !requesting && !attempted && startUsername.trim() && startPassword &&
     confirmation === 'START WINDOWS FILE BACKUP');
@@ -45,7 +46,7 @@ export default function WindowsFirstBackup({ clients, server, csrf }: Props) {
         throw new Error('Stale client status');
       const reply = await api.urbackupStartFile(
         csrf,startUsername,passwordOnce,chosen.id,chosen.name,'START WINDOWS FILE BACKUP');
-      if(reply?.api_version!=='v1' || reply.scope!=='one_client_full_file_only' ||
+      if(reply?.api_version!=='v1' || reply.data_simulated!==false || reply.scope!=='one_client_full_file_only' ||
          reply.source!=='urbackup_start_backup_api' || reply.client_id!==chosen.id ||
          reply.client_name!==chosen.name || reply.requested_type!=='full_file' ||
          reply.backup_completed!==false || reply.restore_verified!==false ||
@@ -57,7 +58,9 @@ export default function WindowsFirstBackup({ clients, server, csrf }: Props) {
     } catch (error) {
       setStartError(error instanceof ApiError && error.status===429
         ? 'Backup-start cooldown active. Read client status again before retrying.'
-        : error instanceof ApiError && error.status===403
+        : error instanceof ApiError && error.status===409
+          ? 'UrBackup rejected the start request. Check account permissions and the selected computer.'
+          : error instanceof ApiError && error.status===403
           ? 'UrBackup denied the request. Verify the account has status and start_backup permission.'
           : 'Start result unavailable. The request may have reached UrBackup: check its status before attempting again.');
     } finally {setRequesting(false);}
