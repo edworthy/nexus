@@ -307,6 +307,48 @@ class HTTPAuthentication(unittest.TestCase):
         self.assertEqual(self.req('POST','/api/v1/admin/users',{'username':'ViewerNoCsrf','password':'a-secure-viewer-password','role':'viewer'},cookie=self.owner)[0],403)
         self.assertEqual(self.req('POST','/api/v1/auth/logout',{},cookie=self.owner,csrf='bad-csrf')[0],403)
 
+    def test_one_time_urbackup_clients_owner_csrf_no_secrets(self):
+        route='/api/v1/private/backup/urbackup/clients'
+        fields={'username':'observer','password':'sensitive-status-only-password'}
+        report={'api_version':'v1','source':'urbackup_authenticated_status_api',
+                'clients':[{'id':1,'name':'TestPC'}],
+                'credentials_stored':False,'restore_verified':False}
+        self.assertEqual(self.req('POST',route,fields)[0],401)
+        self.assertEqual(self.req('POST',route,fields,cookie=self.owner)[0],403)
+        self.assertEqual(self.req('GET',route,cookie=self.owner)[0],404)
+        self.assertEqual(self.req('POST',route,{'username':'observer'},
+                                  cookie=self.owner,csrf=self.csrf)[0],400)
+        with patch.object(auth,'urbackup_client_lookup',return_value=report) as probe:
+            status, body, headers=self.req('POST',route,fields,
+                                           cookie=self.owner,csrf=self.csrf)
+            self.assertEqual(status,200)
+            self.assertEqual(body,report)
+            self.assertEqual(headers.get('Cache-Control'),'no-store')
+            self.assertNotIn(fields['password'],json.dumps(body))
+            probe.assert_called_once_with('observer',fields['password'])
+        with patch.object(auth,'urbackup_client_lookup',
+                          side_effect=auth._ub_clients.ClientAuthenticationError('denied')):
+            status, body, _=self.req('POST',route,fields,cookie=self.owner,csrf=self.csrf)
+            self.assertEqual((status,body), (403,{'error':'urbackup_login_denied'}))
+        with patch.object(auth,'urbackup_client_lookup',
+                          side_effect=auth._ub_clients.ClientStatusError('secret token value')):
+            status, body, _=self.req('POST',route,fields,cookie=self.owner,csrf=self.csrf)
+            self.assertEqual((status,body), (503,{'error':'urbackup_clients_unavailable'}))
+        if 'StatusViewer' not in [u['username'] for u in self.store.list_users()]:
+            self.store.add_viewer('StatusViewer','long-viewer-status-password')
+        try:
+            status,_,headers=self.req('POST','/api/v1/auth/login',
+                         {'username':'StatusViewer','password':'long-viewer-status-password'})
+            self.assertEqual(status,200)
+            viewer=headers['Set-Cookie'].split(';',1)[0]
+            _,me,_=self.req('GET','/api/v1/auth/me',cookie=viewer)
+            with patch.object(auth,'urbackup_client_lookup') as probe:
+                self.assertEqual(self.req('POST',route,fields,
+                                 cookie=viewer,csrf=me['csrf'])[0],403)
+                probe.assert_not_called()
+        finally:
+            self.store.remove_viewer('StatusViewer')
+
     def test_can_provision_viewer_but_not_owner(self):
         result=self.req('POST','/api/v1/admin/users',{'username':'ReadOnlyUser','password':'a-secure-viewer-password','role':'viewer'},cookie=self.owner,csrf=self.csrf)
         self.assertIn(result[0],(201,400))  # prior run may already have viewer
