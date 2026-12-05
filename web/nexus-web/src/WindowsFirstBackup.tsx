@@ -23,7 +23,7 @@ export default function WindowsFirstBackup({ clients, server }: Props) {
     <p className="small-muted">A guided first test for one Windows computer. Nexus reads UrBackup status but does not install clients, initiate jobs, write backup data or claim a successful restore.</p>
     <ol>
       <li>On the Nexus server, set a dedicated backup destination in UrBackup and secure its administrator account. Nexus has not verified your repository.</li>
-      <li>Install the <a href="https://www.urbackup.org/" target="_blank" rel="noopener noreferrer">official Windows UrBackup client</a> on a test computer on the same private LAN.</li>
+      <li>Install the <a href="https://www.urbackup.org/download.html" target="_blank" rel="noopener noreferrer">official Windows UrBackup client</a> on a test computer on the same private LAN.</li>
       <li>Select a folder containing a disposable test file in the Windows client, then allow UrBackup to discover it.</li>
       <li>Start a file backup using UrBackup's own interface or scheduled backup. Use <strong>Read backup client status</strong> above to inspect a fresh one-time observation.</li>
       <li>After a file backup is reported, independently restore the disposable file to a different folder and compare its contents. Do not overwrite the original.</li>
