@@ -1021,10 +1021,12 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
                             else 'CONFIGURE WINDOWS BACKUPS')):
                     return self.respond(400, {'error': 'invalid_backup_schedule_request'})
                 observed = core_urbackup_status()
+                port = observed.get('local_web_port') if isinstance(observed, dict) else None
                 if (not isinstance(observed, dict) or
                         observed.get('package_status') != 'installed' or
                         observed.get('service_status') != 'active' or
-                        observed.get('local_web_port',{}).get('status') != 'reachable_unverified'):
+                        not isinstance(port, dict) or
+                        port.get('status') != 'reachable_unverified'):
                     return self.respond(503, {'error': 'urbackup_local_service_unverified'})
                 if not _urbackup_policy_guard.acquire(blocking=False):
                     return self.respond(429, {'error': 'backup_schedule_busy'})
