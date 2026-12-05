@@ -511,6 +511,17 @@ class RecentHistoryTests(unittest.TestCase):
                 with self.assertRaises(module.ClientStatusError):
                     module._recent_file_history({"lastacts":rows},7,"WindowsQA")
 
+    def test_image_and_file_ids_may_overlap_across_provider_tables(self):
+        file_row={"id":77,"clientid":7,"name":"WindowsQA","image":0,
+                  "del":False,"restore":0,"incremental":0,
+                  "size_bytes":1234,"duration":10}
+        image_row={**file_row,"image":1}
+        result,_=module._recent_file_history(
+            {"lastacts":[image_row,file_row]},7,"WindowsQA")
+        self.assertEqual(len(result),1)
+        self.assertEqual(result[0]["record_id"],77)
+        self.assertEqual(result[0]["kind"],"full_file")
+
     def test_history_action_never_accepts_mutation_parameters(self):
         with self.assertRaises(module.ClientStatusError):
             module._api("lastacts",{"ses":"token","clientid":"7"})
