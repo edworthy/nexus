@@ -6,6 +6,7 @@ import {
 import { reviewObservedTarget } from './backupReview';
 import ServerSetup from './ServerSetup';
 import WindowsFirstBackup from './WindowsFirstBackup';
+import BackupPolicyWizard from './BackupPolicyWizard';
 import BackupFleetOverview from './BackupFleetOverview';
 import { buildBackupFleetOverview } from './backupFleetOverview';
 import GlassIcon from './GlassIcon';
@@ -252,6 +253,10 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
           Linux backups
         </button>
       </div>
+      <BackupPolicyWizard key={clientPlatform+':'+selectedClientId}
+        client={clientStatus?.clients.find(c=>String(c.id)===selectedClientId)??null}
+        platform={clientPlatform} server={report} csrf={csrf}
+        observedEpoch={clientStatus?.observed_epoch??null}/>
       <WindowsFirstBackup key={clientPlatform} platform={clientPlatform}
         clients={clientStatus} server={report} csrf={csrf}
         selectedClientId={selectedClientId} onSelectClient={setSelectedClientId}/>
@@ -835,7 +840,7 @@ export default function App(){
   const [startupError,setStartupError]=useState('The local authentication gateway cannot be reached.');
   const [session,setSession]=useState<Me|null>(null);
   const [page,setPage]=useState<Page>('overview');
-  const [dark,setDark]=useState(false);
+  const [dark,setDark]=useState(true);
   const [modules,setModules]=useState<Capability[]|null>(null);
   const [telemetry,setTelemetry]=useState<HostTelemetry|null>(null);
   const [installedBuild,setInstalledBuild]=useState<InstalledBuild|null>(null);
