@@ -7,6 +7,10 @@ snapshot has yet been verified on an installed Nexus server.
 Alpha3-48 extends the existing Computer Backups module from Windows-only to
 **Windows / Linux** selection without adding a competing backup engine.
 
+**Alpha3-49 update:** For day-to-day Linux onboarding, prefer the
+[Easy Linux backup setup](ALPHA3_49_LINUX_EASY_SETUP.md), which includes
+the one-time sudo requirement and no-server discovery guidance.
+
 ## What is usable in source
 
 On an owner-authenticated Nexus Glass session:
@@ -33,7 +37,7 @@ On an owner-authenticated Nexus Glass session:
    After reading the client-specific CLI help, add the disposable directory,
    replacing the path in the following example:
    ```sh
-   urbackupclientctl add-backupdir --path /home/YOUR_USER/NexusBackupTest
+   sudo urbackupclientctl add-backupdir --path /home/YOUR_USER/NexusBackupTest
    urbackupclientctl list-backupdirs
    ```
    Command syntax and snapshot availability depend on the installed
