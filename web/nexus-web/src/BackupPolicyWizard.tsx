@@ -58,7 +58,7 @@ export default function BackupPolicyWizard({client,platform,server,csrf,observed
       setResult(response);
     }catch(cause){
       setError(cause instanceof ApiError&&cause.status===403
-        ? 'UrBackup denied the selected-client configuration account. Verify status and client_settings permissions.'
+        ? 'UrBackup denied the selected-client configuration account. Verify status, settings and client_settings permissions.'
         :cause instanceof ApiError&&cause.status===429
           ? 'Configuration cooldown active. Verify settings in UrBackup before attempting another change.'
           :'Configuration outcome unverified. UrBackup may have applied a change; inspect this client in UrBackup before retrying.');
@@ -91,6 +91,7 @@ export default function BackupPolicyWizard({client,platform,server,csrf,observed
         <option value="frequent">Frequent · file changes hourly / full files weekly</option>
       </select>
       <p className="small-muted">For image backups, the equivalent image intervals are also saved. UrBackup handles the recurring schedule once the server and client are configured and able to communicate.</p>
+      <p className="small-muted">Use a dedicated UrBackup user with <code>status</code>, <code>settings</code> and per-client <code>client_settings</code> permissions. Do not grant <code>general_settings</code> or global administrator access for this task.</p>
       <label htmlFor="policy-username">UrBackup configuration account</label>
       <input id="policy-username" required maxLength={64} autoComplete="off"
         value={username} onChange={e=>setUsername(e.target.value)}/>
