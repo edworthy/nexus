@@ -34,18 +34,23 @@ def integer(path, maximum):
 
 def identity(proc, sys):
     model = None
+    vendors = set()
     try:
         with (proc / "cpuinfo").open(encoding="utf-8", errors="replace") as stream:
             text = stream.read(32768)
         for line in text.splitlines():
             field, _, value = line.partition(":")
-            if field.strip() == "model name" and value.strip():
+            if field.strip() == "model name" and value.strip() and model is None:
                 model = " ".join(value.split())[:160]
-                break
+            elif field.strip() == "vendor_id" and value.strip():
+                vendors.add(value.strip())
+        # Use the kernel's CPU vendor identifier, not the GPU, DMI maker
+        # or model-name substring. Ambiguous/unrecognized values stay unknown.
     except OSError:
         pass
     dmi = sys / "class/dmi/id"
-    return {"cpu_model": model, "manufacturer": read(dmi / "sys_vendor", 100),
+    cpu_vendor = {"AuthenticAMD": "AMD", "GenuineIntel": "Intel"}.get(next(iter(vendors))) if len(vendors) == 1 else None
+    return {"cpu_model": model, "cpu_vendor": cpu_vendor, "manufacturer": read(dmi / "sys_vendor", 100),
             "product": read(dmi / "product_name", 100)}
 
 
