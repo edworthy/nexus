@@ -27,7 +27,9 @@ ACTIONS = {"hostname": {"name"}, "network-review": {"interface", "mode"},
            "backup-review": {"mount", "minimum_gib"}, "rdp-install": set(),
            "rdp-enable": {"user"}, "rdp-disable": set(),
            "gnome-rdp-install": set(), "gnome-rdp-prepare": set(), "gnome-rdp-enable": set(),
-           "gnome-rdp-disable": set(), "smart-install": set(),
+           "gnome-rdp-disable": set(), "power-always-on": set(), "power-allow-os-sleep": set(),
+           "wol-enable": {"interface"}, "wol-disable": {"interface"},
+           "hardware-profile": {"value"}, "hardware-governor": {"value"}, "smart-install": set(),
            "smart-enable": set(), "smart-disable": set(), "finish": set()}
 SMART = "nexus-disk-probe.timer"
 
@@ -128,13 +130,37 @@ def observe_health():
         return None
 
 
+def observe_power():
+    try:
+        result = json.loads(command("/usr/bin/nexus-power", "status", timeout=18))
+        if (not isinstance(result, dict) or result.get("sleep", {}).get("actual_suspend_tested") is not False or
+                result.get("wol", {}).get("wake_verified") is not False):
+            raise Refused("Invalid power report")
+        return result
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return None
+
+
+def observe_hardware():
+    try:
+        raw = command("/usr/bin/nexus-hardware", "status", timeout=12)
+        if len(raw.encode()) > 60000:
+            raise Refused("Hardware observation too large")
+        result = json.loads(raw)
+        if not isinstance(result, dict) or result.get("actual_benchmark_tested") is not False:
+            raise Refused("Invalid hardware observation")
+        return {"ok": True, "hardware": result}
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return {"ok": False, "error": "hardware_observation_unavailable"}
+
+
 def validate_request(raw):
     if not isinstance(raw, dict) or set(raw) != {"action", "arguments", "confirm"}:
         raise Refused("invalid_request")
     action, args, confirm = raw["action"], raw["arguments"], raw["confirm"]
     if not isinstance(action, str) or not isinstance(args, dict) or not isinstance(confirm, str):
         raise Refused("invalid_request")
-    if action == "status" and args == {} and confirm == "":
+    if action in ("status", "hardware-status") and args == {} and confirm == "":
         return action, args
     if action not in ACTIONS or set(args) != ACTIONS[action] or confirm != action.upper():
         raise Refused("invalid_action_or_confirmation")
@@ -142,6 +168,12 @@ def validate_request(raw):
         raise Refused("invalid_hostname")
     if action == "rdp-enable" and (not isinstance(args["user"], str) or not USER.fullmatch(args["user"])):
         raise Refused("invalid_debian_username")
+    if action in ("wol-enable", "wol-disable") and (not isinstance(args["interface"], str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,14}", args["interface"])):
+        raise Refused("invalid_wol_interface")
+    if action in ("hardware-profile", "hardware-governor"):
+        choices = ("power-saver", "balanced", "performance") if action == "hardware-profile" else ("performance", "schedutil", "ondemand", "conservative", "powersave")
+        if not isinstance(args["value"], str) or args["value"] not in choices:
+            raise Refused("invalid_performance_setting")
     if action == "network-review":
         if (not isinstance(args["mode"], str) or not isinstance(args["interface"], str) or not IFACE.fullmatch(args["interface"]) or
                 args["mode"] not in ("keep_current", "dhcp_reservation", "static_review")):
@@ -264,6 +296,13 @@ def perform(action, args):
     elif action in ("gnome-rdp-install", "gnome-rdp-prepare", "gnome-rdp-enable", "gnome-rdp-disable"):
         operation = action.removeprefix("gnome-rdp-")
         mutate("/usr/bin/nexus-gnome-rdp", operation, "--confirm", operation.upper() + " GNOME RDP", timeout=2400 if operation == "install" else 90)
+    elif action in ("power-always-on", "power-allow-os-sleep", "wol-enable", "wol-disable"):
+        operation = action.removeprefix("power-")
+        arguments = ("--interface", args["interface"]) if action.startswith("wol-") else ()
+        mutate("/usr/bin/nexus-power", operation, *arguments, "--confirm", operation.upper() + " NEXUS POWER", timeout=45)
+    elif action in ("hardware-profile", "hardware-governor"):
+        operation = action.removeprefix("hardware-")
+        mutate("/usr/bin/nexus-hardware", operation, "--value", args["value"], "--confirm", operation.upper() + " NEXUS HARDWARE", timeout=30)
     elif action == "smart-install":
         smart_install()
     elif action == "smart-enable":
@@ -298,6 +337,7 @@ class Controller:
                 "network": observe_network(), "rdp": observe_rdp(busy),
                 "gnome_rdp": observe_gnome_rdp(busy),
                 "health": observe_health(),
+                "power": observe_power(),
                 "smart": {"tools_installed": Path("/usr/sbin/smartctl").is_file(),
                           "timer": system_state(SMART)},
                 "storage_approved": False, "client_login_verified": False}
@@ -305,6 +345,8 @@ class Controller:
     def submit(self, action, args):
         if action == "status":
             return self.status()
+        if action == "hardware-status":
+            return observe_hardware()
         with self.lock:
             if self.progress["job"] and self.progress["job"]["state"] == "running":
                 return {"ok": False, "error": "another_job_running"}

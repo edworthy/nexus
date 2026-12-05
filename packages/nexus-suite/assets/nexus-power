@@ -1,0 +1,301 @@
+#!/usr/bin/python3 -I
+"""Nexus always-on server policy and optional, wired NetworkManager Wake-on-LAN."""
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import tempfile
+import time
+
+VENDOR = Path("/usr/lib/systemd/sleep.conf.d/40-nexus-server.conf")
+LOCAL = Path("/etc/systemd/sleep.conf.d/40-nexus-server.conf")
+NET = Path("/sys/class/net")
+ETHTOOL = "/usr/sbin/ethtool"
+NMCLI = "/usr/bin/nmcli"
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+OPTIONS = ("AllowSuspend", "AllowHibernation", "AllowHybridSleep", "AllowSuspendThenHibernate")
+TARGETS = ("sleep.target", "suspend.target", "hibernate.target", "hybrid-sleep.target",
+           "suspend-then-hibernate.target")
+BLOCK = "[Sleep]\n" + "".join(key + "=no\n" for key in OPTIONS)
+OS_POLICY = "# Nexus local override: use the operating system's sleep policy.\n[Sleep]\n"
+IFACE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,14}\Z")
+UUID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}\Z")
+WOL_PROPERTY = "802-3-ethernet.wake-on-lan"
+
+
+class Refused(ValueError):
+    pass
+
+
+def command(*argv, timeout=3):
+    return subprocess.run(argv, env=ENV, capture_output=True, text=True,
+                          check=True, timeout=timeout).stdout
+
+
+def safe_directory(path):
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+        raise Refused("Unsafe local sleep configuration directory")
+
+
+def local_content():
+    try:
+        fd = os.open(LOCAL, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, "r") as file:
+        info = os.fstat(file.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1 or info.st_mode & 0o022:
+            raise Refused("Untrusted local sleep policy")
+        return file.read(4097)
+
+
+def requested_policy():
+    try:
+        data = local_content()
+        if data == OS_POLICY:
+            return "os_policy"
+        if data == BLOCK:
+            return "always_on"
+        if data is None and VENDOR.read_text() == BLOCK:
+            return "always_on"
+    except (OSError, UnicodeError, ValueError):
+        pass
+    return "review_required"
+
+
+def parse_sleep_config(text):
+    result = {key: None for key in OPTIONS}
+    section = ""
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith(("#", ";")):
+            continue
+        if line.startswith("[") and line.endswith("]"):
+            section = line[1:-1].strip()
+            continue
+        if section != "Sleep" or "=" not in line:
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        if key in result:
+            result[key] = {"no": False, "false": False, "off": False, "0": False,
+                           "yes": True, "true": True, "on": True, "1": True}.get(value.lower())
+    return result
+
+
+def observed_masks():
+    result = {}
+    for name in TARGETS:
+        try:
+            state = command("/usr/bin/systemctl", "show", "-p", "LoadState",
+                            "--value", name, timeout=1).strip()
+            result[name] = state == "masked" if state in ("masked", "loaded", "not-found") else None
+        except (OSError, subprocess.SubprocessError):
+            result[name] = None
+    return result
+
+
+def sleep_status():
+    requested = requested_policy()
+    try:
+        effective = parse_sleep_config(command("/usr/bin/systemd-analyze", "cat-config",
+                                               "systemd/sleep.conf", timeout=3))
+    except (OSError, subprocess.SubprocessError):
+        effective = {key: None for key in OPTIONS}
+    masks = observed_masks()
+    blocked = all(value is False for value in effective.values()) or (
+        masks["sleep.target"] is True and all(value is True for value in masks.values()))
+    return {"requested": requested, "effective": effective, "masked_targets": masks,
+            "blocked": blocked, "actual_suspend_tested": False}
+
+
+def set_sleep(mode):
+    if mode not in ("always_on", "os_policy"):
+        raise Refused("Unsupported sleep policy")
+    safe_directory(LOCAL.parent.parent)
+    LOCAL.parent.mkdir(mode=0o755, exist_ok=True)
+    safe_directory(LOCAL.parent)
+    existing = local_content()
+    if existing not in (None, BLOCK, OS_POLICY):
+        raise Refused("Local administrator configuration exists; review rather than overwrite")
+    wanted = BLOCK if mode == "always_on" else OS_POLICY
+    fd, name = tempfile.mkstemp(dir=LOCAL.parent, prefix=".nexus-power-")
+    try:
+        with os.fdopen(fd, "w") as file:
+            os.fchmod(file.fileno(), 0o644)
+            file.write(wanted)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(name, LOCAL)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+    report = sleep_status()
+    if report["requested"] != mode or (mode == "always_on" and not report["blocked"]):
+        raise Refused("Policy saved, but effective sleep configuration needs local review")
+    # Never unmask existing administrator masks, change GNOME dconf, or
+    # suspend/reboot the server. Display blanking remains independent.
+
+
+def interface_kind(interface):
+    if not isinstance(interface, str) or not IFACE.fullmatch(interface):
+        return "unsupported"
+    path = NET / interface
+    if (path / "wireless").exists() or (path / "phy80211").exists():
+        return "wifi"
+    try:
+        if (path / "device").exists() and (path / "type").read_text().strip() == "1":
+            return "wired"
+    except OSError:
+        pass
+    return "unsupported"
+
+
+def parse_profiles(text):
+    profiles = {}
+    duplicates = set()
+    for line in text.splitlines():
+        parts = line.split(":", 2)
+        if len(parts) != 3:
+            continue
+        uuid, kind, interface = parts
+        if not UUID.fullmatch(uuid) or kind not in ("802-3-ethernet", "ethernet") or not IFACE.fullmatch(interface):
+            continue
+        if interface in profiles:
+            duplicates.add(interface)
+        profiles[interface] = uuid
+    return {name: uuid for name, uuid in profiles.items() if name not in duplicates}
+
+
+def active_profiles():
+    try:
+        return parse_profiles(command(NMCLI, "-t", "--escape", "no", "-f", "UUID,TYPE,DEVICE",
+                                      "connection", "show", "--active", timeout=2))
+    except (OSError, subprocess.SubprocessError):
+        return {}
+
+
+def parse_wol(raw):
+    supported = re.search(r"(?m)^\s*Supports Wake-on:\s*([pumbagsfd]+)\s*$", raw)
+    active = re.search(r"(?m)^\s*Wake-on:\s*([pumbagsfd]+)\s*$", raw)
+    return {"magic_supported": "g" in supported[1] if supported else None,
+            "driver_mode": active[1] if active else None}
+
+
+def parse_profile_mode(value):
+    value = value.strip().lower()
+    return {"64": "magic", "magic": "magic", "64 (magic)": "magic", "0x40 (magic)": "magic",
+            "0": "disabled", "none": "disabled", "0 (none)": "disabled", "0 (disabled)": "disabled",
+            "1": "default", "default": "default", "1 (default)": "default"}.get(value, "other_or_unknown")
+
+
+def profile_mode(uuid):
+    return parse_profile_mode(command(NMCLI, "-g", WOL_PROPERTY, "connection", "show", "uuid", uuid, timeout=2))
+
+
+def inspect_wired(interface, profiles):
+    record = {"interface": interface, "kind": "wired", "magic_supported": None,
+              "driver_mode": None, "profile_mode": None, "configurable": False}
+    try:
+        record.update(parse_wol(command(ETHTOOL, interface, timeout=2)))
+        uuid = profiles.get(interface)
+        if uuid:
+            record["profile_mode"] = profile_mode(uuid)
+        record["configurable"] = (record["magic_supported"] is True and
+                                  record["driver_mode"] in ("d", "g") and
+                                  record["profile_mode"] in ("default", "disabled", "magic"))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return record
+
+
+def wol_status():
+    profiles = active_profiles()
+    records = []
+    deadline = time.monotonic() + 5
+    names = sorted(path.name for path in NET.iterdir() if IFACE.fullmatch(path.name))
+    truncated = False
+    for interface in names:
+        kind = interface_kind(interface)
+        if kind not in ("wired", "wifi"):
+            continue
+        if len(records) >= 16 or time.monotonic() > deadline:
+            truncated = True
+            break
+        if kind == "wifi":
+            records.append({"interface": interface, "kind": kind, "magic_supported": None,
+                            "driver_mode": None, "profile_mode": None, "configurable": False})
+        else:
+            records.append(inspect_wired(interface, profiles))
+    return {"interfaces": records, "ethtool_installed": Path(ETHTOOL).is_file(),
+            "networkmanager_installed": Path(NMCLI).is_file(),
+            "truncated": truncated, "wake_verified": False}
+
+
+def set_wol(interface, enabled):
+    if interface_kind(interface) != "wired":
+        raise Refused("Only physical wired Ethernet is supported; Wake-on-WLAN is not managed")
+    profiles = active_profiles()
+    uuid = profiles.get(interface)
+    record = inspect_wired(interface, profiles)
+    if not uuid or not record["configurable"]:
+        raise Refused("Driver magic-packet support or an unambiguous active Ethernet profile is unavailable")
+    # This modifies a single NetworkManager profile property. No interface
+    # down/up, reapply, firewall, magic-packet sender or generic traffic wake.
+    # Existing secure/custom trigger configurations are not overwritten.
+    if active_profiles().get(interface) != uuid:
+        raise Refused("Active Ethernet profile changed; retry after local review")
+    command(NMCLI, "connection", "modify", "uuid", uuid, WOL_PROPERTY,
+            "64" if enabled else "0", timeout=5)
+    if profile_mode(uuid) != ("magic" if enabled else "disabled"):
+        raise Refused("Wake-on-LAN preference not verified")
+    # NetworkManager applies the saved setting on a later connection activation.
+    # Firmware/standby power and actual wake remain untested.
+
+
+def status():
+    return {"sleep": sleep_status(), "wol": wol_status()}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", nargs="?", default="status",
+                        choices=("status", "always-on", "allow-os-sleep", "wol-enable", "wol-disable"))
+    parser.add_argument("--interface")
+    parser.add_argument("--confirm")
+    args = parser.parse_args()
+    if os.geteuid() != 0:
+        parser.error("Run using sudo")
+    if args.action == "status":
+        if args.interface or args.confirm:
+            parser.error("Status is read-only and accepts no other options")
+    elif args.confirm != args.action.upper() + " NEXUS POWER":
+        parser.error("Explicit confirmation required")
+    if args.action.startswith("wol-") != (args.interface is not None):
+        parser.error("--interface is required only for Wake-on-LAN changes")
+    try:
+        if args.action == "status":
+            print(json.dumps(status()))
+            return 0
+        fd = os.open("/run/nexus-power.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "r+") as lock:
+            info = os.fstat(lock.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1 or info.st_mode & 0o077:
+                raise Refused("Unsafe power policy lock")
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if args.action in ("always-on", "allow-os-sleep"):
+                set_sleep("always_on" if args.action == "always-on" else "os_policy")
+            else:
+                set_wol(args.interface, args.action == "wol-enable")
+        print("Power preference saved; inspect sudo nexus-power status. No sleep or wake was attempted.")
+        return 0
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError) as exc:
+        parser.exit(2, "Nexus power refused: " + (str(exc) if isinstance(exc, Refused) else type(exc).__name__) + "\n")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
