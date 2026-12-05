@@ -582,7 +582,7 @@ def broker_request(payload):
     if len(raw) > 8192:
         raise AuthError('setup_request_too_large')
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-        conn.settimeout(35)
+        conn.settimeout(50)
         conn.connect('/run/nexus-setup.sock')
         conn.sendall(raw)
         with conn.makefile('rb') as reply:
