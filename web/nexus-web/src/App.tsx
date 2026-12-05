@@ -5,7 +5,7 @@ import {
 } from './api';
 import { reviewObservedTarget } from './backupReview';
 import ServerSetup from './ServerSetup';
-import { addHostPoint, trendPath, observedPercent, gpuKey, buildLabel, type HostPoint } from './hostReadings';
+import { addHostPoint, trendPath, observedPercent, gpuKey, buildLabel, cpuTeam, type HostPoint } from './hostReadings';
 
 type Page = 'overview' | 'backups' | 'recovery' | 'storage' | 'network' | 'apps' | 'virtualisation' | 'users' | 'settings' | 'server-setup';
 type IconName = 'grid' | 'backup' | 'recovery' | 'storage' | 'network' | 'app' | 'vm' | 'users' | 'settings' | 'shield' | 'logout' | 'refresh' | 'lock' | 'moon' | 'sun' | 'alert' | 'check' | 'clock' | 'arrow' | 'server' | 'sparkles' | 'cpu' | 'memory' | 'gpu';
@@ -175,9 +175,10 @@ function HostSnapshot({ metrics, message, owner, onDownload }: { metrics: HostTe
   const hardware = valid ? metrics.hardware : undefined;
   const graphics = valid && Array.isArray(metrics.graphics) ? metrics.graphics : [];
   const machine = [hardware?.manufacturer,hardware?.product].filter(Boolean).join(' · ');
+  const team = cpuTeam(hardware?.cpu_vendor);
   type ReadingCard={key:string;name:string;icon:IconName;tone:string;label:string;note:string;detail?:string;value:number|null};
   const cards:ReadingCard[] = [
-    {key:'cpu',name:'CPU load',icon:'cpu',tone:'blue',label:cpu?percentage(cpu.usage_percent,cpu.status):'Unavailable',
+    {key:'cpu',name:'CPU load',icon:'cpu',tone:team?.tone||'blue',label:cpu?percentage(cpu.usage_percent,cpu.status):'Unavailable',
       note:hardware?.cpu_model||'Processor model unavailable',detail:cpu?.logical_cores?cpu.logical_cores+' logical CPUs':'',value:observedPercent(cpu?.usage_percent,cpu?.status)},
     {key:'memory',name:'Memory used',icon:'memory',tone:'violet',label:memory?percentage(memory.usage_percent,memory.status):'Unavailable',
       note:memory?.status==='available'?sizeText(memory.used_bytes)+' / '+sizeText(memory.total_bytes):'Memory reading unavailable',
@@ -199,7 +200,7 @@ function HostSnapshot({ metrics, message, owner, onDownload }: { metrics: HostTe
   );
   return <Tile className="telemetry-panel glass-host-panel"><div className="tile-title host-heading"><span><Icon name="server"/> Live host readings</span><span className="tag">{valid?'Linux · Latest sample':'No verified sample'}</span></div>
     {message ? <div className="error-note" role="status"><Icon name="alert" size={16}/><span><span>{message}</span> Check <code>sudo nexus-doctor core-check</code> on the server.</span></div> : null}
-    <div className="host-identity"><div className="host-identity-icon"><Icon name="server" size={24}/></div><div><strong>{machine||'Nexus host'}</strong><p>{valid ? `${metrics.system?.os || 'OS unavailable'}${metrics.system?.debian_version?' · Release '+metrics.system.debian_version:''} · Kernel ${metrics.system?.kernel || 'unavailable'} · ${metrics.system?.architecture || 'architecture unknown'}` : 'Operating system details unavailable'}</p></div></div>
+    <div className="host-identity"><div className="host-identity-icon"><Icon name="server" size={24}/></div><div className="host-identity-details"><strong>{machine||'Nexus host'}</strong><p>{valid ? `${metrics.system?.os || 'OS unavailable'}${metrics.system?.debian_version?' · Release '+metrics.system.debian_version:''} · Kernel ${metrics.system?.kernel || 'unavailable'} · ${metrics.system?.architecture || 'architecture unknown'}` : 'Operating system details unavailable'}</p></div>{team&&<span className={'host-team host-team-'+team.tone} title={'Processor vendor: '+team.vendor}><Icon name="cpu" size={17}/><span>{team.name} <small>{team.vendor}</small></span></span>}</div>
     <div className="telemetry-grid host-card-grid" aria-label="Live host telemetry">{cards.map(card=>{
       const path=card.value!==null?trendPath(history,card.key):'';
       return <div className={'telemetry-tile host-metric host-'+card.tone} key={card.key}>
