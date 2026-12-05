@@ -120,6 +120,11 @@ exit 0
 """
     prerm = """#!/bin/sh
 set -e
+# On removal, stop/mask only the Nexus-managed optional RDP profile.
+# Do not disconnect RDP on a routine Suite upgrade.
+if [ "$1" = remove ] && [ -d /run/systemd/system ] && [ -f /var/lib/nexus-rdp/managed.json ]; then
+  /usr/bin/nexus-rdp disable --confirm 'DISABLE NEXUS RDP'
+fi
 if { [ "$1" = remove ] || [ "$1" = upgrade ]; } && [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
   deb-systemd-invoke stop nexus-smb-guard.timer nexus-smb-guard.service \
     nexus-smb.service \
