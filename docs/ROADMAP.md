@@ -6,6 +6,17 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Alpha3-42 — recent file-backup activity and warnings
+
+Add a one-time authenticated read of UrBackup `lastacts`, filtered to the
+selected client and to limited file-backup metadata (record ID, kind,
+reported size and duration). A separate `status` snapshot exposes clear
+offline/old/missing/problem and nonzero-issue warnings without granting
+`browse_backups` access or exposing provider logs. A provider history entry
+is **not independent evidence of a completed and restorable backup**.
+See [Alpha3-42 QA](ALPHA3_42_HISTORY_WARNINGS.md).
+**Source implemented; full build and Windows acceptance pending.**
+
 ## Alpha3-41 — observed file progress and local restore-content comparison
 
 A one-time owner-authorised read of the UrBackup `progress` API now shows
