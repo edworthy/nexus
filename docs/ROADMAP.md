@@ -6,6 +6,22 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Alpha3-46 — integrate stacked backup features and repair build gates
+
+Integrate source from Alpha3-41–45 **directly into main**, because their
+original pull requests merged into predecessor branches rather than main.
+Add an early integration-completeness check, run all Auth safety tests in
+fast mode, eliminate duplicate TypeScript compilation and repair the
+full Debian install workflow's stale Alpha3-25/older Core package pins.
+See [Alpha3-46 integration and QA](ALPHA3_46_INTEGRATION_BUILD.md).
+
+**This is a release-engineering increment.** Feature scope remains the
+one-time UrBackup observations, owner-confirmed file start, history,
+diagnostics, SHA-256 comparison, manual evidence and fleet overview.
+It does not sign off a real Windows backup or recovery, SMB access,
+disk selection, or an installed Debian release. Require fast+full CI and
+disposable Debian 13/Windows acceptance before calling the build stable.
+
 ## Alpha3-45 — consolidated Computer Backups overview
 
 Replace the duplicate status client list with a compact, authenticated,
