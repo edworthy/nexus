@@ -39,6 +39,11 @@ REQUIRED_FILES = {
     "lib/systemd/system/nexus-smb-guard.timer",
     "usr/lib/nexus-core/nexus_disk_probe.py",
     "usr/lib/nexus-auth/nexus_auth.py",
+    "usr/lib/nexus-auth/nexus_lan.py",
+    "usr/lib/nexus-suite/nexus_setup_broker.py",
+    "lib/systemd/system/nexus-setup.socket",
+    "lib/systemd/system/nexus-setup.service",
+    "lib/systemd/system/nexus-auth.service.d/90-nexus-setup-client.conf",
     "usr/lib/nexus-helper/nexus_helper.py",
     "usr/bin/nexus-backup-targets",
     "usr/bin/nexus-smb-plan",
@@ -103,7 +108,7 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
     if "firefox-esr | firefox" not in recommends:
         raise ValueError("Expected Debian ESR or Ubuntu Firefox recommendation")
     suggests = output("dpkg-deb", "-f", str(package), "Suggests").decode()
-    for pkg in ("xrdp", "xorgxrdp", "xfce4", "dbus-x11", "xfonts-base"):
+    for pkg in ("xrdp", "xorgxrdp", "xfce4", "dbus-x11", "xfonts-base", "smartmontools"):
         if pkg not in suggests or pkg in deps or pkg in recommends:
             raise ValueError("RDP must remain explicitly opt-in: " + pkg)
     provides = output("dpkg-deb", "-f", str(package), "Provides").decode()
@@ -153,6 +158,17 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
             raise ValueError("Missing executable setup/RDP asset: " + name)
     if "--browser" not in setup or "exec /usr/bin/nexus-auth-setup" not in setup:
         raise ValueError("Missing browser enrollment path")
+    socket_unit = data["lib/systemd/system/nexus-setup.socket"][1].decode()
+    broker_unit = data["lib/systemd/system/nexus-setup.service"][1].decode()
+    dropin = data["lib/systemd/system/nexus-auth.service.d/90-nexus-setup-client.conf"][1].decode()
+    if ("ListenStream=/run/nexus-setup.sock" not in socket_unit or "SocketMode=0660" not in socket_unit
+            or "SocketGroup=nexus-setup-client" not in socket_unit or "Accept=no" not in socket_unit
+            or "SupplementaryGroups=nexus-setup-client" not in dropin
+            or "StateDirectoryMode=0700" not in broker_unit or "User=root" not in broker_unit
+            or "systemctl enable --now nexus-setup.socket" not in setup):
+        raise ValueError("Missing opt-in setup controller isolation")
+    if "/etc/nexus-auth/lan.json" in data or "var/lib/nexus-setup/progress.json" in data:
+        raise ValueError("No pre-approved LAN or setup state may ship")
     first_run = data["usr/bin/nexus-first-run"][1].decode()
     if "sudo /usr/bin/nexus-suite-setup" not in first_run or "sudo /usr/bin/nexus-console" in first_run:
         raise ValueError("First run must elevate only the setup command")
@@ -188,6 +204,8 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
         raise ValueError("Core/Recovery first-install startup missing")
     if "try-restart nexus-auth.service" not in post:
         raise ValueError("Active Auth upgrade restart missing")
+    if "deb-systemd-invoke start nexus-setup.socket" in post and "if systemctl is-enabled --quiet nexus-setup.socket; then" not in post:
+        raise ValueError("Setup socket cannot auto-start without previous explicit enablement")
     for bad in ("deb-systemd-invoke start nexus-auth", "systemctl enable --now",
                 "start nexus-helper", "start nexus-disk-probe", "nexus-rdp", "xrdp.service", "rm -rf",
                 "mkfs.", "wipefs", "parted "):
@@ -216,7 +234,7 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
         "firefox_homepage": hp["URL"],
         "auto_services": ["nexus-core.service", "nexus-recovery.service"],
         "opt_in_services": ["nexus-auth.service", "nexus-helper.service",
-                            "nexus-disk-probe.timer"],
+                            "nexus-disk-probe.timer", "nexus-setup.socket"],
         "ready_for_production": False,
     }
 
