@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import ssl
+import socket
 import subprocess
 import sys
 import time
@@ -88,6 +89,24 @@ def access_details(port, cert):
                 print(f'Allowed client subnet: {policy["network"]}')
                 print('LAN TLS SHA-256 fingerprint (verify separately):')
                 print(':'.join(f'{b:02X}' for b in hashlib.sha256(der).digest()))
+                names = module.hostname_aliases()
+                if names:
+                    named_cert = STATE.resolve(strict=True) / ('lan-' + address + '-' + names[0]) / 'https.crt'
+                    try:
+                        named_context = ssl.create_default_context(cafile=str(named_cert))
+                        # Connect to the pinned IP with hostname SNI, independent
+                        # of local resolver configuration. Verify the live cert.
+                        with socket.create_connection((address, port), timeout=3) as raw:
+                            with named_context.wrap_socket(raw, server_hostname=names[1]) as tls:
+                                if tls.getpeercert(binary_form=True) != ssl.PEM_cert_to_DER_cert(named_cert.read_text(encoding='ascii')):
+                                    raise ValueError('Hostname certificate mismatch')
+                        print('Hostname URLs (require client DNS or mDNS):')
+                        for name in names:
+                            print(f'  http://{name}/ -> https://{name}:{port}/console/')
+                        print('Hostname TLS SHA-256 fingerprint (separate from IP):')
+                        print(':'.join(f'{b:02X}' for b in hashlib.sha256(ssl.PEM_cert_to_DER_cert(named_cert.read_text(encoding='ascii'))).digest()))
+                    except (OSError, ValueError, ssl.SSLError):
+                        print('Hostname TLS identity not verified; use IP URL.')
                 return
             except (OSError, URLError):
                 time.sleep(1)
