@@ -1,0 +1,23 @@
+[Unit]
+Description=Nexus private LAN HTTP to HTTPS redirect
+BindsTo=nexus-auth.service
+After=nexus-auth.service network-online.target
+PartOf=nexus-auth.service
+ConditionPathExists=/etc/nexus-auth/lan.json
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 -I /usr/lib/nexus-suite/nexus_http_redirect.py
+DynamicUser=yes
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+UMask=0077
