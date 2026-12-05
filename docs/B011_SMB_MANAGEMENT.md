@@ -6,8 +6,9 @@ named-user authentication, read-only/read-write ACL grants, multiple share
 definitions, rollback, a disk guard and an empty repository bootstrap.
 
 It **does not** install Samba automatically. Installing a Nexus DEB **must not**
-start or expose the SMB service. The Glass interface shows read-only
-service state and operator instructions; it cannot perform privileged actions.
+start or expose the SMB service. The Glass interface shows read-only service
+state, safe staged-preview names and operator instructions; it cannot perform
+privileged actions or read staged preview contents.
 
 ## Prerequisites — disposable Debian 13 test host only
 
@@ -44,6 +45,12 @@ described below.
 The inactive preview is a root-only JSON file under
 /var/lib/nexus-smb-stage. It is NOT a Samba include. Missing, stale, or
 unsuitable storage must be refused.
+
+The directory is root-owned with mode `0750` and group `nexus-smb-status` so
+Core can list safe preview filenames. Preview files remain root-owned `0600`;
+Core and the web console cannot read their contents. The console reports names
+only, not target paths or usernames. Package setup may create or migrate this
+metadata directory but does not stage a share or activate Samba.
 
 ## 3. Prepare standalone private-LAN configuration
 

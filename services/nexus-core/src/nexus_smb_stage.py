@@ -2,12 +2,14 @@
 """B011 *inactive* Samba configuration staging. This never enables an SMB share.
 
 Only a root-owned JSON preview can be staged under /var/lib/nexus-smb-stage.
+The dedicated status group can list filenames but cannot read preview contents.
 No live smb.conf, Samba process, network port, user, ACL or backup data changes.
 A separate future release must implement and acceptance-test live activation.
 """
 from __future__ import annotations
 
 import argparse
+import grp
 import hashlib
 from importlib.util import module_from_spec, spec_from_file_location
 import json
@@ -17,7 +19,11 @@ import re
 import stat
 
 DEFAULT_STATE_DIR = Path("/var/lib/nexus-smb-stage")
+STATUS_GROUP = "nexus-smb-status"
+STATUS_DIRECTORY_MODE = 0o750
+PRIVATE_DIRECTORY_MODE = 0o700
 MAX_PREVIEW_BYTES = 16384
+MAX_STAGED_PREVIEWS = 16
 # Strict printable ASCII only, avoiding Samba comments, config escapes, metacharacters
 # and path traversal. Unusual mountpoints are refused rather than guessed safe.
 SAFE_MOUNT = re.compile(
@@ -25,6 +31,7 @@ SAFE_MOUNT = re.compile(
     r"[A-Za-z0-9][A-Za-z0-9._ -]{0,62}\Z", re.ASCII
 )
 SAFE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]{2,31}\Z", re.ASCII)
+RESERVED_SHARES = {"global", "homes", "printers", "print$", "ipc$", "admin$"}
 
 
 class StageError(ValueError):
@@ -98,12 +105,79 @@ def preview_config(plan: dict) -> str:
             "    wide links = no\n")
 
 
-def _open_private_state(directory: Path, *, owner_uid: int, create: bool) -> int:
+def _status_group_gid() -> int:
+    try:
+        return grp.getgrnam(STATUS_GROUP).gr_gid
+    except KeyError as exc:
+        raise StageError("SMB status reader group is not installed") from exc
+
+
+def _valid_preview_filename(name: str) -> bool:
+    suffix = ".preview.json"
+    if not isinstance(name, str) or not name.endswith(suffix):
+        return False
+    share = name[:-len(suffix)]
+    return (bool(SAFE_NAME.fullmatch(share)) and
+            share.lower() not in RESERVED_SHARES)
+
+
+def configure_status_access(directory: Path = DEFAULT_STATE_DIR, *,
+                            owner_uid: int = 0, reader_gid: int | None = None) -> dict:
+    """Expose staged filenames to Core; preview contents stay root-only."""
+    if os.geteuid() != owner_uid:
+        raise StageError("Only root may configure staged-preview status access")
     if not directory.is_absolute():
         raise StageError("State directory must be absolute")
+    if reader_gid is None:
+        reader_gid = _status_group_gid()
+    try:
+        os.mkdir(directory, PRIVATE_DIRECTORY_MODE)
+    except FileExistsError:
+        pass
+    except OSError as exc:
+        raise StageError("Unable to create private staging directory") from exc
+    try:
+        fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as exc:
+        raise StageError("Missing or symlinked SMB staging directory") from exc
+    try:
+        info = os.fstat(fd)
+        mode = stat.S_IMODE(info.st_mode)
+        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != owner_uid or
+                info.st_gid not in (owner_uid, reader_gid) or mode not in
+                (PRIVATE_DIRECTORY_MODE, STATUS_DIRECTORY_MODE)):
+            raise StageError("Staging directory ownership or permissions are unsafe")
+        names = os.listdir(fd)
+        if len(names) > MAX_STAGED_PREVIEWS:
+            raise StageError("Staging directory contains too many entries")
+        for name in names:
+            if not _valid_preview_filename(name):
+                raise StageError("Staging directory contains an unexpected entry")
+            entry = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            if (not stat.S_ISREG(entry.st_mode) or entry.st_uid != owner_uid or
+                    entry.st_nlink != 1 or stat.S_IMODE(entry.st_mode) != 0o600 or
+                    not 0 < entry.st_size <= MAX_PREVIEW_BYTES):
+                raise StageError("Staged preview ownership or permissions are unsafe")
+        os.fchown(fd, owner_uid, reader_gid)
+        os.fchmod(fd, STATUS_DIRECTORY_MODE)
+        os.fsync(fd)
+    except OSError as exc:
+        raise StageError("Unable to configure read-only staged-preview status") from exc
+    finally:
+        os.close(fd)
+    return {"status": "ready", "directory_mode": "0750",
+            "preview_contents_readable_by_core": False}
+
+
+def _open_private_state(directory: Path, *, owner_uid: int, create: bool,
+                        reader_gid: int | None = None) -> int:
+    if not directory.is_absolute():
+        raise StageError("State directory must be absolute")
+    created = False
     try:
         if create:
-            os.mkdir(directory, 0o700)
+            os.mkdir(directory, PRIVATE_DIRECTORY_MODE)
+            created = True
     except FileExistsError:
         pass
     except OSError as exc:
@@ -111,9 +185,16 @@ def _open_private_state(directory: Path, *, owner_uid: int, create: bool) -> int
     try:
         fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         info = os.fstat(fd)
-        if (not stat.S_ISDIR(info.st_mode) or info.st_uid != owner_uid or
-                info.st_mode & 0o077):
-            raise StageError("Staging directory must be private and root-owned")
+        if created and reader_gid is not None:
+            os.fchown(fd, owner_uid, reader_gid)
+            os.fchmod(fd, STATUS_DIRECTORY_MODE)
+            info = os.fstat(fd)
+        mode = stat.S_IMODE(info.st_mode)
+        directory_safe = (stat.S_ISDIR(info.st_mode) and info.st_uid == owner_uid and
+                          (info.st_gid == reader_gid and mode == STATUS_DIRECTORY_MODE
+                           if reader_gid is not None else mode == PRIVATE_DIRECTORY_MODE))
+        if not directory_safe:
+            raise StageError("Staging directory ownership or permissions are unsafe")
     except OSError as exc:
         raise StageError("Missing or symlinked SMB staging directory") from exc
     except BaseException:
@@ -150,8 +231,25 @@ def stage_preview(plan: dict, *, directory: Path = DEFAULT_STATE_DIR,
                + "\n").encode("ascii")
     if len(payload) > MAX_PREVIEW_BYTES:
         raise StageError("Staging preview is oversized")
-    dfd = _open_private_state(Path(directory), owner_uid=owner_uid, create=True)
+    reader_gid = (_status_group_gid() if Path(directory) == DEFAULT_STATE_DIR and owner_uid == 0
+                  else None)
+    dfd = _open_private_state(Path(directory), owner_uid=owner_uid, create=True,
+                              reader_gid=reader_gid)
     try:
+        names = os.listdir(dfd)
+        if len(names) >= MAX_STAGED_PREVIEWS:
+            raise StageError("Maximum number of staged previews has been reached")
+        if any(not _valid_preview_filename(name) for name in names):
+            raise StageError("Staging directory contains an unexpected entry")
+        staged_shares = [name[:-len(".preview.json")] for name in names]
+        if any(existing.casefold() == share.casefold() for existing in staged_shares):
+            raise StageError("A preview with this share name already exists")
+        for existing_name in names:
+            entry = os.stat(existing_name, dir_fd=dfd, follow_symlinks=False)
+            if (not stat.S_ISREG(entry.st_mode) or entry.st_uid != owner_uid or
+                    entry.st_nlink != 1 or stat.S_IMODE(entry.st_mode) != 0o600 or
+                    not 0 < entry.st_size <= MAX_PREVIEW_BYTES):
+                raise StageError("Existing staged preview is unsafe")
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
         try:
             output_fd = os.open(filename, flags, 0o600, dir_fd=dfd)
@@ -191,7 +289,10 @@ def discard_preview(share: str, *, directory: Path = DEFAULT_STATE_DIR,
     if os.geteuid() != owner_uid:
         raise StageError("Only the owner of the private staging directory may discard")
     filename = share + ".preview.json"
-    dfd = _open_private_state(Path(directory), owner_uid=owner_uid, create=False)
+    reader_gid = (_status_group_gid() if Path(directory) == DEFAULT_STATE_DIR and owner_uid == 0
+                  else None)
+    dfd = _open_private_state(Path(directory), owner_uid=owner_uid, create=False,
+                              reader_gid=reader_gid)
     try:
         try:
             info = os.stat(filename, dir_fd=dfd, follow_symlinks=False)
@@ -221,12 +322,15 @@ def main(argv: list[str] | None = None) -> int:
         cmd.add_argument("--minimum-free-gib", type=int, default=10)
         if action == "stage":
             cmd.add_argument("--confirm", required=True)
+    sub.add_parser("status-access")
     discard = sub.add_parser("discard")
     discard.add_argument("--share", required=True)
     discard.add_argument("--confirm", required=True)
     args = parser.parse_args(argv)
     try:
-        if args.action == "discard":
+        if args.action == "status-access":
+            result = configure_status_access()
+        elif args.action == "discard":
             if args.confirm != f"DISCARD {args.share} PREVIEW":
                 raise StageError("Explicit discard confirmation text did not match")
             if os.geteuid() != 0:

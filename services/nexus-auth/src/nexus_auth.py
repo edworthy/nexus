@@ -544,11 +544,36 @@ def core_smb_status():
     try:
         connection.request('GET', '/api/v1/smb/status', headers={'Host': '127.0.0.1:8767'})
         response = connection.getresponse()
-        raw = response.read(4097)
-        if (response.status != 200 or len(raw) > 4096 or
+        raw = response.read(8193)
+        if (response.status != 200 or len(raw) > 8192 or
                 not response.getheader('Content-Type', '').startswith('application/json')):
             raise OSError('SMB service state unavailable')
         result = json.loads(raw)
+        staged = result.get('staged_previews') if isinstance(result, dict) else None
+        staged_status = staged.get('status') if isinstance(staged, dict) else None
+        staged_shares = staged.get('shares') if isinstance(staged, dict) else None
+        staged_count = staged.get('count') if isinstance(staged, dict) else None
+        staged_fields = {'status', 'count', 'shares', 'preview_contents_read',
+                         'active', 'privileged_actions', 'note'}
+        staged_valid = (
+            isinstance(staged, dict) and set(staged) == staged_fields and
+            staged_status in ('empty', 'present', 'unavailable', 'unsafe') and
+            isinstance(staged_shares, list) and len(staged_shares) <= 16 and
+            all(isinstance(name, str) and
+                re.fullmatch(r'[A-Za-z][A-Za-z0-9_-]{2,31}', name, re.ASCII) and
+                name.lower() not in {'global', 'homes', 'printers', 'print$', 'ipc$', 'admin$'}
+                for name in staged_shares) and
+            len(set(staged_shares)) == len(staged_shares) and
+            len({name.casefold() for name in staged_shares}) == len(staged_shares) and
+            staged.get('preview_contents_read') is False and
+            staged.get('active') is False and
+            staged.get('privileged_actions') is False and
+            isinstance(staged.get('note'), str) and len(staged['note']) <= 512 and
+            ((staged_status == 'empty' and type(staged_count) is int and staged_count == 0 and not staged_shares) or
+             (staged_status == 'present' and type(staged_count) is int and
+              staged_count == len(staged_shares) and staged_count > 0) or
+             (staged_status in ('unavailable', 'unsafe') and staged_count is None and not staged_shares))
+        )
         if (not isinstance(result, dict) or
                 result.get('api_version') != 'v1' or
                 result.get('source') != 'systemd_read_only' or
@@ -558,7 +583,8 @@ def core_smb_status():
                 result.get('windows_linux_access_verified') is not False or
                 result.get('backup_restore_verified') is not False or
                 result.get('configured_shares') != 'unverified' or
-                result.get('enabled') not in (True, False, None)):
+                result.get('enabled') not in (True, False, None) or
+                not staged_valid):
             raise ValueError('Untrusted SMB state source')
         return result
     except (OSError, TimeoutError, ValueError, ConnectionError, json.JSONDecodeError):

@@ -238,6 +238,11 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
     core_unit = data["lib/systemd/system/nexus-core.service"][1].decode()
     if not all(token in core_unit for token in ("Type=notify", "NotifyAccess=main", "RestartPreventExitStatus=78", "StartLimitBurst=3", "DynamicUser=yes", "StateDirectoryMode=0700", "PrivateDevices=yes")):
         raise ValueError("Core readiness or private-state protection missing")
+    if ("SupplementaryGroups=nexus-smb-status" not in core_unit or
+            "ReadOnlyPaths=/etc/nexus-core /var/lib/nexus-smb-stage" not in core_unit or
+            "addgroup --system --quiet nexus-smb-status" not in post or
+            "nexus_smb_stage.py status-access" not in post):
+        raise ValueError("Core staged-preview filename access is not read-only and isolated")
     if "/usr/bin/nexus-doctor core-check" not in post or 'deb-systemd-invoke restart "$unit"' not in post:
         raise ValueError("Core readiness check or enabled service restoration missing")
     if "try-restart nexus-auth.service" not in post:

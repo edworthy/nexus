@@ -147,6 +147,13 @@ def audit_package(path):
         for token in ('DynamicUser=yes', 'ProtectSystem=strict', 'StateDirectory=nexus-core'):
             if token not in unit:
                 raise ValueError('Core service missing minimum security setting: ' + token)
+        if debian_version_at_least(version, '0.1.0-22'):
+            post = control['postinst'][1].decode()
+            if ('SupplementaryGroups=nexus-smb-status' not in unit or
+                    'ReadOnlyPaths=/etc/nexus-core /var/lib/nexus-smb-stage' not in unit or
+                    'addgroup --system --quiet nexus-smb-status' not in post or
+                    'nexus_smb_stage.py status-access' not in post):
+                raise ValueError('Core staged-preview filename observation is not safely configured')
     if name == 'nexus-recovery':
         if 'lib/systemd/system/nexus-recovery.service' not in data:
             raise ValueError('Missing recovery systemd service')

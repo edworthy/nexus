@@ -35,7 +35,7 @@ Section: admin
 Priority: optional
 Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
-Depends: python3 (>= 3.11), systemd, init-system-helpers
+Depends: python3 (>= 3.11), systemd, init-system-helpers, adduser
 Recommends: smartmontools, pci.ids
 Suggests: samba, samba-common-bin, acl, iproute2, util-linux
 Description: Nexus Core local API, guarded SQLite and read-only host telemetry
@@ -67,9 +67,10 @@ Restart=on-failure
 RestartSec=10s
 RestartPreventExitStatus=78
 DynamicUser=yes
+SupplementaryGroups=nexus-smb-status
 StateDirectory=nexus-core
 StateDirectoryMode=0700
-ReadOnlyPaths=/etc/nexus-core
+ReadOnlyPaths=/etc/nexus-core /var/lib/nexus-smb-stage
 NoNewPrivileges=yes
 PrivateTmp=yes
 PrivateDevices=yes
@@ -280,6 +281,13 @@ cat > "$WORK/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
 if [ "$1" = configure ]; then
+  # Core may list staged preview filenames. Preview contents stay root-only.
+  if ! getent group nexus-smb-status >/dev/null 2>&1; then
+    addgroup --system --quiet nexus-smb-status
+  fi
+  if ! /usr/bin/python3 -I /usr/lib/nexus-core/nexus_smb_stage.py status-access >/dev/null 2>&1; then
+    echo 'Nexus staged-preview status is unavailable; inspect /var/lib/nexus-smb-stage permissions.' >&2
+  fi
   if command -v deb-systemd-helper >/dev/null 2>&1; then
     if [ -z "${2:-}" ]; then
       deb-systemd-helper unmask nexus-core.service >/dev/null || true
