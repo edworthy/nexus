@@ -143,6 +143,10 @@ def _clients(data: object, current_time: int) -> list[dict]:
         image_at = _timestamp(row.get("lastbackup_image"), current_time)
         file_flag, image_flag = _flag(row.get("file_ok")), _flag(row.get("image_ok"))
         issues = row.get("last_filebackup_issues", 0)
+        if issues is None:
+            # Some provider responses do not report an issue count. That
+            # is unknown for the history display, not a parser failure.
+            issues = 0
         if type(issues) is not int or not 0 <= issues <= 1000000:
             raise ClientStatusError("Invalid UrBackup file backup issues")
         if issues > 0 and file_flag is True:
