@@ -86,6 +86,21 @@ export type UrBackupClientsReply = {
     last_image_backup_epoch:number|null;file_status:'reported_ok'|'reported_not_ok'|'unknown';
     image_status:'reported_ok'|'reported_not_ok'|'unknown'}>;
 };
+export type UrBackupFileProgressReply = {
+  api_version: 'v1';
+  source: 'urbackup_authenticated_progress_api';
+  scope: 'selected_client_file_actions_only';
+  data_simulated: false;
+  client_id: number;
+  client_name: string;
+  observed_epoch: number;
+  progress_state: 'active_file_actions' | 'none_reported';
+  actions: Array<{action_id: number;kind: 'full_file' | 'incremental_file';percent:number|null}>;
+  backup_completed: false;
+  restore_verified: false;
+  credentials_stored: false;
+  note: string;
+};
 export type UrBackupStartFileReply = {
   api_version: 'v1';
   source: 'urbackup_start_backup_api';
@@ -194,6 +209,10 @@ export const api = {
   urbackupStatus: () => request<UrBackupStatus>('private/backup/urbackup'),
   urbackupClients: (csrf:string,username:string,password:string) =>
     request<UrBackupClientsReply>('private/backup/urbackup/clients','POST',{username,password},csrf),
+  urbackupFileProgress: (csrf:string,username:string,password:string,
+                         client_id:number,client_name:string) =>
+    request<UrBackupFileProgressReply>('private/backup/urbackup/progress','POST',
+      {username,password,client_id,client_name},csrf),
   urbackupStartFile: (csrf:string,username:string,password:string,client_id:number,
                      client_name:string,confirmation:string) =>
     request<UrBackupStartFileReply>('private/backup/urbackup/start-file','POST',
