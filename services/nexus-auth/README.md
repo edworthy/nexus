@@ -85,3 +85,7 @@ Auth 0.1.0-3 adds exact allowlisted upstream reads for Core `/api/v1/metrics` an
 ## B009 protected network reads (pre-alpha)
 
 `nexus-auth_0.1.0-4_all.deb` adds **read-only** GET routes `/api/v1/private/network/live`, `/api/v1/private/network/history/24h`, and `/api/v1/private/network/history/7d` for authenticated owner/viewer sessions. Each maps to one **fixed Core localhost URL**, with a strict kernel-counter/scope contract; unknown paths and query strings are refused. No HTTP writes, root Helper link, gateway capture or WAN listener. [B009 QA](../../docs/B009_QA.md).
+
+## Alpha3-16 guided browser setup
+
+The root-only interactive command sudo nexus-auth-setup --browser waits for certificate-verified HTTPS readiness, prints the local URL and SHA-256 fingerprint, and shows a private one-time setup code only if no owner exists. It does not put the code in a URL or return it via a public API. Enter the code and owner credentials in Glass over verified loopback HTTPS (local browser or a trusted SSH tunnel). An expired unclaimed code can be renewed by rerunning the command. Existing owners are not reset; terminal enrolment remains available. Auth bind address, session and CSRF policy, and privileged-operation boundary are unchanged.
