@@ -262,3 +262,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   .thread-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 360px) { .thread-grid { grid-template-columns: 1fr; } }
+
+/* Alpha3-28: summary and identity warnings remain separate from SMART health. */
+.inventory-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 9px; margin: 16px 0; }
+.inventory-summary > div { min-width: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 11px; background: var(--pale); }
+.inventory-summary small { display: block; font-size: 11px; color: var(--muted); }
+.inventory-summary strong { display: block; margin-top: 3px; font-size: 21px; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.inventory-warning { margin-top: 13px; }
+.disk-identity-warning { display: flex; align-items: flex-start; gap: 7px; padding: 9px 11px; border: 1px solid #dfb965; border-radius: 9px; background: #fff5dc; color: #684b0d; font-size: 11px; line-height: 1.5; font-weight: 650; }
+.disk-identity-warning svg { margin-top: 1px; }
+.theme-dark .disk-identity-warning { border-color: #9d803c; background: #493e25; color: #ffe0a0; }
+@media (max-width: 650px) { .inventory-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

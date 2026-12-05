@@ -8,6 +8,7 @@ reported IDs are not authorisation tokens for destructive storage operations.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from collections import Counter
 import json
 import os
 from pathlib import Path
@@ -46,6 +47,29 @@ def _number(path: Path) -> int | None:
 
 def _identity(value: str | None) -> str | None:
     return value if value and SAFE_ID.fullmatch(value) else None
+
+
+def _hardware_id(value: str | None) -> str | None:
+    """Reject common placeholder hardware IDs; keep the original spelling."""
+    value = _identity(value)
+    if value is None:
+        return None
+    lowered = value.lower()
+    if lowered in {'unknown', 'none', 'null', 'na', 'not_available', 'not-available', 'not_specified', 'default'}:
+        return None
+    # All-zero/all-F values are common firmware placeholders, including when
+    # they carry a WWID prefix. Never treat these as device identities.
+    bare = re.sub(r'^(?:wwn-(?:0x)?|0x|eui\.|naa\.|uuid\.)', '', lowered)
+    if bare and set(bare) <= set('0f-_.'):
+        return None
+    return value
+
+
+def _wwid_key(value: str) -> str:
+    """Compare equivalent common WWN spellings without changing snapshot IDs."""
+    lowered = value.lower()
+    match = re.fullmatch(r'(?:0x|eui\.|naa\.|wwn-(?:0x)?)?([0-9a-f]{16}|[0-9a-f]{32})', lowered)
+    return match.group(1) if match else lowered
 
 
 def _dev_number(path: Path) -> str | None:
@@ -165,7 +189,10 @@ def _smart_snapshot(path: Path, now: float, *, require_root: bool = True) -> tup
                 not isinstance(data.get('devices'), list) or len(data['devices']) > MAX_DISKS):
             return {}, 'unavailable'
         ts = data.get('generated_at_epoch')
-        if type(ts) not in (int, float) or ts > now + 60 or now - ts > SMART_MAX_AGE:
+        # JSON may contain NaN or infinities; neither is a valid timestamp.
+        if type(ts) not in (int, float) or not 0 <= ts <= 253402300799:
+            return {}, 'unavailable'
+        if ts > now + 60 or now - ts > SMART_MAX_AGE:
             return {}, 'stale'
         records = {}
         for item in data['devices']:
@@ -212,31 +239,35 @@ def inventory(sys_root: Path = Path('/sys'), *,
     root = Path(sys_root) / 'class/block'
     try:
         entries = sorted(root.iterdir(), key=lambda p: p.name)
+        inventory_ready = True
     except OSError:
         entries = []
+        inventory_ready = False
     mounts, mounts_ready = _mountinfo(Path(proc_root))
     now = time.time()
     probes, probe_state = _smart_snapshot(Path(smart_snapshot), now,
                                           require_root=require_root_snapshot)
     disks = []
+    inventory_truncated = False
     for entry in entries:
-        if len(disks) >= MAX_DISKS:
-            break
         name = entry.name
         if not NAME.fullmatch(name) or (entry / 'partition').exists():
             continue
+        if len(disks) >= MAX_DISKS:
+            inventory_truncated = True
+            break
         sectors = _number(entry / 'size')
         removable = _number(entry / 'removable')
         ro = _number(entry / 'ro')
         rotational = _number(entry / 'queue/rotational')
         majmin = _dev_number(entry)
         props = _udev_metadata(Path(udev_root), majmin)
-        wwid = (_identity(_read(entry / 'wwid')) or
-                _identity(_read(entry / 'device/wwid')) or
-                _identity(props.get('ID_WWN_WITH_EXTENSION')) or
-                _identity(props.get('ID_WWN')))
-        serial = (_identity(_read(entry / 'device/serial')) or
-                  _identity(props.get('ID_SERIAL_SHORT')))
+        wwid = (_hardware_id(_read(entry / 'wwid')) or
+                _hardware_id(_read(entry / 'device/wwid')) or
+                _hardware_id(props.get('ID_WWN_WITH_EXTENSION')) or
+                _hardware_id(props.get('ID_WWN')))
+        serial = (_hardware_id(_read(entry / 'device/serial')) or
+                  _hardware_id(props.get('ID_SERIAL_SHORT')))
         model = _read(entry / 'device/model', limit=128) or props.get('ID_MODEL')
         vendor = _read(entry / 'device/vendor', limit=64) or props.get('ID_VENDOR')
         filesystem, disk_uuid = _filesystem(props)
@@ -267,21 +298,26 @@ def inventory(sys_root: Path = Path('/sys'), *,
             'smart': _no_smart('identity_not_validated'),
             'assignment': assignment, 'eligible_for_pool': False,
         })
-    # Duplicated WWIDs or serials must never be mistaken for unique IDs.
-    seen: dict[str, int] = {}
-    candidates = []
+    # Check every reported identifier, not just whichever one is preferred.
+    # A conflicting secondary serial is significant even if WWIDs differ.
+    wwids = Counter(_wwid_key(d['wwid']) for d in disks if d['wwid'])
+    serials = Counter(d['serial'].lower() for d in disks if d['serial'])
     for disk in disks:
         candidate = ('wwid:' + disk['wwid'] if disk['wwid'] else
                      'serial:' + disk['serial'] if disk['serial'] else None)
-        candidates.append(candidate)
-        if candidate:
-            seen[candidate] = seen.get(candidate, 0) + 1
-    for disk, candidate in zip(disks, candidates):
-        if candidate and seen[candidate] == 1:
+        conflicts = []
+        if disk['wwid'] and wwids[_wwid_key(disk['wwid'])] > 1:
+            conflicts.append('wwid')
+        if disk['serial'] and serials[disk['serial'].lower()] > 1:
+            conflicts.append('serial')
+        disk['identity_conflicts'] = conflicts
+        if conflicts:
+            disk['identity_status'] = 'duplicate_reported_id'
+        elif candidate and inventory_truncated:
+            disk['identity_status'] = 'inventory_incomplete'
+        elif candidate:
             disk['stable_id'] = candidate
             disk['identity_status'] = 'unique_reported'
-        elif candidate:
-            disk['identity_status'] = 'duplicate_reported_id'
         if disk['stable_id'] is not None:
             disk['smart'] = probes.get((disk['name'], disk['sysfs_dev'], disk['stable_id']),
                                        _no_smart('snapshot_stale' if probe_state == 'stale'
@@ -290,8 +326,8 @@ def inventory(sys_root: Path = Path('/sys'), *,
         'api_version': 'v1', 'source': 'linux_sysfs_read_only',
         'scope': 'nexus_host_block_devices_only', 'data_simulated': False,
         'sampled_at': datetime.fromtimestamp(now, tz=timezone.utc).isoformat(timespec='seconds'),
-        'status': 'available' if root.is_dir() else 'unavailable',
-        'disks': disks, 'device_count': len(disks),
+        'status': 'available' if inventory_ready else 'unavailable',
+        'disks': disks, 'device_count': len(disks), 'inventory_truncated': inventory_truncated,
         'smart_monitoring': probe_state,
         'filesystem_detection': 'udev_metadata_read_only',
         'mount_scope': 'nexus_core_service_namespace',

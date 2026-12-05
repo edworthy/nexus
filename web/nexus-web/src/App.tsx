@@ -351,13 +351,25 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError}:{repo
   const role=(assignment:string)=>assignment==='mounted'?'Mounted filesystem detected':
     assignment==='partitioned_or_formatted'?'Partitioned / formatted':
     assignment==='candidate_unassigned_unverified'?'Possibly unused · unverified':'Assignment unknown';
+  const observed=report?.status==='available' && Array.isArray(report.disks) ? report.disks : null;
+  const identityConflicts=observed?.filter(d=>d.identity_status==='duplicate_reported_id').length ?? 0;
+  const smartFailed=observed?.filter(d=>d.smart.status==='available' && d.smart.health==='failed').length ?? 0;
+  const smartUnknown=observed?.filter(d=>d.smart.status!=='available' || d.smart.health==='unknown').length ?? 0;
   return <div className="content-stack">
     <div className="section-top"><div><span className="eyebrow">STORAGE / B010</span><h2>Disk inventory</h2></div><span className="tag">Read-only · no disk actions</span></div>
     <Tile>
-      <div className="tile-title"><span><Icon name="storage"/> Host disk inventory</span><span className="tag">{report?.device_count ?? '—'} disks</span></div>
+      <div className="tile-title"><span><Icon name="storage"/> Host disk inventory</span><span className="tag">{report?.device_count ?? '—'}{report?.inventory_truncated ? '+' : ''} disks</span></div>
       <ErrorMessage message={error}/>
       <p className="small-muted">Linux sysfs and udev metadata. SMART probe: <strong>{report?.smart_monitoring==='enabled'?'Recent observations':report?.smart_monitoring==='stale'?'Stale · not trusted':'Not available'}</strong>. Mount locations are only those visible inside the Nexus Core service namespace.</p>
       {report?.status==='unavailable' && <p className="small-muted">The kernel block inventory is unavailable. No disks are being inferred.</p>}
+      {report?.inventory_truncated && <div className="notice inventory-warning" role="status"><Icon name="alert" size={18}/><span>Disk inventory is incomplete. Identity uniqueness and SMART association cannot be verified for the displayed disks.</span></div>}
+      {observed && <div className="inventory-summary" aria-label="Summary of displayed disks">
+        <div><small>Displayed disks</small><strong>{observed.length}</strong></div>
+        <div><small>Identity conflicts</small><strong>{identityConflicts}</strong></div>
+        <div><small>SMART reports failed</small><strong>{smartFailed}</strong></div>
+        <div><small>SMART unverified</small><strong>{smartUnknown}</strong></div>
+      </div>}
+      {observed && <p className="small-muted">Counts describe only the displayed observations. A reported ID or SMART pass does not verify a disk or backup.</p>}
       <div className="disk-list">
         {report?.disks.map(d=><article className="disk-item" key={d.name}>
           <div className="disk-heading"><div><strong>{d.model || d.name}</strong><div className="small-muted">{d.name} · {d.media.toUpperCase()} · {size(d.capacity_bytes)} · {d.partitions.length} partitions</div></div>
@@ -365,12 +377,14 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError}:{repo
               d.smart.status==='available' && d.smart.health==='passed'?'disk-state disk-state-passed':'disk-state'}>{smartLabel(d)}</span></div>
           <div className="disk-facts">
             <div><small>SMART temperature</small><strong>{d.smart.status==='available' && d.smart.temperature_c!==null?`${d.smart.temperature_c} °C`:'Unavailable'}</strong></div>
-            <div><small>Disk identity</small><strong>{d.identity_status==='unique_reported'?'Reported unique':d.identity_status==='duplicate_reported_id'?'Duplicate ID':'ID unavailable'}</strong></div>
+            <div><small>Disk identity</small><strong>{d.identity_status==='unique_reported'?'Reported · verify':d.identity_status==='duplicate_reported_id'?'Duplicate ID':d.identity_status==='inventory_incomplete'?'Inventory incomplete':'ID unavailable'}</strong></div>
             <div><small>Storage use</small><strong>{role(d.assignment)}</strong></div>
           </div>
+          {d.identity_status==='duplicate_reported_id' && <p className="disk-identity-warning"><Icon name="alert" size={16}/> Duplicate {d.identity_conflicts?.length ? d.identity_conflicts.map(x=>x==='wwid'?'WWID':'serial').join(' and ') : 'hardware identifier'} reported. SMART association is withheld until the conflict is resolved.</p>}
           <details className="disk-details"><summary>Disk and filesystem details</summary>
             <div className="disk-detail-content">
               <p><strong>Reported ID:</strong> <code>{d.stable_id || 'Not available'}</code> (informational only)</p>
+              <p><strong>WWID:</strong> <code>{d.wwid || 'Not available'}</code> · <strong>Serial:</strong> <code>{d.serial || 'Not available'}</code></p>
               <p><strong>SMART source:</strong> {d.smart.reason}; health is not a substitute for backup verification.</p>
               <p><strong>Whole-disk filesystem:</strong> {d.filesystem} {d.filesystem_uuid ? `· UUID ${d.filesystem_uuid}` : '· UUID unavailable'}</p>
               <p><strong>Mounts:</strong> {d.mountpoints.length ? d.mountpoints.join(', ') : d.mount_status==='unknown'?'Unknown':'None observed in this namespace'}</p>
