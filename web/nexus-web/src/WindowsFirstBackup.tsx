@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, type UrBackupClientsReply, type UrBackupStartFileReply, type UrBackupStatus } from './api';
 import { assessFirstFileBackup } from './windowsFirstBackup';
+import BackupProgressAndRestore from './BackupProgressAndRestore';
 
 type Props = { clients: UrBackupClientsReply | null; server: UrBackupStatus | null; csrf: string };
 
@@ -120,6 +121,7 @@ export default function WindowsFirstBackup({ clients, server, csrf }: Props) {
       {attempted && <p className="small-muted">For another attempt, refresh the one-time client list above. Nexus also limits repeat requests on the server.</p>}
       <p className="small-muted">A request is not proof of a completed backup. Restore a disposable file to a different folder and compare contents before accepting the workflow.</p>
     </div>
+    <BackupProgressAndRestore client={chosen} csrf={csrf} serviceObserved={serviceObserved}/>
     <p className="small-muted">Nexus cannot determine the client's operating system from this filtered status. Select only the Windows machine you are testing. All states are UrBackup-reported observations; no independent backup or restore verification is recorded.</p>
   </section>;
 }
