@@ -43,7 +43,9 @@ class RepositoryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             mount = Path(d) / "mounted"
             mount.mkdir()
-            with patch.object(repo, "_check", return_value={"target_disk": "sdb"}):
+            with patch.object(repo, "_check", return_value={"target_disk": "sdb", "storage_identity": {"wwn": "500123456789abcd",
+                 "serial": "TEST", "model": "Test Disk", "filesystem_uuid": "a1234567-1234-4321-9876-123456789abc",
+                 "filesystem_type": "ext4"}}):
                 staged = repo.prepare(str(mount), "PrivateBackups", 100,
                                       "CREATE EMPTY REPOSITORY PrivateBackups")
                 self.assertEqual(staged["status"], "prepared_empty_unverified")
