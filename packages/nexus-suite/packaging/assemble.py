@@ -94,8 +94,10 @@ if [ "$1" = configure ]; then
   getent group nexus-setup-client >/dev/null || /usr/sbin/groupadd --system nexus-setup-client
   if command -v deb-systemd-helper >/dev/null 2>&1; then
     for unit in nexus-core.service nexus-recovery.service; do
-      deb-systemd-helper unmask "$unit" >/dev/null || warn "could not unmask $unit"
-      if [ -z "${2:-}" ] || deb-systemd-helper --quiet was-enabled "$unit"; then
+      if [ -z "${2:-}" ]; then
+        deb-systemd-helper unmask "$unit" >/dev/null || warn "could not unmask $unit"
+      fi
+      if [ -z "${2:-}" ] || systemctl is-enabled --quiet "$unit"; then
         deb-systemd-helper enable "$unit" >/dev/null || warn "could not enable $unit"
       else
         deb-systemd-helper update-state "$unit" >/dev/null || warn "could not update $unit"
@@ -134,7 +136,13 @@ if [ "$1" = configure ]; then
         deb-systemd-invoke start nexus-auth.service || warn 'Auth startup failed'
       fi
     else
-      deb-systemd-invoke try-restart nexus-core.service nexus-recovery.service || warn 'Core/Recovery restart failed'
+      for unit in nexus-core.service nexus-recovery.service; do
+        if systemctl is-enabled --quiet "$unit"; then
+          deb-systemd-invoke restart "$unit" || warn "$unit restoration failed"
+        else
+          deb-systemd-invoke try-restart "$unit" || warn "$unit active restart failed"
+        fi
+      done
       if systemctl is-enabled --quiet nexus-setup.socket; then
         deb-systemd-invoke start nexus-setup.socket || warn 'setup socket restoration failed'
       fi
@@ -145,6 +153,9 @@ if [ "$1" = configure ]; then
       fi
       # Previously enabled RDP is recovered by the timer, never enable
       # or restart a working RDP session in a package transaction.
+    fi
+    if systemctl is-enabled --quiet nexus-core.service; then
+      /usr/bin/nexus-doctor core-check || warn "Core API not ready; inspect sudo nexus-doctor core-check and journalctl -u nexus-core"
     fi
     if systemctl is-enabled --quiet nexus-lan-recovery.timer; then
       deb-systemd-invoke start nexus-lan-recovery.timer || warn 'recovery timer startup failed'
