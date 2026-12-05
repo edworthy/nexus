@@ -56,7 +56,11 @@ class ConfigAndSchema(unittest.TestCase):
     def test_systemd_state_alias_and_direct_config_share_core_database(self):
         lib = pathlib.Path(self.temporary.name) / 'lib'
         real = lib / 'private/nexus-core'
-        real.mkdir(parents=True, mode=0o700)
+        # Each directory needs its own mode; mkdir(parents=True) uses
+        # the default mode for intermediate directories.
+        lib.mkdir(mode=0o755)
+        real.parent.mkdir(mode=0o700)
+        real.mkdir(mode=0o700)
         alias = lib / 'nexus-core'
         alias.symlink_to('private/nexus-core')
         resolver = partial(core._runtime.database_path, lib=lib, state_directory=str(alias),
