@@ -133,6 +133,11 @@ exit 0
 set -e
 # On removal, stop/mask only the Nexus-managed optional RDP profile.
 # Do not disconnect RDP on a routine Suite upgrade.
+if [ "$1" = remove ] && [ -d /run/systemd/system ] && [ -f /var/lib/nexus-gnome-rdp/policy.json ]; then
+  /usr/bin/nexus-gnome-rdp disable --confirm 'DISABLE GNOME RDP'
+  systemctl disable --now nexus-gnome-rdp-guard.timer
+  echo 'Native RDP LAN guard retained; review its policy before changing provider.'
+fi
 if [ "$1" = remove ] && [ -d /run/systemd/system ] && [ -f /var/lib/nexus-rdp/managed.json ]; then
   /usr/bin/nexus-rdp disable --confirm 'DISABLE NEXUS RDP'
 fi
@@ -156,7 +161,7 @@ if command -v deb-systemd-helper >/dev/null 2>&1; then
     deb-systemd-helper mask nexus-core.service nexus-recovery.service >/dev/null || true
   fi
   if [ "$1" = purge ]; then
-    for unit in nexus-http-redirect.service nexus-rdp-lan.service nexus-setup.socket nexus-setup.service nexus-smb-guard.timer nexus-smb-guard.service \
+    for unit in nexus-gnome-rdp-guard.timer nexus-gnome-rdp-guard.service nexus-http-redirect.service nexus-rdp-lan.service nexus-setup.socket nexus-setup.service nexus-smb-guard.timer nexus-smb-guard.service \
       nexus-smb.service \
       nexus-disk-probe.timer nexus-disk-probe.service \
       nexus-helper.service nexus-auth.service nexus-core.service \
@@ -246,6 +251,8 @@ def assemble(components: Path, staging: Path, repo: Path, versions: dict[str, st
         ("nexus-http-redirect.service", "lib/systemd/system/nexus-http-redirect.service"),
         ("nexus_rdp_lan.py", "usr/lib/nexus-suite/nexus_rdp_lan.py"),
         ("nexus-rdp-lan.service", "lib/systemd/system/nexus-rdp-lan.service"),
+        ("nexus-gnome-rdp-guard.service", "lib/systemd/system/nexus-gnome-rdp-guard.service"),
+        ("nexus-gnome-rdp-guard.timer", "lib/systemd/system/nexus-gnome-rdp-guard.timer"),
         ("nexus-setup.socket", "lib/systemd/system/nexus-setup.socket"),
         ("nexus-setup.service", "lib/systemd/system/nexus-setup.service"),
         ("nexus-auth-setup-client.conf", "lib/systemd/system/nexus-auth.service.d/90-nexus-setup-client.conf"),
@@ -255,6 +262,8 @@ def assemble(components: Path, staging: Path, repo: Path, versions: dict[str, st
         (assets / "assets/nexus-first-run").read_bytes(), 0o755)
     put(staging, "usr/share/applications/nexus-first-run.desktop",
         (assets / "assets/nexus-first-run.desktop").read_bytes())
+    put(staging, "usr/bin/nexus-gnome-rdp",
+        (assets / "assets/nexus-gnome-rdp").read_bytes(), 0o755)
     put(staging, "usr/bin/nexus-rdp",
         (assets / "assets/nexus-rdp").read_bytes(), 0o755)
     put(staging, "usr/lib/nexus-suite/nexus-rdp-session",
@@ -283,7 +292,7 @@ Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
 Depends: python3 (>= 3.11), openssl, systemd, init-system-helpers, xdg-utils, bash, iproute2, passwd
 Recommends: firefox-esr | firefox
-Suggests: samba, samba-common-bin, acl, util-linux, xrdp, xorgxrdp, xfce4, dbus-x11, xfonts-base, smartmontools, gnome-remote-desktop
+Suggests: samba, samba-common-bin, acl, util-linux, xrdp, xorgxrdp, xfce4, dbus-x11, xfonts-base, smartmontools, gnome-remote-desktop, nftables, avahi-daemon, libnss-mdns
 Provides: {provides}
 Conflicts: {conflicts}
 Replaces: {conflicts}
