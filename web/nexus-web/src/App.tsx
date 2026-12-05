@@ -6,6 +6,7 @@ import {
 import { reviewObservedTarget } from './backupReview';
 import ServerSetup from './ServerSetup';
 import WindowsFirstBackup from './WindowsFirstBackup';
+import BackupFleetOverview from './BackupFleetOverview';
 import GlassIcon from './GlassIcon';
 import { addHostPoint, trendPath, observedPercent, gpuKey, buildLabel, cpuTeam, type HostPoint } from './hostReadings';
 
@@ -151,6 +152,7 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
   const [password,setPassword]=useState('');
   const [loadingClients,setLoadingClients]=useState(false);
   const [clientStatus,setClientStatus]=useState<UrBackupClientsReply|null>(null);
+  const [selectedClientId,setSelectedClientId]=useState('');
   const [clientError,setClientError]=useState<string|null>(null);
   const [report,setReport]=useState<UrBackupStatus|null>(null);
   const [error,setError]=useState(false);
@@ -179,7 +181,7 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
     e.preventDefault();
     if(!owner||loadingClients)return;
     const oneTimePassword=password;
-    setPassword('');setClientStatus(null);setClientError(null);setLoadingClients(true);
+    setPassword('');setClientStatus(null);setSelectedClientId('');setClientError(null);setLoadingClients(true);
     try{
       const observed=await api.urbackupClients(csrf,username,oneTimePassword);
       if(observed?.api_version!=='v1'||observed.source!=='urbackup_authenticated_status_api'||
@@ -200,10 +202,6 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
         'Client status unavailable. Check local UrBackup service and status-only account access.');
     }finally{setLoadingClients(false);}
   }
-  const backupTime=(epoch:number|null)=>
-    typeof epoch==='number'&&epoch>0?new Date(epoch*1000).toLocaleString('en-GB'):'Never reported';
-  const backupState=(state:string)=>
-    state==='reported_ok'?'Reported OK':state==='reported_not_ok'?'Reported not OK':'Unknown';
   const packageLabel=report?.package_status==='installed'?'Installed (observed)':
     report?.package_status==='not_installed'?'Not installed':'Unavailable';
   const serviceLabel=report?.service_status==='active'?'Running (observed)':
@@ -221,7 +219,7 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
         <div><small>Local web port 55414</small><strong>{report.local_web_port?.status==='reachable_unverified'?'Reachable (identity unverified)':report.local_web_port?.status==='not_reachable'?'Not reachable':'Not checked'}</strong></div>
       </div>}
     <p className="small-muted">Port 55414 is probed only on the Nexus server itself. Another process could own that port, and this check does not identify UrBackup or read client data.</p>
-    <p className="small-muted">Even if a service is running, it does not establish a usable backup repository, client backups, access control or restore capability. Nexus has not modified or started UrBackup.</p>
+    <p className="small-muted">Even if a service is running, it does not establish a usable backup repository, client backups, access control or restore capability. Nexus does not automatically start backup jobs or verify completed restores.</p>
     {owner?<div className="backup-review">
       <h3>Read client status once</h3>
       <p className="small-muted">Use a dedicated UrBackup account with only the status permission. Nexus sends the login only to the server's localhost interface. Credentials are not saved and this view does not refresh automatically.</p>
@@ -233,14 +231,10 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
         <button type="submit" className="btn btn-primary" disabled={loadingClients||!password}>{loadingClients?'Reading status…':'Read backup client status'}</button>
       </form>
       {clientError&&<ErrorMessage message={clientError}/>}
-      {clientStatus&&<div aria-live="polite"><p><strong>{clientStatus.client_count} UrBackup clients reported</strong> · Last checked {new Date(clientStatus.observed_epoch*1000).toLocaleString('en-GB')}</p>
-        {clientStatus.clients.length?<div className="activity-list" aria-label="UrBackup client status observations">{clientStatus.clients.map(client=><div className="activity-row" key={client.id}>
-          <div><strong>{client.name}</strong><small>{client.online===true?'Online':client.online===false?'Offline':'Connectivity unknown'} · File: {backupState(client.file_status)} · Image: {backupState(client.image_status)}</small>
-            <small>Last file: {backupTime(client.last_file_backup_epoch)} · Last image: {backupTime(client.last_image_backup_epoch)}</small></div>
-        </div>)}</div>:<p className="small-muted">No clients were returned for this account.</p>}
-        <p className="small-muted">These are status values reported by UrBackup, not independent verification of file integrity or restorability.</p>
-      </div>}
-      <WindowsFirstBackup clients={clientStatus} server={report} csrf={csrf}/>
+      <BackupFleetOverview report={clientStatus}
+        selectedClientId={selectedClientId} onSelectClient={setSelectedClientId}/>
+      <WindowsFirstBackup clients={clientStatus} server={report} csrf={csrf}
+        selectedClientId={selectedClientId} onSelectClient={setSelectedClientId}/>
     </div>:<p className="small-muted">Only a Nexus owner can request a one-time authenticated UrBackup client list.</p>}
   </Tile>;
 }
@@ -248,7 +242,7 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
 function ModulePage({ id, cap, owner, csrf }: { id: string; cap?: Capability; owner:boolean; csrf:string }) {
   const content = MODULE_COPY[id];
   if (!content) return null;
-  return <div className="content-stack"><Tile className="module-hero"><div className="module-hero-top"><span className="eyebrow">MODULE · {content.milestone}</span><Status cap={cap}/></div><h2>{content.title}</h2><p>{content.summary}</p><div className="notice"><Icon name="alert" size={20}/><div><strong>{id==='backup'?'UrBackup status is integrated; backup control is not.':'Live integration is not available in this build.'}</strong><br/>This screen never substitutes demo figures for actual host or backup status. {id==='backup'?'Client status requires an explicit owner login; backup jobs and file restores still use UrBackup.':cap?.state === 'detected_unverified' ? 'The Recovery service responds, but no restore has been validated.' : 'The provider has not been integrated.'}</div></div></Tile>
+  return <div className="content-stack"><Tile className="module-hero"><div className="module-hero-top"><span className="eyebrow">MODULE · {content.milestone}</span><Status cap={cap}/></div><h2>{content.title}</h2><p>{content.summary}</p><div className="notice"><Icon name="alert" size={20}/><div><strong>{id==='backup'?'UrBackup status and owner-confirmed backup requests are available.':'Live integration is not available in this build.'}</strong><br/>This screen never substitutes demo figures for actual host or backup status. {id==='backup'?'Status requires a one-time owner login; completion and restore verification remain separate acceptance steps.':cap?.state === 'detected_unverified' ? 'The Recovery service responds, but no restore has been validated.' : 'The provider has not been integrated.'}</div></div></Tile>
     {id==='backup'&&<UrBackupDiscoveryPanel owner={owner} csrf={csrf}/>} 
     <Tile><div className="tile-title"><span><Icon name="sparkles"/> Planned capabilities</span><span className="tag">Roadmap {content.milestone}</span></div><div className="feature-list">{content.details.map(x=><div key={x}><span className="empty-circle"/>{x}<span className="feature-qualifier">Planned</span></div>)}</div></Tile></div>;
 }
