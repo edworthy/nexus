@@ -141,8 +141,14 @@ export default function WindowsFirstBackup({ clients, server, csrf, selectedClie
       {attempted && <p className="small-muted">For another attempt, refresh the one-time client list above. Nexus also limits repeat requests on the server.</p>}
       <p className="small-muted">A request is not proof of a completed backup. Restore a disposable file to a different folder and compare contents before accepting the workflow. Subsequent backups are scheduled by UrBackup if configured and connected, not by repeatedly pressing Start here.</p>
     </div>
-    <BackupProgressAndRestore key={platform+':'+(chosen?String(chosen.id)+':'+chosen.name+':'+String(observedEpoch):'none')}
-      platform={platform} client={chosen} csrf={csrf} serviceObserved={serviceObserved}/>
+    {isLinux ?
+      <details className="backup-review">
+        <summary>Advanced: backup progress, history, errors and restore checks</summary>
+        <BackupProgressAndRestore key={platform+':'+(chosen?String(chosen.id)+':'+chosen.name+':'+String(observedEpoch):'none')}
+          platform={platform} client={chosen} csrf={csrf} serviceObserved={serviceObserved}/>
+      </details> :
+      <BackupProgressAndRestore key={platform+':'+(chosen?String(chosen.id)+':'+chosen.name+':'+String(observedEpoch):'none')}
+        platform={platform} client={chosen} csrf={csrf} serviceObserved={serviceObserved}/>}
     <p className="small-muted">Nexus cannot determine the client's operating system from this filtered status. Select only the {platformLabel} machine you are testing. All states are UrBackup-reported observations; no independent backup or restore verification is recorded.</p>
   </section>;
 }
