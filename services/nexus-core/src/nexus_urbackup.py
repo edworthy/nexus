@@ -73,6 +73,11 @@ def sample(run: Callable = _run) -> dict:
     selected = present[0] if len(present) == 1 else None
     if len(present) > 1:
         service_status = "ambiguous"
+    elif selected is not None and any(item is None for item in observed):
+        # A failed probe might conceal a second instance; never assert one
+        # authoritative service when any candidate unit cannot be checked.
+        service_status = "unavailable"
+        selected = None
     elif selected is not None:
         service_status = selected["status"]
     elif any(item is None for item in observed):
