@@ -60,7 +60,12 @@ export default function LinuxEasyBackup({server,clients,client}:Props) {
     <p role="status"><strong>Next step:</strong> {descriptions[state]}</p>
     <label htmlFor="linux-easy-folder">What would you like to protect?</label>
     <select id="linux-easy-folder" value={preset}
-      onChange={event=>{setPreset(event.target.value as LinuxFolderPreset);setCopyState('idle');}}>
+      onChange={event=>{
+        const next=event.target.value;
+        if(next==='test'||next==='documents'||next==='pictures'){
+          setPreset(next);setCopyState('idle');
+        }
+      }}>
       <option value="test">Test folder (recommended first)</option>
       <option value="documents">My Documents folder</option>
       <option value="pictures">My Pictures folder</option>
