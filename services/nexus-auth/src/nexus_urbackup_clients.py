@@ -339,7 +339,7 @@ def fetch_file_history(username: str, password: str, client_id: int,
     if issue_count is not None and (type(issue_count) is not int or
                                     not 0 <= issue_count <= 1000000):
         raise ClientStatusError("Invalid file-backup issue count")
-    history, upstream_count = _recent_file_history(
+    history, _upstream_count = _recent_file_history(
         api("lastacts", {"ses": ses}), client_id, client_name)
     warning_codes = []
     file_at = selected["last_file_backup_epoch"]
@@ -370,7 +370,6 @@ def fetch_file_history(username: str, password: str, client_id: int,
         "last_file_status": selected["file_status"],
         "last_file_issue_count": issue_count,
         "activity_window_limited": True,
-        "provider_activity_count": upstream_count,
         "recent_file_records": history,
         "warning_codes": warning_codes,
         "backup_integrity_verified": False,
