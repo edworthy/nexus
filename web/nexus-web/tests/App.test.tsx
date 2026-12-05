@@ -360,6 +360,24 @@ describe('B014 consolidated computer backup overview',()=>{
     expect(status).toHaveBeenCalledTimes(1);
   });
 
+  it('rejects malformed provider snapshots before enabling detailed backup actions',async()=>{
+    loggedIn();
+    vi.spyOn(api,'urbackupClients').mockResolvedValue({
+      ...urbackupClients,observed_epoch:999999999999
+    });
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    fireEvent.change(await screen.findByLabelText('UrBackup status account'),
+      {target:{value:'reader'}});
+    fireEvent.change(screen.getByLabelText('UrBackup password (one-time)'),
+      {target:{value:'one-time-test-secret'}});
+    fireEvent.click(screen.getByRole('button',{name:'Read backup client status'}));
+    expect(await screen.findByText(/Client status unavailable/)).toBeTruthy();
+    expect(screen.queryByLabelText('UrBackup client status observations')).toBeNull();
+    expect((screen.getByLabelText('Choose your Windows test computer (operator selected)') as HTMLSelectElement).disabled).toBe(true);
+    expect(screen.queryByRole('button',{name:'Inspect Laptop Alpha'})).toBeNull();
+  });
+
   it('clears the selected client before a new status lookup',async()=>{
     loggedIn();
     const now=Math.floor(Date.now()/1000);
