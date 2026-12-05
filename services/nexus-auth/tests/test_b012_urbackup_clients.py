@@ -377,5 +377,148 @@ class ProgressReadOnlyTests(unittest.TestCase):
 
 
 
+
+class RecentHistoryTests(unittest.TestCase):
+    def fixture(self, *, lastbackup=1734000000, file_ok=True, issue_count=0,
+                online=True, activities=None):
+        calls=[]
+        if activities is None:
+            activities=[
+                {"id":40,"clientid":7,"name":"WindowsQA","image":0,
+                 "del":False,"restore":0,"incremental":0,
+                 "size_bytes":1048576,"duration":120,
+                 "details":"/very/private/backup/path","backuptime":20261205},
+                {"id":41,"clientid":8,"name":"OtherPC","image":0,
+                 "del":False,"restore":0,"incremental":1,
+                 "size_bytes":200,"duration":30,
+                 "details":"secret from another client"},
+                {"id":42,"clientid":7,"name":"WindowsQA","image":1,
+                 "del":False,"restore":0,"incremental":0,
+                 "size_bytes":200,"duration":30,"details":"C:"},
+                {"id":43,"clientid":7,"name":"WindowsQA","image":0,
+                 "del":True,"restore":0,"incremental":0,
+                 "size_bytes":200,"duration":30,"details":"deleted"},
+                {"id":44,"clientid":7,"name":"WindowsQA","image":0,
+                 "del":False,"restore":1,"incremental":0,
+                 "size_bytes":200,"duration":30,"details":"private restore path"},
+            ]
+        def provider(action, values, method="GET"):
+            calls.append((action,dict(values),method))
+            if action == "salt":
+                return {"ses":"recent_ses","salt":"salt","rnd":"rnd"}
+            if action == "login":
+                return {"success":True}
+            if action == "status":
+                return {"status":[{
+                  "id":7,"name":"WindowsQA","online":online,
+                  "lastbackup":lastbackup,"file_ok":file_ok,
+                  "last_filebackup_issues":issue_count
+                },{"id":8,"name":"OtherPC","online":True,
+                   "lastbackup":0,"file_ok":False}]}
+            if action == "lastacts":
+                return {"lastacts":activities}
+            self.fail("Unallowed provider action")
+        return provider,calls
+
+    def test_sanitizes_provider_history_and_other_client_data(self):
+        api,calls=self.fixture()
+        result=module.fetch_file_history(
+            "reader","do-not-log-this",7,"WindowsQA",
+            api=api,clock=lambda:1796500000)
+        self.assertEqual([action for action,_,_ in calls],
+                         ["salt","login","status","lastacts"])
+        self.assertEqual(calls[-1][1],{"ses":"recent_ses"})
+        self.assertEqual(result["client_id"],7)
+        self.assertEqual(len(result["recent_file_records"]),1)
+        row=result["recent_file_records"][0]
+        self.assertEqual(row,{
+            "record_id":40,"kind":"full_file","size_bytes":1048576,
+            "duration_seconds":120,"result":"provider_recorded",
+            "restore_verified":False})
+        self.assertFalse(result["backup_integrity_verified"])
+        self.assertFalse(result["restore_verified"])
+        self.assertFalse(result["credentials_stored"])
+        combined=json.dumps(result)
+        for forbidden in ("do-not-log-this","recent_ses","very/private",
+                          "secret from another", "private restore path",
+                          "backuptime", "details", "OtherPC", "42", "43", "44"):
+            self.assertNotIn(forbidden,combined)
+
+    def test_no_activity_is_not_a_success_or_complete_history(self):
+        api,_=self.fixture(activities=[])
+        result=module.fetch_file_history("reader","pw",7,"WindowsQA",api=api,
+                                         clock=lambda:1796500000)
+        self.assertEqual(result["recent_file_records"],[])
+        self.assertIn("no_recent_file_activity_in_window",result["warning_codes"])
+        self.assertTrue(result["activity_window_limited"])
+        self.assertFalse(result["backup_integrity_verified"])
+
+    def test_warning_codes_cover_offline_stale_and_provider_issue(self):
+        api,_=self.fixture(lastbackup=1700000000,file_ok=True,issue_count=3,online=False)
+        result=module.fetch_file_history("reader","pw",7,"WindowsQA",api=api,
+                                         clock=lambda:1796500000)
+        for code in ("client_offline","last_file_backup_old",
+                     "provider_file_warning","provider_issues_nonzero"):
+            self.assertIn(code,result["warning_codes"])
+        self.assertEqual(result["last_file_status"],"reported_not_ok")
+        self.assertEqual(result["last_file_issue_count"],3)
+
+    def test_missing_backup_unknown_and_no_issues_claim(self):
+        api,_=self.fixture(lastbackup=0,file_ok=None,issue_count=None)
+        result=module.fetch_file_history("reader","pw",7,"WindowsQA",api=api,
+                                         clock=lambda:1796500000)
+        self.assertIn("no_file_backup_reported",result["warning_codes"])
+        self.assertIn("file_result_unknown",result["warning_codes"])
+        self.assertIsNone(result["last_file_issue_count"])
+
+    def test_wrong_client_blocks_history_request(self):
+        api,calls=self.fixture()
+        with self.assertRaises(module.ClientStatusError):
+            module.fetch_file_history("reader","pw",8,"WindowsQA",api=api)
+        self.assertNotIn("lastacts",[action for action,_,_ in calls])
+
+    def test_permission_denied_or_missing_history_fails_closed(self):
+        api,_=self.fixture()
+        def denied(action, values, method="GET"):
+            if action=="lastacts":
+                return {"error":1}
+            return api(action,values,method)
+        with self.assertRaises(module.ClientStatusError):
+            module.fetch_file_history("reader","pw",7,"WindowsQA",api=denied)
+        for payload in ({"lastacts":None},{"lastacts":"not available"},
+                        {"lastacts":[{"id":1,"clientid":7}]},
+                        {"lastacts":[{"id":1,"clientid":7,"name":"Wrong",
+                                      "image":0,"del":False,"restore":0,
+                                      "incremental":0,"duration":3,"size_bytes":11}]}):
+            with self.subTest(payload=payload):
+                with self.assertRaises(module.ClientStatusError):
+                    module._recent_file_history(payload,7,"WindowsQA")
+
+    def test_unknown_size_and_duration_do_not_infer_values(self):
+        activities=[{"id":10,"clientid":7,"name":"WindowsQA","image":0,
+                     "del":False,"restore":0,"incremental":1,
+                     "size_bytes":-1,"duration":-1}]
+        result,_=module._recent_file_history({"lastacts":activities},7,"WindowsQA")
+        self.assertIsNone(result[0]["size_bytes"])
+        self.assertIsNone(result[0]["duration_seconds"])
+
+    def test_capped_activity_and_duplicates_rejected(self):
+        entry={"id":10,"clientid":7,"name":"WindowsQA","image":0,
+               "del":False,"restore":0,"incremental":1,
+               "size_bytes":10,"duration":10}
+        for rows in ([entry,entry],[entry]*65):
+            with self.subTest(size=len(rows)):
+                with self.assertRaises(module.ClientStatusError):
+                    module._recent_file_history({"lastacts":rows},7,"WindowsQA")
+
+    def test_history_action_never_accepts_mutation_parameters(self):
+        with self.assertRaises(module.ClientStatusError):
+            module._api("lastacts",{"ses":"token","clientid":"7"})
+        with self.assertRaises(module.ClientStatusError):
+            module._api("lastacts",{"ses":"token"},method="POST")
+        with self.assertRaises(module.ClientStatusError):
+            module._api("files",{"ses":"token"})
+
+
 if __name__ == "__main__":
     unittest.main()
