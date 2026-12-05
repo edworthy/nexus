@@ -6,6 +6,17 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Alpha3-43 — recovery evidence review without false success
+
+Join the selected Windows client's UrBackup recent file-backup metadata
+with its local original-vs-restored SHA-256 comparison, require explicit
+operator assertions for backup source and different restore destination,
+and allow opt-in copying of a minimal JSON evidence summary. Evidence
+remains local and **never sets backup integrity or restore verification
+to true**. No backend privileges or provider controls are added.
+See [Alpha3-43 scope and QA](ALPHA3_43_RECOVERY_EVIDENCE.md).
+**Source implemented; complete release and real Windows acceptance pending.**
+
 ## Alpha3-42 — recent file-backup activity and warnings
 
 Add a one-time authenticated read of UrBackup `lastacts`, filtered to the
