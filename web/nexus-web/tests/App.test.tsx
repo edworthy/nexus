@@ -292,6 +292,110 @@ describe('B013 owner-confirmed full-file backup start',()=>{
     expect(start).not.toHaveBeenCalled();
   });
 });
+describe('B015 Linux UrBackup first file backup',()=>{
+  it('shows Linux setup and requires the client, OS attestation and exact confirmation',async()=>{
+    loggedIn();
+    const now=Math.floor(Date.now()/1000);
+    const clients:UrBackupClientsReply={
+      ...urbackupClients,observed_epoch:now,client_count:1,
+      clients:[{id:31,name:'DebianLab',online:true,
+        last_file_backup_epoch:null,last_image_backup_epoch:null,
+        file_status:'unknown',image_status:'unknown'}]
+    };
+    vi.spyOn(api,'urbackupClients').mockResolvedValue(clients);
+    const start=vi.spyOn(api,'urbackupStartFile').mockResolvedValue({
+      api_version:'v1',source:'urbackup_start_backup_api',
+      scope:'one_client_full_file_only',data_simulated:false,
+      client_id:31,client_name:'DebianLab',requested_type:'full_file',
+      request_state:'accepted_unverified',backup_completed:false,
+      restore_verified:false,credentials_stored:false,
+      note:'Provider accepted the request only'
+    });
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    const linuxMode=screen.getByRole('button',{name:'Linux backups'});
+    fireEvent.click(linuxMode);
+    expect(linuxMode.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('heading',{name:'Linux first file backup'})).toBeTruthy();
+    expect(screen.getByLabelText('Linux UrBackup client setup')).toBeTruthy();
+    expect(screen.getByText(/urbackupclientctl add-backupdir --path/)).toBeTruthy();
+    expect(screen.getByRole('heading',{name:'Compare a Linux test-file restore'})).toBeTruthy();
+    expect(screen.getByRole('button',{name:'Read file-backup progress'})).toBeTruthy();
+    const choice=screen.getByLabelText('Choose your Linux test computer (operator selected)') as HTMLSelectElement;
+    expect(choice.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('UrBackup status account'),
+      {target:{value:'statusreader'}});
+    fireEvent.change(screen.getByLabelText('UrBackup password (one-time)'),
+      {target:{value:'one-time-status'}});
+    fireEvent.click(screen.getByRole('button',{name:'Read backup client status'}));
+    await screen.findByRole('option',{name:'DebianLab'});
+    fireEvent.change(choice,{target:{value:'31'}});
+    const confirmLinux=screen.getByLabelText(
+      'I confirm the selected UrBackup client is the Linux machine I administer.'
+    ) as HTMLInputElement;
+    const submit=screen.getByRole('button',{name:'Request full file backup'}) as HTMLButtonElement;
+    expect(confirmLinux.checked).toBe(false);
+    fireEvent.change(screen.getByLabelText('UrBackup backup-start account'),
+      {target:{value:'backupoperator'}});
+    fireEvent.change(screen.getByLabelText('Backup-start password (one-time)'),
+      {target:{value:'one-time-start-secret'}});
+    fireEvent.change(screen.getByLabelText('Type START LINUX FILE BACKUP to confirm'),
+      {target:{value:'START LINUX FILE BACKUP'}});
+    expect(submit.disabled).toBe(true);
+    fireEvent.click(confirmLinux);
+    expect(submit.disabled).toBe(false);
+    fireEvent.click(submit);
+    expect(await screen.findByText(/UrBackup accepted the full-file backup request/)).toBeTruthy();
+    expect(start).toHaveBeenCalledWith(
+      'test-csrf','backupoperator','one-time-start-secret',
+      31,'DebianLab','START LINUX FILE BACKUP');
+    expect((screen.getByLabelText('Backup-start password (one-time)') as HTMLInputElement).value).toBe('');
+    expect(submit.disabled).toBe(true);
+    expect(screen.queryByText('Restore verified')).toBeNull();
+  });
+
+  it('switches platforms without retaining selected client or Linux approval',async()=>{
+    loggedIn();
+    const now=Math.floor(Date.now()/1000);
+    vi.spyOn(api,'urbackupClients').mockResolvedValue({
+      ...urbackupClients,observed_epoch:now,client_count:1,
+      clients:[{id:31,name:'DebianLab',online:true,
+        last_file_backup_epoch:null,last_image_backup_epoch:null,
+        file_status:'unknown',image_status:'unknown'}]
+    });
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    fireEvent.click(screen.getByRole('button',{name:'Linux backups'}));
+    fireEvent.change(screen.getByLabelText('UrBackup status account'),
+      {target:{value:'monitor'}});
+    fireEvent.change(screen.getByLabelText('UrBackup password (one-time)'),
+      {target:{value:'one-time-secret'}});
+    fireEvent.click(screen.getByRole('button',{name:'Read backup client status'}));
+    await screen.findByRole('option',{name:'DebianLab'});
+    fireEvent.change(screen.getByLabelText('Choose your Linux test computer (operator selected)'),
+      {target:{value:'31'}});
+    const attest=screen.getByLabelText(
+      'I confirm the selected UrBackup client is the Linux machine I administer.'
+    ) as HTMLInputElement;
+    fireEvent.click(attest);
+    expect(attest.checked).toBe(true);
+    fireEvent.click(screen.getByRole('button',{name:'Windows backups'}));
+    expect((screen.getByLabelText('Choose your Windows test computer (operator selected)') as HTMLSelectElement).value).toBe('');
+    expect(screen.queryByLabelText('I confirm the selected UrBackup client is the Linux machine I administer.')).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'Linux backups'}));
+    expect((screen.getByLabelText('Choose your Linux test computer (operator selected)') as HTMLSelectElement).value).toBe('');
+    expect((screen.getByLabelText('I confirm the selected UrBackup client is the Linux machine I administer.') as HTMLInputElement).checked).toBe(false);
+  });
+
+  it('does not expose Linux backup start controls to viewer sessions',async()=>{
+    loggedIn({...owner,role:'viewer'});
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    expect(await screen.findByText(/Only a Nexus owner can request a one-time/)).toBeTruthy();
+    expect(screen.queryByRole('button',{name:'Linux backups'})).toBeNull();
+    expect(screen.queryByLabelText('Confirmed Linux file backup start')).toBeNull();
+  });
+});
 describe('B013 Windows first file-backup guide',()=>{
   it('shows provider-reported file status for an explicitly selected test computer',async()=>{
     loggedIn();
