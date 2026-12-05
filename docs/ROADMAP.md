@@ -16,7 +16,7 @@ syntax, integrated source and Auth integrity guards **before** Node and
 Debian package dependencies. Exercise the actual command in regression
 tests and run it as a separate early CI step.
 
-See [Alpha3-47 build and acceptance guide](ALPHA3_47_PRELIGHT_BUILD.md).
+See [Alpha3-47 build and acceptance guide](ALPHA3_47_PREFLIGHT_BUILD.md).
 **No installed-system release or Windows restore acceptance is claimed.**
 The next stage remains full build reproducibility and Debian 13/Windows
 backup recovery testing rather than expanding the unverified feature set.
