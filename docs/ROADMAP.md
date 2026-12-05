@@ -6,6 +6,15 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Alpha3-39 — Windows first-file-backup basic workflow
+
+The Windows first-backup guide is in source, alongside the B012 UrBackup
+status panel: operator-selected client, live reported file timestamp, clear
+failure/age states and a manual restore-check procedure. It never launches
+backup actions or asserts independent restore. See
+[Alpha3-39 scope and QA](ALPHA3_39_WINDOWS_FIRST_BACKUP.md).
+**No installed Windows backup/restore has been signed off.**
+
 ## Latest basic-first source increment
 
 Alpha3-38 adds one-time owner-authorised UrBackup client status and last-reported
