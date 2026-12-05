@@ -56,9 +56,9 @@ async def main():
     policy = await asyncio.to_thread(module.read_policy, PIN)
     if not policy or not await asyncio.to_thread(permitted, module, policy, policy["address"]):
         raise ValueError("No matching RDP LAN approval")
-    await asyncio.to_thread(subprocess.run, ["/usr/bin/openssl", "verify", "-CAfile", "/etc/xrdp/nexus-rdp.crt",
-                            "-verify_ip", policy["address"], "/etc/xrdp/nexus-rdp.crt"],
-                            check=True, capture_output=True, timeout=5)
+    report = await asyncio.to_thread(module.certificate_report, "/etc/xrdp/nexus-rdp.crt", policy["address"])
+    if report["state"] != "valid":
+        raise ValueError("RDP certificate verification refused: " + report["state"])
     clients = set()
 
     async def accept(reader, writer):
@@ -106,4 +106,7 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        raise SystemExit("RDP LAN relay refused: " + (str(exc) if isinstance(exc, ValueError) else type(exc).__name__))
