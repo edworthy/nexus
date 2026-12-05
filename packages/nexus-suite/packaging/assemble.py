@@ -116,6 +116,10 @@ if [ "$1" = configure ]; then
     systemctl --system daemon-reload || warn 'daemon-reload failed'
     # Do not replace another NTP provider or turn on a previously disabled
     # time service. Debian package installation handles new provider startup.
+    if systemctl is-enabled --quiet systemd-timesyncd.service; then
+      deb-systemd-invoke start systemd-timesyncd.service || warn 'time synchronization service startup failed'
+      deb-systemd-invoke try-restart systemd-timedated.service || warn 'time service detection refresh failed'
+    fi
     if [ -z "${2:-}" ]; then
       if [ ! -d /etc/nexus-auth ] || [ -L /etc/nexus-auth ]; then
         warn 'unsafe Auth configuration directory; no automatic LAN policy'
@@ -145,7 +149,7 @@ if [ "$1" = configure ]; then
     if systemctl is-enabled --quiet nexus-lan-recovery.timer; then
       deb-systemd-invoke start nexus-lan-recovery.timer || warn 'recovery timer startup failed'
     fi
-    if [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null || true)" != yes ]; then
+    if [ "$(timeout 5s timedatectl show -p NTPSynchronized --value 2>/dev/null || true)" != yes ]; then
       warn 'clock synchronization not verified; inspect sudo nexus-doctor'
     fi
   fi
