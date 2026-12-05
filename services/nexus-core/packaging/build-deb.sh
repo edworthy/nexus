@@ -13,6 +13,7 @@ mkdir -p "$DEST" "$WORK/DEBIAN" "$WORK/usr/lib/nexus-core" "$WORK/usr/bin" \
   "$WORK/lib/systemd/system" "$WORK/etc/nexus-core" "$WORK/usr/share/doc/nexus-core"
 install -m 0644 "$ROOT/src/nexus_core.py" "$WORK/usr/lib/nexus-core/nexus_core.py"
 install -m 0644 "$ROOT/src/nexus_telemetry.py" "$WORK/usr/lib/nexus-core/nexus_telemetry.py"
+install -m 0644 "$ROOT/src/nexus_host_hardware.py" "$WORK/usr/lib/nexus-core/nexus_host_hardware.py"
 install -m 0644 "$ROOT/src/nexus_network.py" "$WORK/usr/lib/nexus-core/nexus_network.py"
 install -m 0644 "$ROOT/src/nexus_disks.py" "$WORK/usr/lib/nexus-core/nexus_disks.py"
 install -m 0644 "$ROOT/src/nexus_backup_targets.py" "$WORK/usr/lib/nexus-core/nexus_backup_targets.py"
@@ -32,7 +33,7 @@ Priority: optional
 Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
 Depends: python3 (>= 3.11), systemd, init-system-helpers
-Recommends: smartmontools
+Recommends: smartmontools, pci.ids
 Suggests: samba, samba-common-bin, acl, iproute2, util-linux
 Description: Nexus Core local API, guarded SQLite and read-only host telemetry
  Supplies a read-only, local-only versioned API and a private SQLite
