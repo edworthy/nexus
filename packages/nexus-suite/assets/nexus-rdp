@@ -2,6 +2,7 @@
 """Opt-in Debian 13 RDP profile. Never run by package installation or HTTP."""
 import argparse
 import fcntl
+from importlib.util import module_from_spec, spec_from_file_location
 import grp
 import hashlib
 import json
@@ -19,6 +20,7 @@ STATE = Path("/var/lib/nexus-rdp")
 MARKER = STATE / "managed.json"
 GROUP = "nexus-rdp-users"
 UNITS = ("xrdp.service", "xrdp-sesman.service")
+LAN_UNIT = "nexus-rdp-lan.service"
 XRDP = Path("/etc/xrdp/xrdp.ini")
 SESMAN = Path("/etc/xrdp/sesman.ini")
 SESSION = "/usr/lib/nexus-suite/nexus-rdp-session"
@@ -49,6 +51,47 @@ def listeners():
 
 def local_listener_only(rows):
     return rows == ["127.0.0.1:3389"]
+
+
+def lan_policy():
+    spec = spec_from_file_location("_nexus_rdp_policy", "/usr/lib/nexus-auth/nexus_lan.py")
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.read_policy()
+
+
+def expected_listeners(rows, policy):
+    expected = ["127.0.0.1:3389"]
+    if policy:
+        expected.append(policy["address"] + ":3389")
+    return sorted(rows) == sorted(expected)
+
+
+def ensure_lan_certificate(policy):
+    if policy is None:
+        return
+    address = policy["address"]
+    try:
+        run("/usr/bin/openssl", "verify", "-CAfile", str(CERT), "-verify_ip", address, str(CERT))
+        return
+    except subprocess.CalledProcessError:
+        pass
+    # Explicit RDP enable authorises a new IP-matching TLS certificate if
+    # necessary. Preserve the old identity privately and update the hashes.
+    with tempfile.TemporaryDirectory(dir=STATE, prefix="tls-") as directory:
+        cert, key = Path(directory) / "cert.pem", Path(directory) / "key.pem"
+        run("/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes",
+            "-days", "365", "-sha256", "-subj", "/CN=" + address,
+            "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1,IP:" + address,
+            "-keyout", str(key), "-out", str(cert))
+        run("/usr/bin/openssl", "verify", "-CAfile", str(cert), "-verify_ip", address, str(cert))
+        replace_file(STATE / "previous-rdp.crt", read_root_file(CERT), 0o600)
+        replace_file(STATE / "previous-rdp.key", read_root_file(KEY), 0o600)
+        replace_file(KEY, key.read_bytes(), 0o640)
+        os.chown(KEY, 0, grp.getgrnam("xrdp").gr_gid)
+        replace_file(CERT, cert.read_bytes(), 0o644)
+        replace_file(MARKER, json.dumps({"version": 1, "hashes": config_hashes()}).encode(), 0o600)
+    print("RDP certificate updated for the approved LAN IP; verify the new fingerprint.")
 
 
 def verify_listener():
@@ -158,6 +201,10 @@ def verify_policy():
 
 def stop_and_mask():
     errors = []
+    try:
+        system("disable", "--now", LAN_UNIT)
+    except (OSError, subprocess.SubprocessError):
+        errors.append(LAN_UNIT + " disable")
     for unit in UNITS:
         for action in ("stop", "mask"):
             try:
@@ -273,12 +320,29 @@ def enable(user):
         system("enable", "--now", "xrdp-sesman.service", "xrdp.service")
         if not local_listener_only(listeners()):
             raise Refused("RDP listener missing or not exclusively loopback")
+        policy = lan_policy()
+        if policy:
+            # Restart xrdp after a possible certificate rotation, before the
+            # relay can accept clients. No unverified LAN connection is exposed.
+            system("stop", *UNITS)
+            ensure_lan_certificate(policy)
+            system("start", "xrdp-sesman.service", "xrdp.service")
+            system("enable", "--now", LAN_UNIT)
+            for _ in range(20):
+                if expected_listeners(listeners(), policy) and system("show", "-p", "ActiveState", "--value", LAN_UNIT).strip() == "active":
+                    break
+                time.sleep(0.25)
+            else:
+                raise Refused("Approved LAN RDP listener not verified")
     except BaseException:
         stop_and_mask()
         raise
-    print("RDP loopback listener observed. Client authentication remains unverified.")
+    print("RDP listener observed. Client authentication remains unverified.")
     print(run("/usr/bin/openssl", "x509", "-in", str(CERT), "-noout", "-fingerprint", "-sha256").strip())
-    print("Client: ssh -N -L 127.0.0.1:3389:127.0.0.1:3389 user@server")
+    if policy:
+        print("Direct RDP client:", policy["address"] + ":3389", "subnet:", policy["network"])
+    else:
+        print("Client: ssh -N -L 127.0.0.1:3389:127.0.0.1:3389 user@server")
 
 
 def status():
@@ -287,8 +351,14 @@ def status():
         return
     managed()
     rows = listeners()
+    policy = lan_policy()
+    lan_active = bool(policy and expected_listeners(rows, policy) and
+                      system("show", "-p", "ActiveState", "--value", LAN_UNIT).strip() == "active")
     print(json.dumps({"managed": True, "listeners": rows,
-                      "loopback_listener_observed": local_listener_only(rows),
+                      "loopback_listener_observed": local_listener_only(rows) or lan_active,
+                      "lan_listener_observed": lan_active,
+                      "lan_address": policy["address"] if lan_active else None,
+                      "lan_subnet": policy["network"] if lan_active else None,
                       "client_login_verified": False}, indent=2))
 
 
