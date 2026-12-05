@@ -318,6 +318,80 @@ describe('Alpha3-49 one-time Linux setup helper',()=>{
     expect(start).not.toHaveBeenCalled();
   });
 });
+describe('Alpha3-50 console-controlled backup scheduling',()=>{
+  it('saves one Linux file schedule only after selected client and owner confirmation',async()=>{
+    loggedIn();
+    const now=Math.floor(Date.now()/1000);
+    vi.spyOn(api,'urbackupClients').mockResolvedValue({
+      ...urbackupClients,observed_epoch:now,client_count:1,
+      clients:[{id:31,name:'DebianLab',online:true,last_file_backup_epoch:null,
+        last_image_backup_epoch:null,file_status:'unknown',image_status:'unknown'}]
+    });
+    const save=vi.spyOn(api,'urbackupConfigureSchedule').mockResolvedValue({
+      api_version:'v1',source:'urbackup_client_settings_readback',
+      scope:'one_selected_client_schedule',data_simulated:false,
+      client_id:31,client_name:'DebianLab',client_os:'linux',
+      backup_mode:'files',schedule:'standard',policy_saved:true,
+      policy_readback_verified:true,client_os_verified:false,
+      client_backup_folders_verified:false,global_image_enabled_verified:false,
+      automatic_backups_active:false,backup_repository_verified:false,
+      backup_completed:false,restore_verified:false,credentials_stored:false,
+      note:'Schedule only'
+    });
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    fireEvent.click(screen.getByRole('button',{name:'Linux backups'}));
+    const setup=screen.getByLabelText('Console backup policy setup');
+    expect(within(setup).getByText(/Select a computer from the observed list/)).toBeTruthy();
+    expect(within(setup).queryByRole('option',{name:/volume image/})).toBeNull();
+    const submit=within(setup).getByRole('button',{name:'Save automatic backup policy'}) as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('UrBackup status account'),{target:{value:'reader'}});
+    fireEvent.change(screen.getByLabelText('UrBackup password (one-time)'),{target:{value:'once'}});
+    fireEvent.click(screen.getByRole('button',{name:'Read backup client status'}));
+    await screen.findByRole('option',{name:'DebianLab'});
+    fireEvent.change(screen.getByLabelText('Choose your Linux test computer (operator selected)'),{target:{value:'31'}});
+    fireEvent.change(within(setup).getByLabelText('UrBackup configuration account'),
+      {target:{value:'configuser'}});
+    fireEvent.change(within(setup).getByLabelText('Configuration password (one-time)'),
+      {target:{value:'one-time-password'}});
+    expect(submit.disabled).toBe(true);
+    fireEvent.click(within(setup).getByLabelText(
+      'I authorise changing the backup schedule for the selected Linux computer.'));
+    expect(submit.disabled).toBe(false);
+    fireEvent.click(submit);
+    expect(await within(setup).findByText(/returned and read back the selected client schedule/)).toBeTruthy();
+    expect(save).toHaveBeenCalledWith(
+      'test-csrf','configuser','one-time-password',31,'DebianLab',
+      'linux','files','standard','CONFIGURE LINUX FILE BACKUPS');
+    expect((within(setup).getByLabelText('Configuration password (one-time)') as HTMLInputElement).value).toBe('');
+    expect(within(setup).getByText(/does not/).textContent).toMatch(/not.*confirm your folders/);
+  });
+
+  it('offers Windows C volume image mode and refuses made-up complete recovery',async()=>{
+    loggedIn();
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    const setup=screen.getByLabelText('Console backup policy setup');
+    expect(within(setup).getByRole('option',{name:'Windows C: volume image'})).toBeTruthy();
+    expect(within(setup).getByRole('option',{name:'Files + Windows C: image'})).toBeTruthy();
+    fireEvent.change(within(setup).getByLabelText('What should be backed up?'),
+      {target:{value:'both'}});
+    expect(within(setup).getByText(/not an independently verified entire-disk/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'Linux backups'}));
+    expect(within(screen.getByLabelText('Console backup policy setup'))
+      .queryByRole('option',{name:/volume image/})).toBeNull();
+    expect((within(screen.getByLabelText('Console backup policy setup'))
+      .getByLabelText('What should be backed up?') as HTMLSelectElement).value).toBe('files');
+  });
+
+  it('never shows configuration actions to non-owner sessions',async()=>{
+    loggedIn({...owner,role:'viewer'});
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    expect(screen.queryByLabelText('Console backup policy setup')).toBeNull();
+  });
+});
 describe('B015 Linux UrBackup first file backup',()=>{
   it('shows Linux setup and requires the client, OS attestation and exact confirmation',async()=>{
     loggedIn();
@@ -705,14 +779,16 @@ describe('connected Glass Console',()=>{
     expect(await screen.findByText('18.3%')).toBeTruthy();
     const navigation=screen.getByRole('navigation',{name:'Main navigation'});
     expect(within(navigation).getByRole('button',{name:/Overview/}).getAttribute('aria-current')).toBe('page');
-    fireEvent.click(screen.getByRole('button',{name:'Switch to dark theme'}));
+    // Dark is the first-load default. The existing manual light toggle remains.
     expect(screen.getByRole('button',{name:'Switch to light theme'})).toBeTruthy();
     expect(screen.getByText('18.3%')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'Switch to light theme'}));
+    expect(screen.getByRole('button',{name:'Switch to dark theme'})).toBeTruthy();
     fireEvent.click(within(navigation).getByRole('button',{name:/Server Storage/}));
     expect(within(navigation).getByRole('button',{name:/Server Storage/}).getAttribute('aria-current')).toBe('page');
     expect(await screen.findByText('Backup destination preflight')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button',{name:'Switch to light theme'}));
-    expect(screen.getByRole('button',{name:'Switch to dark theme'})).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'Switch to dark theme'}));
+    expect(screen.getByRole('button',{name:'Switch to light theme'})).toBeTruthy();
   });
   it('restricts owner management to owner accounts',async()=>{
     loggedIn({...owner,role:'viewer'});render(<App/>);
