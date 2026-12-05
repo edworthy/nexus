@@ -90,6 +90,8 @@ def scripts(root: Path) -> None:
     postinst = """#!/bin/sh
 set -e
 if [ "$1" = configure ]; then
+  # Static access group for the optional socket; no users or services started.
+  getent group nexus-setup-client >/dev/null || /usr/sbin/groupadd --system nexus-setup-client
   # On fresh install: start only local, unprivileged read-only Core and Recovery.
   # Auth, Helper and SMART probe are strictly opt-in.
   if command -v deb-systemd-helper >/dev/null 2>&1; then
@@ -111,6 +113,10 @@ if [ "$1" = configure ]; then
     else
       deb-systemd-invoke try-restart nexus-core.service nexus-recovery.service >/dev/null || true
       deb-systemd-invoke try-restart nexus-auth.service >/dev/null || true
+      # Only restore a socket the operator previously explicitly enabled.
+      if systemctl is-enabled --quiet nexus-setup.socket; then
+        deb-systemd-invoke start nexus-setup.socket >/dev/null || true
+      fi
     fi
   fi
   echo 'Nexus installed. Click Nexus Setup or run: sudo nexus-suite-setup'
@@ -126,11 +132,15 @@ if [ "$1" = remove ] && [ -d /run/systemd/system ] && [ -f /var/lib/nexus-rdp/ma
   /usr/bin/nexus-rdp disable --confirm 'DISABLE NEXUS RDP'
 fi
 if { [ "$1" = remove ] || [ "$1" = upgrade ]; } && [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
+  systemctl stop nexus-setup.socket nexus-setup.service
   deb-systemd-invoke stop nexus-smb-guard.timer nexus-smb-guard.service \
     nexus-smb.service \
     nexus-disk-probe.timer nexus-disk-probe.service \
-    nexus-helper.service nexus-auth.service nexus-core.service \
-    nexus-recovery.service >/dev/null || true
+    nexus-helper.service >/dev/null || true
+  if [ "$1" = remove ]; then
+    systemctl disable nexus-setup.socket
+    deb-systemd-invoke stop nexus-auth.service nexus-core.service nexus-recovery.service >/dev/null || true
+  fi
 fi
 exit 0
 """
@@ -141,7 +151,7 @@ if command -v deb-systemd-helper >/dev/null 2>&1; then
     deb-systemd-helper mask nexus-core.service nexus-recovery.service >/dev/null || true
   fi
   if [ "$1" = purge ]; then
-    for unit in nexus-smb-guard.timer nexus-smb-guard.service \
+    for unit in nexus-setup.socket nexus-setup.service nexus-smb-guard.timer nexus-smb-guard.service \
       nexus-smb.service \
       nexus-disk-probe.timer nexus-disk-probe.service \
       nexus-helper.service nexus-auth.service nexus-core.service \
@@ -225,6 +235,13 @@ def assemble(components: Path, staging: Path, repo: Path, versions: dict[str, st
     else:
         put(staging, "usr/share/applications/nexus-console.desktop",
             (assets / "assets/nexus-console.desktop").read_bytes())
+    for source, target in (
+        ("nexus_setup_broker.py", "usr/lib/nexus-suite/nexus_setup_broker.py"),
+        ("nexus-setup.socket", "lib/systemd/system/nexus-setup.socket"),
+        ("nexus-setup.service", "lib/systemd/system/nexus-setup.service"),
+        ("nexus-auth-setup-client.conf", "lib/systemd/system/nexus-auth.service.d/90-nexus-setup-client.conf"),
+    ):
+        put(staging, target, (assets / "assets" / source).read_bytes())
     put(staging, "usr/bin/nexus-first-run",
         (assets / "assets/nexus-first-run").read_bytes(), 0o755)
     put(staging, "usr/share/applications/nexus-first-run.desktop",
@@ -255,9 +272,9 @@ Section: admin
 Priority: optional
 Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
-Depends: python3 (>= 3.11), openssl, systemd, init-system-helpers, xdg-utils, bash
-Recommends: firefox-esr | firefox, smartmontools
-Suggests: samba, samba-common-bin, acl, iproute2, util-linux, xrdp, xorgxrdp, xfce4, dbus-x11, xfonts-base
+Depends: python3 (>= 3.11), openssl, systemd, init-system-helpers, xdg-utils, bash, iproute2, passwd
+Recommends: firefox-esr | firefox
+Suggests: samba, samba-common-bin, acl, util-linux, xrdp, xorgxrdp, xfce4, dbus-x11, xfonts-base, smartmontools
 Provides: {provides}
 Conflicts: {conflicts}
 Replaces: {conflicts}
