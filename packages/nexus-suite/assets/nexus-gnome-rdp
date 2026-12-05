@@ -1,8 +1,9 @@
 #!/usr/bin/python3 -I
 """Native GNOME system remote login: explicit preparation, scoped LAN guard.
 
-GNOME owns its credentials and TLS configuration. No password is accepted here,
-stored in the Nexus journal, or passed to grdctl. Never adopt a running server.
+GNOME owns its credentials. Gateway passwords are accepted only via stdin,
+passed to grdctl via stdin, and never stored in the Nexus job journal.
+Never adopt a running server.
 """
 import argparse
 import hashlib
@@ -10,6 +11,7 @@ from importlib.util import module_from_spec, spec_from_file_location
 import ipaddress
 import json
 import os
+import pwd
 from pathlib import Path
 import re
 import stat
@@ -25,6 +27,8 @@ GRD = "gnome-remote-desktop.service"
 GUARD = "nexus-gnome-rdp-guard.timer"
 XRDP = ("xrdp.service", "xrdp-sesman.service", "nexus-rdp-lan.service")
 NFT = "/usr/sbin/nft"
+TLS_DIR = Path("/etc/nexus-auth/gnome-rdp")
+GRD_ACCOUNT = "gnome-remote-desktop"
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
 TABLE = "nexus_gnome_rdp"
 
@@ -50,9 +54,11 @@ def unit(name):
 
 def idle(name):
     value = unit(name)
-    return (value["ActiveState"] == "inactive" and value["UnitFileState"] not in
-            ("enabled", "enabled-runtime", "linked", "linked-runtime", "unknown") and
-            value["LoadState"] in ("loaded", "masked", "not-found"))
+    if value["LoadState"] == "not-found":
+        return value["ActiveState"] == "inactive"
+    return (value["ActiveState"] == "inactive" and value["UnitFileState"] in
+            ("disabled", "masked", "static", "indirect") and
+            value["LoadState"] in ("loaded", "masked"))
 
 
 def listeners():
@@ -67,7 +73,7 @@ def require_no_xrdp():
 def require_gnome():
     if not Path("/usr/bin/gnome-shell").is_file() or not Path("/usr/sbin/gdm3").is_file():
         raise Refused("Existing GNOME and GDM installation required; no desktop migration")
-    if unit("display-manager.service")["ActiveState"] != "active":
+    if unit("gdm3.service")["ActiveState"] != "active":
         raise Refused("GDM must already be running")
 
 
@@ -125,8 +131,10 @@ def add_table(policy):
 
 def dropin_text(policy):
     return ("[Unit]\nWants=network-online.target\nAfter=network-online.target nftables.service\n"
+            "Wants=nexus-gnome-rdp-guard.timer\n"
             "[Service]\nExecStartPre=+/usr/bin/nexus-gnome-rdp guard-start\n"
-            "IPAddressDeny=any\nIPAddressAllow=localhost " + policy["network"] + "\n")
+            "IPAddressDeny=any\nIPAddressAllow=localhost " + policy["network"] + "\n"
+            "SocketBindDeny=any\nSocketBindAllow=ipv4:tcp:3389\nSocketBindAllow=ipv6:tcp:3389\n")
 
 
 def read_private(path):
@@ -224,6 +232,9 @@ def guard_start():
         add_table(record["policy"])
     if table_hash() != record["table_hash"]:
         raise Refused("Native RDP firewall policy mismatch")
+    configured = native_status()
+    if configured["port"] != 3389 or not configured["credentials_configured"] or not configured["certificate_fingerprint"]:
+        raise Refused("Native RDP credentials, TLS or port not configured")
 
 
 def guard_check():
@@ -234,17 +245,95 @@ def guard_check():
         require_no_xrdp()
         if not table_exists() or table_hash() != record["table_hash"]:
             raise Refused("Native RDP firewall policy missing or changed")
+        if native_status()["port"] != 3389:
+            raise Refused("Native RDP port changed")
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         system("stop", GRD)
         raise Refused("Native RDP stopped because the LAN guard could not be verified")
 
 
-def native_status():
-    # grdctl status hides credentials unless --show-credentials is requested.
-    # Never return raw output or certificate/key paths to the browser.
-    result = command("/usr/bin/grdctl", "--system", "status")
+def grd(*args, input=None):
+    # GNOME 48 selects system mode when run as its dedicated account.
+    # This also avoids the --system pkexec wrapper's unreliable child exit code.
+    return command("/usr/sbin/runuser", "-u", GRD_ACCOUNT, "--", "/usr/bin/grdctl",
+                   *args, input=input)
+
+
+def parse_native_status(result):
+    # grdctl status hides credentials by default. Do not return the raw text.
     fingerprint = re.search(r"(?im)^\s*TLS fingerprint:\s*((?:[0-9a-f]{2}:){31}[0-9a-f]{2})\s*$", result)
-    return {"certificate_fingerprint": fingerprint[1].upper() if fingerprint else None}
+    port = re.search(r"(?m)^\s*Port:\s*(\d+)\s*$", result)
+    configured = bool(re.search(r"(?m)^\s*Username:\s*\(hidden\)\s*$", result) and
+                      re.search(r"(?m)^\s*Password:\s*\(hidden\)\s*$", result))
+    return {"certificate_fingerprint": fingerprint[1].upper() if fingerprint else None,
+            "port": int(port[1]) if port else None, "credentials_configured": configured}
+
+
+def native_status():
+    return parse_native_status(grd("status"))
+
+
+def credentials(raw):
+    if not isinstance(raw, dict) or set(raw) != {"gateway_user", "gateway_password"}:
+        raise Refused("Invalid gateway credential fields")
+    user, password = raw["gateway_user"], raw["gateway_password"]
+    if not isinstance(user, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{3,64}", user):
+        raise Refused("Invalid gateway username")
+    if (not isinstance(password, str) or not 14 <= len(password) <= 128 or
+            not password.isprintable() or not password.strip()):
+        raise Refused("Gateway password must contain 14–128 printable characters")
+    return user, password
+
+
+def ensure_tls(policy):
+    if native_status()["certificate_fingerprint"]:
+        return
+    # Generate a dedicated IP-SAN key as root in a private temporary directory;
+    # publish only read access for the GNOME system daemon. Never overwrite an
+    # existing key or native certificate silently.
+    if TLS_DIR.exists() or TLS_DIR.is_symlink():
+        raise Refused("Existing or partial Nexus GNOME TLS identity requires review")
+    gid = pwd.getpwnam(GRD_ACCOUNT).pw_gid
+    parent = TLS_DIR.parent.lstat()
+    if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != 0 or parent.st_mode & 0o022:
+        raise Refused("Unsafe TLS parent")
+    TLS_DIR.mkdir(mode=0o750)
+    os.chown(TLS_DIR, 0, gid)
+    with tempfile.TemporaryDirectory(dir=STATE) as tmp:
+        cert, key = Path(tmp) / "rdp.crt", Path(tmp) / "rdp.key"
+        address = str(ipaddress.IPv4Address(policy["address"]))
+        command("/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes",
+                "-days", "365", "-sha256", "-subj", "/CN=" + address,
+                "-addext", "subjectAltName=IP:" + address, "-keyout", str(key), "-out", str(cert),
+                timeout=30)
+        command("/usr/bin/openssl", "verify", "-CAfile", str(cert), "-verify_ip", address, str(cert))
+        for path in (cert, key):
+            target = TLS_DIR / path.name
+            atomic(target, path.read_text(), 0o640)
+            os.chown(target, 0, gid)
+        grd("rdp", "set-tls-key", str(TLS_DIR / "rdp.key"))
+        grd("rdp", "set-tls-cert", str(TLS_DIR / "rdp.crt"))
+
+
+def configure(raw):
+    user, password = credentials(raw)
+    require_gnome()
+    require_no_xrdp()
+    if not idle(GRD) or listeners():
+        raise Refused("Disable all RDP listeners before configuring gateway credentials")
+    record = marker()
+    if not table_exists() or table_hash() != record["table_hash"]:
+        raise Refused("LAN guard is not verified")
+    ensure_tls(record["policy"])
+    grd("rdp", "set-port", "3389")
+    # The username is not secret. Password is supplied only over stdin;
+    # never use the two-argument grdctl credential form.
+    grd("rdp", "set-credentials", user, input=password + "\n")
+    observed = native_status()
+    if not observed["certificate_fingerprint"] or not observed["credentials_configured"] or observed["port"] != 3389:
+        raise Refused("Gateway configuration not verified")
+    if not idle(GRD) or listeners():
+        raise Refused("Unexpected service startup during credential configuration")
 
 
 def enable():
@@ -256,7 +345,7 @@ def enable():
     if not native_status()["certificate_fingerprint"]:
         raise Refused("Configure the native GNOME Remote Login TLS identity and credentials locally first")
     try:
-        command("/usr/bin/grdctl", "--system", "rdp", "enable")
+        grd("rdp", "enable")
         system("enable", "--now", GRD)
         for _ in range(20):
             rows = listeners()
@@ -267,7 +356,7 @@ def enable():
         raise Refused("Native RDP listener not verified")
     except BaseException:
         system("disable", "--now", GRD)
-        command("/usr/bin/grdctl", "--system", "rdp", "disable")
+        grd("rdp", "disable")
         raise
 
 
@@ -280,7 +369,7 @@ def disable():
     if data.get("version") != 1:
         raise Refused("Invalid native RDP marker")
     system("disable", "--now", GRD)
-    command("/usr/bin/grdctl", "--system", "rdp", "disable")
+    grd("rdp", "disable")
     if unit(GRD)["ActiveState"] != "inactive":
         raise Refused("Native RDP shutdown not verified")
     # Retain the scoped guard and GNOME configuration for later re-enable.
@@ -290,7 +379,8 @@ def status():
     installed = Path("/usr/bin/grdctl").is_file()
     detail = {"gnome": Path("/usr/bin/gnome-shell").is_file() and Path("/usr/sbin/gdm3").is_file(),
               "installed": installed, "nft_available": Path(NFT).is_file(),
-              "prepared": False, "guard_verified": False, "state": "not_installed",
+              "prepared": False, "managed": MARKER.is_file(), "guard_verified": False, "state": "not_installed",
+              "credentials_configured": False, "port": None,
               "certificate_fingerprint": None, "lan_address": None, "lan_subnet": None,
               "client_login_verified": False}
     if not installed:
@@ -324,16 +414,21 @@ def status():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("install", "prepare", "enable", "disable", "status", "guard-start", "guard-check"))
+    parser.add_argument("action", choices=("install", "prepare", "configure", "enable", "disable", "status", "guard-start", "guard-check"))
     parser.add_argument("--confirm")
     args = parser.parse_args()
     if os.geteuid() != 0:
         parser.error("Local root required")
-    if args.action in ("install", "prepare", "enable", "disable") and args.confirm != args.action.upper() + " GNOME RDP":
+    if args.action in ("install", "prepare", "configure", "enable", "disable") and args.confirm != args.action.upper() + " GNOME RDP":
         parser.error("Explicit confirmation required")
     try:
         if args.action == "status":
             print(json.dumps(status()))
+        elif args.action == "configure":
+            raw = sys.stdin.read(4097)
+            if len(raw) > 4096:
+                raise Refused("Gateway credential request too large")
+            configure(json.loads(raw))
         else:
             {"install": install, "prepare": prepare, "enable": enable, "disable": disable,
              "guard-start": guard_start, "guard-check": guard_check}[args.action]()
