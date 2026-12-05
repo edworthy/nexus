@@ -198,7 +198,7 @@ function HostSnapshot({ metrics, message, owner, onDownload }: { metrics: HostTe
     {key:'uptime',name:'Uptime',icon:'clock',tone:'teal',label:uptime?.status==='available'?durationText(uptime.seconds):'Unavailable',note:'Since last OS boot',value:null}
   );
   return <Tile className="telemetry-panel glass-host-panel"><div className="tile-title host-heading"><span><Icon name="server"/> Live host readings</span><span className="tag">{valid?'Linux · Latest sample':'No verified sample'}</span></div>
-    {message ? <div className="error-note" role="status"><Icon name="alert" size={16}/><span>{message} Check <code>sudo nexus-doctor core-check</code> on the server.</span></div> : null}
+    {message ? <div className="error-note" role="status"><Icon name="alert" size={16}/><span><span>{message}</span> Check <code>sudo nexus-doctor core-check</code> on the server.</span></div> : null}
     <div className="host-identity"><div className="host-identity-icon"><Icon name="server" size={24}/></div><div><strong>{machine||'Nexus host'}</strong><p>{valid ? `${metrics.system?.os || 'OS unavailable'}${metrics.system?.debian_version?' · Release '+metrics.system.debian_version:''} · Kernel ${metrics.system?.kernel || 'unavailable'} · ${metrics.system?.architecture || 'architecture unknown'}` : 'Operating system details unavailable'}</p></div></div>
     <div className="telemetry-grid host-card-grid" aria-label="Live host telemetry">{cards.map(card=>{
       const path=card.value!==null?trendPath(history,card.key):'';
