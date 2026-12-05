@@ -339,10 +339,14 @@ describe('B015 Linux UrBackup first file backup',()=>{
       {target:{value:'backupoperator'}});
     fireEvent.change(screen.getByLabelText('Backup-start password (one-time)'),
       {target:{value:'one-time-start-secret'}});
-    fireEvent.change(screen.getByLabelText('Type START LINUX FILE BACKUP to confirm'),
-      {target:{value:'START LINUX FILE BACKUP'}});
+    const typedConfirmation=screen.getByLabelText('Type START LINUX FILE BACKUP to confirm');
+    fireEvent.change(typedConfirmation,{target:{value:'START LINUX FILE BACKUP'}});
     expect(submit.disabled).toBe(true);
+    // Exact phrase is insufficient without the Linux-client attestation.
+    fireEvent.change(typedConfirmation,{target:{value:'START LINUX IMAGE BACKUP'}});
     fireEvent.click(confirmLinux);
+    expect(submit.disabled).toBe(true);
+    fireEvent.change(typedConfirmation,{target:{value:'START LINUX FILE BACKUP'}});
     expect(submit.disabled).toBe(false);
     fireEvent.click(submit);
     expect(await screen.findByText(/UrBackup accepted the full-file backup request/)).toBeTruthy();
