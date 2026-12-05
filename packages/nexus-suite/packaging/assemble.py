@@ -155,6 +155,7 @@ if [ "$1" = configure ]; then
   fi
   echo 'Nexus installed. Run sudo nexus-doctor to inspect actual access and clock health.'
   echo 'Owner enrolment: sudo nexus-suite-setup (one-time local code).'
+  echo 'Default server power policy blocks systemd sleep; inspect with sudo nexus-power status.'
 fi
 exit 0
 """
@@ -276,6 +277,7 @@ def assemble(components: Path, staging: Path, repo: Path, versions: dict[str, st
             (assets / "assets/nexus-console.desktop").read_bytes())
     for source, target in (
         ("nexus_setup_broker.py", "usr/lib/nexus-suite/nexus_setup_broker.py"),
+        ("40-nexus-server.conf", "usr/lib/systemd/sleep.conf.d/40-nexus-server.conf"),
         ("nexus-lan-recovery.service", "lib/systemd/system/nexus-lan-recovery.service"),
         ("nexus-lan-recovery.timer", "lib/systemd/system/nexus-lan-recovery.timer"),
         ("nexus_http_redirect.py", "usr/lib/nexus-suite/nexus_http_redirect.py"),
@@ -295,6 +297,8 @@ def assemble(components: Path, staging: Path, repo: Path, versions: dict[str, st
         (assets / "assets/nexus-first-run.desktop").read_bytes())
     put(staging, "usr/bin/nexus-gnome-rdp",
         (assets / "assets/nexus-gnome-rdp").read_bytes(), 0o755)
+    put(staging, "usr/bin/nexus-power",
+        (assets / "assets/nexus-power").read_bytes(), 0o755)
     put(staging, "usr/bin/nexus-doctor",
         (assets / "assets/nexus-doctor").read_bytes(), 0o755)
     put(staging, "usr/bin/nexus-rdp",
@@ -324,7 +328,7 @@ Priority: optional
 Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
 Depends: python3 (>= 3.11), openssl, systemd, init-system-helpers, xdg-utils, bash, iproute2, passwd, systemd-timesyncd | time-daemon, util-linux-extra, ca-certificates
-Recommends: firefox-esr | firefox, avahi-daemon, libnss-mdns
+Recommends: firefox-esr | firefox, avahi-daemon, libnss-mdns, ethtool
 Suggests: samba, samba-common-bin, acl, util-linux, xrdp, xorgxrdp, xfce4, dbus-x11, xfonts-base, smartmontools, gnome-remote-desktop, nftables
 Provides: {provides}
 Conflicts: {conflicts}
