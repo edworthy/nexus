@@ -58,6 +58,9 @@ REQUIRED_FILES = {
     "usr/bin/nexus-suite-setup",
     "usr/bin/nexus-first-run",
     "usr/bin/nexus-rdp",
+    "usr/bin/nexus-doctor",
+    "lib/systemd/system/nexus-lan-recovery.service",
+    "lib/systemd/system/nexus-lan-recovery.timer",
     "usr/bin/nexus-gnome-rdp",
     "lib/systemd/system/nexus-gnome-rdp-guard.service",
     "lib/systemd/system/nexus-gnome-rdp-guard.timer",
@@ -105,14 +108,14 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
     if output("dpkg-deb", "-f", str(package), "Architecture").decode().strip() != "all":
         raise ValueError("Expected architecture-independent package")
     deps = output("dpkg-deb", "-f", str(package), "Depends").decode()
-    if "python3" not in deps or "openssl" not in deps:
+    if not all(dep in deps for dep in ("python3", "openssl", "systemd-timesyncd | time-daemon", "util-linux-extra", "ca-certificates")):
         raise ValueError("Missing required runtime dependencies")
     # Browser is a recommendation, not a hard runtime dependency: Firefox
     # ESR is in Debian 13 and Ubuntu's supported Firefox uses the snap package.
     if "firefox-esr" in deps or "firefox" in deps:
         raise ValueError("Firefox must not block headless or Ubuntu installation")
     recommends = output("dpkg-deb", "-f", str(package), "Recommends").decode()
-    if "avahi-daemon" not in recommends or "avahi-daemon" in deps:
+    if not all(name in recommends and name not in deps for name in ("avahi-daemon", "libnss-mdns")):
         raise ValueError("LAN name discovery must remain a recommendation")
     if "firefox-esr | firefox" not in recommends:
         raise ValueError("Expected Debian ESR or Ubuntu Firefox recommendation")
@@ -165,7 +168,7 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
         raise ValueError("First-run setup must recover local read-only services after modular replacement")
     if data["usr/bin/nexus-suite-setup"][0].mode & 0o111 == 0:
         raise ValueError("Setup helper not executable")
-    for name in ("usr/bin/nexus-first-run", "usr/bin/nexus-gnome-rdp", "usr/bin/nexus-rdp", "usr/lib/nexus-suite/nexus-rdp-session"):
+    for name in ("usr/bin/nexus-first-run", "usr/bin/nexus-doctor", "usr/bin/nexus-gnome-rdp", "usr/bin/nexus-rdp", "usr/lib/nexus-suite/nexus-rdp-session"):
         if not data[name][0].mode & 0o111:
             raise ValueError("Missing executable setup/RDP asset: " + name)
     if "--browser" not in setup or "exec /usr/bin/nexus-auth-setup" not in setup:
@@ -221,7 +224,14 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
         raise ValueError("Active Auth upgrade restart missing")
     if "deb-systemd-invoke start nexus-setup.socket" in post and "if systemctl is-enabled --quiet nexus-setup.socket; then" not in post:
         raise ValueError("Setup socket cannot auto-start without previous explicit enablement")
-    for bad in ("deb-systemd-invoke start nexus-auth", "systemctl enable --now",
+    if "--auto-default" not in post or "if systemctl is-enabled --quiet nexus-auth.service; then" not in post:
+        raise ValueError("Missing safe first-install LAN startup and enabled service restoration")
+    if "deb-systemd-invoke start nexus-lan-recovery.timer" not in post:
+        raise ValueError("Missing enabled service recovery timer startup")
+    recovery = data["lib/systemd/system/nexus-lan-recovery.service"][1].decode()
+    if "ExecStart=/usr/bin/nexus-doctor recover --quiet" not in recovery:
+        raise ValueError("Recovery timer must use fixed allowlisted doctor command")
+    for bad in ("systemctl enable --now",
                 "start nexus-helper", "start nexus-disk-probe", "nexus-rdp", "nexus-gnome-rdp", "gnome-remote-desktop.service", "xrdp.service", "rm -rf",
                 "mkfs.", "wipefs", "parted "):
         if bad in post:
@@ -247,9 +257,8 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
         "sha256": hashlib.sha256(package.read_bytes()).hexdigest(),
         "modules": versions,
         "firefox_homepage": hp["URL"],
-        "auto_services": ["nexus-core.service", "nexus-recovery.service"],
-        "opt_in_services": ["nexus-auth.service", "nexus-helper.service",
-                            "nexus-disk-probe.timer", "nexus-setup.socket"],
+        "auto_services": ["nexus-core.service", "nexus-recovery.service", "nexus-auth.service", "nexus-setup.socket", "nexus-lan-recovery.timer"],
+        "opt_in_services": ["nexus-helper.service", "nexus-disk-probe.timer", "nexus-rdp-lan.service", "gnome-remote-desktop.service"],
         "ready_for_production": False,
     }
 
