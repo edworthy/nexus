@@ -77,6 +77,8 @@ jobs:
               test -f /usr/lib/nexus-auth/nexus_lan.py
               test -f /usr/lib/nexus-suite/nexus_setup_broker.py
               test -f /lib/systemd/system/nexus-setup.socket
+              test -f /lib/systemd/system/nexus-rdp-lan.service
+              test ! -e /etc/nexus-auth/rdp-lan.json
               test ! -e /etc/nexus-auth/lan.json
               test ! -e /var/lib/nexus-setup
               test ! -S /run/nexus-setup.sock
