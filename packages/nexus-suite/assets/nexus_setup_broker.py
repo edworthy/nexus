@@ -5,6 +5,7 @@ Only the running Auth service process may connect. Auth enforces the owner,
 same-origin, CSRF and password checks. No arbitrary commands or storage writes.
 """
 import ipaddress
+from importlib.util import module_from_spec, spec_from_file_location
 import json
 import os
 from pathlib import Path
@@ -154,13 +155,25 @@ def observe_hardware():
         return {"ok": False, "error": "hardware_observation_unavailable"}
 
 
+def observe_service_status():
+    # Fixed read-only fallback for Core's restricted D-Bus environment.
+    # The caller cannot choose units, paths or systemctl operations.
+    try:
+        spec = spec_from_file_location("_nexus_service_state", "/usr/lib/nexus-core/nexus_service_state.py")
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return {"ok": True, "services": module.observe(timeout=1.0)}
+    except (OSError, ValueError, ImportError):
+        return {"ok": False, "error": "service_observation_unavailable"}
+
+
 def validate_request(raw):
     if not isinstance(raw, dict) or set(raw) != {"action", "arguments", "confirm"}:
         raise Refused("invalid_request")
     action, args, confirm = raw["action"], raw["arguments"], raw["confirm"]
     if not isinstance(action, str) or not isinstance(args, dict) or not isinstance(confirm, str):
         raise Refused("invalid_request")
-    if action in ("status", "hardware-status") and args == {} and confirm == "":
+    if action in ("status", "hardware-status", "service-status") and args == {} and confirm == "":
         return action, args
     if action not in ACTIONS or set(args) != ACTIONS[action] or confirm != action.upper():
         raise Refused("invalid_action_or_confirmation")
@@ -347,6 +360,8 @@ class Controller:
             return self.status()
         if action == "hardware-status":
             return observe_hardware()
+        if action == "service-status":
+            return observe_service_status()
         with self.lock:
             if self.progress["job"] and self.progress["job"]["state"] == "running":
                 return {"ok": False, "error": "another_job_running"}
