@@ -158,7 +158,13 @@ function UrBackupDiscoveryPanel() {
         observation.backup_engine_integrated===false &&
         observation.backup_repository_verified===false &&
         observation.client_backups_verified===false &&
-        observation.restore_verified===false && observation.privileged_actions===false;
+        observation.restore_verified===false && observation.privileged_actions===false &&
+        observation.local_web_port?.host==='127.0.0.1' &&
+        observation.local_web_port.port===55414 &&
+        observation.local_web_port.service_identity_verified===false &&
+        observation.local_web_port.client_status_read===false &&
+        observation.local_web_port.transport==='tcp_connect_only' &&
+        ['not_checked','not_reachable','reachable_unverified'].includes(observation.local_web_port.status);
       setReport(valid?observation:null);setError(!valid);
     }).catch(()=>{if(live){setReport(null);setError(true);}});
     return()=>{live=false;};
