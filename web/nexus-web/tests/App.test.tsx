@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within, cleanup } from '@testing-library/react';
 import App from '../src/App';
-import { api, ApiError, type Me, type HostTelemetry, type NetworkLive, type NetworkHistory, type BackupTargets, type SmbServiceStatus, type DiskInventory } from '../src/api';
+import { api, ApiError, type Me, type HostTelemetry, type NetworkLive, type NetworkHistory, type BackupTargets, type SmbServiceStatus, type DiskInventory, type UrBackupStatus } from '../src/api';
 
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 const owner:Me={username:'TestOwner',role:'owner',csrf:'test-csrf',expires:1796220000};
@@ -47,6 +47,14 @@ const smbSample:SmbServiceStatus={
     active:false,privileged_actions:false,note:'No inactive preview files are present.'},
   note:'Service state alone is not proof of safe SMB access'
 };
+const urbackupSample:UrBackupStatus={
+  api_version:'v1',source:'local_dpkg_systemd_read_only',scope:'nexus_host_only',
+  data_simulated:false,package:'urbackup-server',package_status:'installed',
+  service_unit:'urbackupsrv.service',service_status:'active',service_active:true,
+  service_enabled:null,backup_engine_integrated:false,backup_repository_verified:false,
+  client_backups_verified:false,restore_verified:false,privileged_actions:false,
+  note:'Local package and unit observations only.'
+};
 const diskSample:DiskInventory={api_version:'v1',source:'linux_sysfs_read_only',scope:'nexus_host_block_devices_only',data_simulated:false,
   status:'available',sampled_at:'2026-12-05T17:00:00Z',device_count:1,inventory_truncated:false,
   smart_monitoring:'enabled',filesystem_detection:'udev_metadata_read_only',mount_scope:'nexus_core_service_namespace',
@@ -64,6 +72,7 @@ function loggedIn(me:Me=owner){
   vi.spyOn(api,'networkHistory').mockResolvedValue(historySample);
   vi.spyOn(api,'backupTargets').mockResolvedValue(targetSample);
   vi.spyOn(api,'smbStatus').mockResolvedValue(smbSample);
+  vi.spyOn(api,'urbackupStatus').mockResolvedValue(urbackupSample);
   vi.spyOn(api,'capabilities').mockResolvedValue({api_version:'v1',data:[
     {id:'core',name:'Nexus Core',state:'ready_local_api',description:'Test core',actions_enabled:false,data_verified:true},
     {id:'recovery',name:'Network Recovery',state:'detected_unverified',description:'Not proven',actions_enabled:false,data_verified:false},
@@ -71,6 +80,26 @@ function loggedIn(me:Me=owner){
     {id:'storage',name:'Drive Extender',state:'not_integrated',description:'Not yet',actions_enabled:false,data_verified:false}
   ]});
 }
+describe('B012 UrBackup observation panel',()=>{
+  it('shows a detected service without claiming a functioning backup',async()=>{
+    loggedIn();
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    expect(await screen.findByText('UrBackup server detection')).toBeTruthy();
+    expect(await screen.findByText('Installed (observed)')).toBeTruthy();
+    expect(screen.getByText('Running (observed)')).toBeTruthy();
+    expect(screen.getByText(/No backup configuration, clients or completed restores have been verified/)).toBeTruthy();
+    expect(screen.queryByText('Backups complete')).toBeNull();
+  });
+  it('does not infer UrBackup installed state when the read-only API fails',async()=>{
+    loggedIn();
+    vi.mocked(api.urbackupStatus).mockRejectedValue(new Error('offline'));
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    expect(await screen.findByText(/UrBackup status unavailable; no installed or running service is inferred/)).toBeTruthy();
+    expect(screen.queryByText('Installed (observed)')).toBeNull();
+  });
+});
 describe('connected Glass Console',()=>{
   it('never treats an unconfigured first-run server as a signed-in user',async()=>{
     vi.spyOn(api,'status').mockResolvedValue({setup_required:true,https:true,remote_access:false});
