@@ -30,7 +30,7 @@ def manifest() -> dict[str, str]:
 class Alpha348LinuxBackupIntegration(unittest.TestCase):
     def test_versions_and_web_auth_dependency_match(self):
         values = manifest()
-        self.assertRegex(values["NEXUS_SUITE_VERSION"], r"^0\.1\.0~alpha3-(48|[5-9]\d|\d{3,})$")
+        self.assertRegex(values["NEXUS_SUITE_VERSION"], r"^0\.1\.0~alpha3-(4[89]|[5-9]\d|\d{3,})$")
         for key, minimum in (("NEXUS_AUTH_VERSION", 25),
                              ("NEXUS_WEB_VERSION", 35)):
             match = re.fullmatch(r"0\.1\.0-(\d+)", values[key])
