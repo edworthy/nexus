@@ -40,13 +40,15 @@ cat > "$TMP/lib/systemd/system/nexus-auth.service" <<'EOF'
 [Unit]
 Description=Project Nexus local HTTPS authentication gateway (B006 pre-alpha)
 Documentation=https://github.com/edworthy/nexus/blob/main/services/nexus-auth/README.md
-After=network.target
+After=network.target time-set.target
+
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 ExecStart=/usr/bin/python3 -I /usr/lib/nexus-auth/nexus_auth.py --config /etc/nexus-auth/config.json
 Restart=on-failure
-RestartSec=3s
+RestartSec=30s
 DynamicUser=yes
 StateDirectory=nexus-auth
 StateDirectoryMode=0700
