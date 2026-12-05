@@ -208,8 +208,9 @@ describe('B012 one-time authenticated client inventory',()=>{
     fireEvent.change(screen.getByLabelText('UrBackup password (one-time)'),{target:{value:'temporary-secret'}});
     fireEvent.click(screen.getByRole('button',{name:'Read backup client status'}));
     expect(await screen.findByText('2 UrBackup clients reported')).toBeTruthy();
-    expect(await screen.findByText('Laptop Alpha')).toBeTruthy();
-    expect(screen.getByText('Desktop Beta')).toBeTruthy();
+    const listed = screen.getByLabelText('UrBackup client status observations');
+    expect(within(listed).getByText('Laptop Alpha')).toBeTruthy();
+    expect(within(listed).getByText('Desktop Beta')).toBeTruthy();
     expect(lookup).toHaveBeenCalledWith('test-csrf','statususer','temporary-secret');
     expect((screen.getByLabelText('UrBackup password (one-time)') as HTMLInputElement).value).toBe('');
     expect(screen.getByText(/not independent verification of file integrity/)).toBeTruthy();
