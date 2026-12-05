@@ -366,11 +366,15 @@ class Store:
                 self._event(db, 'password_changed', user['username'], user['username'])
 
 
-def _certificate(directory, lan_address=None):
+def _certificate(directory, lan_address=None, dns_names=()):
     if lan_address is not None:
         lan_address = str(ipaddress.IPv4Address(lan_address))
     subject = '/CN=' + (lan_address or 'localhost')
     san = 'subjectAltName=IP:' + lan_address if lan_address else 'subjectAltName=DNS:localhost,IP:127.0.0.1'
+    if dns_names:
+        if lan_address is None or tuple(dns_names) != lan_module().hostname_aliases():
+            raise AuthError('Invalid LAN hostname certificate names')
+        san += ''.join(',DNS:' + name for name in dns_names)
     cert, key = directory / 'https.crt', directory / 'https.key'
     if cert.exists() != key.exists():
         raise AuthError('TLS key or certificate missing; refusing partial overwrite')
@@ -401,6 +405,12 @@ def _certificate(directory, lan_address=None):
                                capture_output=True, check=False, timeout=10)
         if check.returncode:
             raise AuthError('LAN certificate address mismatch')
+    for name in dns_names:
+        check = subprocess.run(['/usr/bin/openssl', 'verify', '-CAfile', str(cert),
+                                '-verify_hostname', name, str(cert)], capture_output=True,
+                               check=False, timeout=10)
+        if check.returncode:
+            raise AuthError('LAN certificate hostname mismatch')
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.options |= ssl.OP_NO_COMPRESSION
@@ -583,7 +593,7 @@ def broker_request(payload):
     if len(raw) > 8192:
         raise AuthError('setup_request_too_large')
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-        conn.settimeout(20)
+        conn.settimeout(35)
         conn.connect('/run/nexus-setup.sock')
         conn.sendall(raw)
         with conn.makefile('rb') as reply:
@@ -596,7 +606,7 @@ def broker_request(payload):
     return result
 
 
-def make_server(config, store, *, tls_context, lan_policy=None):
+def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
     host = config['bind_host']
     if tls_context is None or (lan_policy is None and host != '127.0.0.1') or (
             lan_policy is not None and host != lan_policy.get('address')):
@@ -771,7 +781,8 @@ def make_server(config, store, *, tls_context, lan_policy=None):
                 if set(payload) != {'action', 'arguments', 'confirm', 'current_password'} or not isinstance(payload['action'], str):
                     return self.respond(400, {'error': 'invalid_fields'})
                 if payload['action'] not in {'hostname', 'network-review', 'backup-review', 'rdp-install', 'rdp-enable',
-                                              'rdp-disable', 'smart-install', 'smart-enable', 'smart-disable', 'finish'}:
+                                              'rdp-disable', 'gnome-rdp-install', 'gnome-rdp-prepare', 'gnome-rdp-enable',
+                                              'gnome-rdp-disable', 'smart-install', 'smart-enable', 'smart-disable', 'finish'}:
                     return self.respond(400, {'error': 'invalid_action'})
                 if payload['action'] not in {'network-review', 'backup-review', 'finish'}:
                     try:
@@ -807,16 +818,16 @@ def make_server(config, store, *, tls_context, lan_policy=None):
             return self.respond(405, {'error': 'action_not_permitted'})
 
         def dispatch(self, method, *, head=False):
-            host = self.headers.get('Host', '')
+            host = self.headers.get('Host', '').lower()
             if not allowed_peer(self.client_address[0]):
                 return self.respond(403, {'error': 'invalid_peer'}, head=head)
             allowed = ({'localhost', '127.0.0.1', f'localhost:{port}', f'127.0.0.1:{port}'}
-                       if lan_policy is None else {f'{lan_policy["address"]}:{port}'})
+                       if lan_policy is None else {f'{name}:{port}' for name in (lan_policy['address'], *lan_names)})
             if host not in allowed:
                 return self.respond(403, {'error': 'invalid_host'}, head=head)
             origin = self.headers.get('Origin')
             allowed_origins = ({f'https://localhost:{port}', f'https://127.0.0.1:{port}'}
-                               if lan_policy is None else {f'https://{lan_policy["address"]}:{port}'})
+                               if lan_policy is None else {'https://' + host})
             if ((origin and origin not in allowed_origins) or
                     (lan_policy is not None and method == 'POST' and origin not in allowed_origins)):
                 return self.respond(403, {'error': 'invalid_origin'}, head=head)
@@ -971,8 +982,22 @@ def main(argv=None):
             if policy:
                 lan_dir = private_dir(state.dir / ('lan-' + policy['address']))
                 lan_tls = _certificate(lan_dir, policy['address'])
+                names = lan_module().hostname_aliases()
+                if names:
+                    try:
+                        # Keep the existing IP certificate unchanged. Hostname
+                        # connections receive a separate, exact-SAN SNI identity.
+                        name_dir = private_dir(state.dir / ('lan-' + policy['address'] + '-' + names[0]))
+                        named_tls = _certificate(name_dir, policy['address'], names)
+                        def select_name(connection, server_name, _context):
+                            if server_name and server_name.lower() in names:
+                                connection.context = named_tls
+                        lan_tls.set_servername_callback(select_name)
+                    except (ValueError, OSError, subprocess.SubprocessError, ssl.SSLError):
+                        LOG.warning('Hostname TLS identity unavailable; IP console retained.')
+                        names = ()
                 servers.append(make_server({**cfg, 'bind_host': policy['address']}, state,
-                                           tls_context=lan_tls, lan_policy=policy))
+                                           tls_context=lan_tls, lan_policy=policy, lan_names=names))
                 LOG.info('Explicit private LAN HTTPS listener active.')
         except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError, ssl.SSLError):
             LOG.warning('LAN listener refused; local console remains available.')

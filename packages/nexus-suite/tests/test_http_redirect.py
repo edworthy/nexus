@@ -24,6 +24,15 @@ class RedirectTests(unittest.TestCase):
             self.assertIsNone(redirect.redirect_target(POLICY, 8768, host, "/", "GET"))
         self.assertEqual(redirect.redirect_target(POLICY, 8768, POLICY["address"] + ":80", "/", "GET"), TARGET)
 
+    def test_hostname_and_local_redirect(self):
+        names = ("nexus", "nexus.local")
+        for host in ("nexus", "NEXUS", "nexus.local:80"):
+            name = host.lower().split(":")[0]
+            self.assertEqual(redirect.redirect_target(POLICY, 8768, host, "/?utm_source=chatgpt.com", "GET", names),
+                             f"https://{name}:8768/console/")
+        for host in ("evil.local", "nexus.example.com", "nexus.local:8768"):
+            self.assertIsNone(redirect.redirect_target(POLICY, 8768, host, "/", "GET", names))
+
     def test_no_http_api_or_writes(self):
         for path in ("/api/v1/auth/login", "/api/v1/auth/status", "/console/assets/app.js"):
             self.assertIsNone(redirect.redirect_target(POLICY, 8768, POLICY["address"], path, "GET"))

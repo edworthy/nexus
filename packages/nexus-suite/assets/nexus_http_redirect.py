@@ -16,18 +16,21 @@ CONFIG = Path("/etc/nexus-auth/config.json")
 MAX_CLIENTS = 16
 
 
-def redirect_target(policy, port, host, path, method):
+def redirect_target(policy, port, host, path, method, names=()):
     address = str(ipaddress.IPv4Address(policy["address"]))
     if type(port) is not int or not 1024 <= port <= 65535:
         raise ValueError("Invalid HTTPS port")
-    if host not in (address, address + ":80"):
+    targets = {name: name for name in (address, *names)}
+    targets.update({name + ":80": name for name in (address, *names)})
+    destination = targets.get(host.lower())
+    if destination is None:
         return None
     if method not in ("GET", "HEAD") or not path.startswith("/") or path.startswith("//"):
         return None
     parsed = urlsplit(path)
     if parsed.scheme or parsed.netloc or parsed.fragment or parsed.path not in ("/", "/console", "/console/"):
         return None
-    return f"https://{address}:{port}/console/"
+    return f"https://{destination}:{port}/console/"
 
 
 def load_policy():
@@ -48,7 +51,7 @@ def make_server(module, policy, port, *, http_port=80):
             try:
                 if (module.peer_allowed(policy, self.client_address[0]) and
                         module.read_policy() == policy):
-                    target = redirect_target(policy, port, self.headers.get("Host", ""), self.path, method)
+                    target = redirect_target(policy, port, self.headers.get("Host", ""), self.path, method, module.hostname_aliases())
             except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
                 pass
             self.send_response(303 if target else 403)

@@ -131,3 +131,7 @@ Run Nexus Setup once after installation. It automatically selects an unambiguous
 After setup, http://SERVER-IP/ redirects to the selected LAN HTTPS Glass address at port 8768. Only GET/HEAD navigation is served on port 80, with no login, proxy or API. Existing LAN policy and TLS identity are preserved; a port 80 conflict does not stop HTTPS. The package normalises staging directory modes and audits /etc/nexus-auth as root:root 0755. The launcher also repairs this one package-owned directory, refuses symlinks, and prints the underlying LAN policy error.
 
 The browser must trust the local HTTPS certificate; see [LAN redirect, certificate and GNOME RDP](../../docs/ALPHA3_18_ACCESS.md). GNOME Remote Desktop is a separate optional package and must not run on port 3389 concurrently with managed xrdp. Native GNOME integration is not managed by Glass yet.
+
+## alpha3-19 hostname and GNOME Remote Login
+
+After setup, use http://HOSTNAME/ or http://HOSTNAME.local/ on the selected private LAN. The bare name requires local DNS; .local uses mDNS (avahi-daemon recommended). IP recovery remains available. A separate exact-SAN hostname certificate is selected through SNI; verify and trust it independently. Glass detects GNOME/GDM and offers a separate opt-in native Remote Login provider with observed status, preparation and service controls. Native credentials/TLS remain in GNOME; a scoped nftables guard requires explicit approval. See [alpha3-19 hostname and GNOME guide](../../docs/ALPHA3_19_HOSTNAMES_GNOME.md). This is an unvalidated source candidate.

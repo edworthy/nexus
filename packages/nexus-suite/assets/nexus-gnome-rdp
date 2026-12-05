@@ -1,0 +1,384 @@
+#!/usr/bin/python3 -I
+"""Native GNOME system remote login: explicit preparation, scoped LAN guard.
+
+GNOME owns its credentials and TLS. No password is accepted by this
+controller. Never adopt a running server.
+"""
+import argparse
+import hashlib
+from importlib.util import module_from_spec, spec_from_file_location
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+STATE = Path("/var/lib/nexus-gnome-rdp")
+MARKER = STATE / "policy.json"
+DROPIN = Path("/etc/systemd/system/gnome-remote-desktop.service.d/90-nexus-lan.conf")
+GRD = "gnome-remote-desktop.service"
+GUARD = "nexus-gnome-rdp-guard.timer"
+XRDP = ("xrdp.service", "xrdp-sesman.service", "nexus-rdp-lan.service")
+NFT = "/usr/sbin/nft"
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+TABLE = "nexus_gnome_rdp"
+
+
+class Refused(ValueError):
+    pass
+
+
+def command(*argv, timeout=10, input=None):
+    return subprocess.run(argv, env=ENV, text=True, input=input,
+                          capture_output=True, check=True, timeout=timeout).stdout
+
+
+def system(*args):
+    return command("/usr/bin/systemctl", *args)
+
+
+def unit(name):
+    raw = system("show", "-p", "LoadState", "-p", "ActiveState", "-p", "UnitFileState", name)
+    fields = dict(line.split("=", 1) for line in raw.splitlines() if "=" in line)
+    return {k: fields.get(k, "unknown") for k in ("LoadState", "ActiveState", "UnitFileState")}
+
+
+def idle(name):
+    value = unit(name)
+    if value["LoadState"] == "not-found":
+        return value["ActiveState"] == "inactive"
+    return (value["ActiveState"] == "inactive" and value["UnitFileState"] in
+            ("disabled", "masked", "static", "indirect") and
+            value["LoadState"] in ("loaded", "masked"))
+
+
+def listeners():
+    return command("/usr/bin/ss", "-H", "-ltnp", "sport = :3389").splitlines()
+
+
+def sharing_listeners():
+    return command("/usr/bin/ss", "-H", "-ltnp", "sport = :3390").splitlines()
+
+
+def require_no_xrdp():
+    if not all(idle(name) for name in XRDP):
+        raise Refused("Disable the existing xrdp profile before preparing GNOME remote login")
+
+
+def require_gnome():
+    if not Path("/usr/bin/gnome-shell").is_file() or not Path("/usr/sbin/gdm3").is_file():
+        raise Refused("Existing GNOME and GDM installation required; no desktop migration")
+    if not any(unit(name)["ActiveState"] == "active" for name in ("gdm3.service", "gdm.service")):
+        raise Refused("GDM must already be running")
+
+
+def lan():
+    spec = spec_from_file_location("_nexus_grd_lan", "/usr/lib/nexus-auth/nexus_lan.py")
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    result = module.read_policy()
+    if not result:
+        raise Refused("Native remote login requires an approved private LAN")
+    return result
+
+
+def rules(policy):
+    """Only TCP/UDP 3389, no global flush or change to existing firewall rules."""
+    interface = policy["interface"]
+    if not isinstance(interface, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,15}", interface):
+        raise Refused("Unsupported management interface")
+    address = ipaddress.IPv4Address(policy["address"])
+    network = ipaddress.IPv4Network(policy["network"])
+    private = [ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
+    if not 16 <= network.prefixlen <= 30 or address not in network or not any(network.subnet_of(n) for n in private):
+        raise Refused("Invalid private LAN")
+    return f"""table inet {TABLE} {{
+ chain input {{
+  type filter hook input priority -150; policy accept;
+  iifname "lo" tcp dport 3389 accept
+  iifname "{interface}" ip saddr {network} ip daddr {address} tcp dport 3389 accept
+  tcp dport 3389 drop
+  udp dport 3389 drop
+ }}
+}}
+"""
+
+
+def table_exists():
+    raw = json.loads(command(NFT, "-j", "list", "tables"))
+    return any(item.get("table", {}).get("family") == "inet" and
+               item.get("table", {}).get("name") == TABLE for item in raw["nftables"])
+
+
+def table_hash():
+    raw = command(NFT, "-s", "list", "table", "inet", TABLE)
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def add_table(policy):
+    if table_exists():
+        raise Refused("Existing Nexus GNOME firewall table requires review")
+    script = rules(policy)
+    command(NFT, "-c", "-f", "-", input=script)
+    command(NFT, "-f", "-", input=script)
+    return table_hash()
+
+
+def dropin_text(policy):
+    return ("[Unit]\nWants=network-online.target\nAfter=network-online.target nftables.service\n"
+            "Wants=nexus-gnome-rdp-guard.timer\n"
+            "[Service]\nExecStartPre=+/usr/bin/nexus-gnome-rdp guard-start\n"
+            "IPAddressDeny=any\nIPAddressAllow=localhost " + policy["network"] + "\n"
+            "SocketBindDeny=any\nSocketBindAllow=ipv4:tcp:3389\nSocketBindAllow=ipv6:tcp:3389\n")
+
+
+def read_private(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "r") as f:
+        info = os.fstat(f.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1 or info.st_mode & 0o022:
+            raise Refused("Untrusted native RDP configuration")
+        return f.read(16385)
+
+
+def marker():
+    info = STATE.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+        raise Refused("Untrusted native RDP state")
+    data = json.loads(read_private(MARKER))
+    if set(data) != {"version", "policy", "table_hash"} or data["version"] != 1:
+        raise Refused("Invalid native RDP policy")
+    if data["policy"] != lan() or read_private(DROPIN) != dropin_text(data["policy"]):
+        raise Refused("LAN or service policy changed; local review required")
+    return data
+
+
+def atomic(path, content, mode):
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=".nexus-")
+    try:
+        with os.fdopen(fd, "w") as f:
+            os.fchmod(f.fileno(), mode)
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(name, path)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
+def require_debian():
+    values = dict(line.split("=", 1) for line in Path("/etc/os-release").read_text().splitlines() if "=" in line)
+    if values.get("ID", "").strip('"') != "debian" or values.get("VERSION_ID", "").strip('"') != "13":
+        raise Refused("Native profile currently requires Debian 13")
+
+
+def install():
+    require_debian()
+    require_gnome()
+    require_no_xrdp()
+    if Path("/usr/bin/grdctl").is_file():
+        raise Refused("GNOME Remote Desktop already installed; use Prepare")
+    if unit(GRD)["LoadState"] != "not-found" or listeners() or sharing_listeners():
+        raise Refused("Existing RDP listener or native unit requires review")
+    system("mask", GRD)
+    try:
+        env = {**ENV, "DEBIAN_FRONTEND": "noninteractive"}
+        base = ["/usr/bin/apt-get", "--no-remove", "--no-install-recommends"]
+        for args, timeout in ((["/usr/bin/apt-get", "update"], 300),
+                              (base + ["-s", "install", "gnome-remote-desktop"], 60),
+                              (base + ["-y", "-o", "Dpkg::Options::=--force-confold", "install", "gnome-remote-desktop"], 1800)):
+            subprocess.run(args, env=env, check=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        if not Path("/usr/bin/grdctl").is_file() or unit(GRD)["UnitFileState"] != "masked" or listeners() or sharing_listeners():
+            raise Refused("Native installation not verified")
+        system("unmask", GRD)
+        if not idle(GRD):
+            raise Refused("Native service is not disabled after installation")
+    except BaseException:
+        system("stop", GRD)
+        system("mask", GRD)
+        raise
+
+
+def prepare():
+    require_debian()
+    require_gnome()
+    require_no_xrdp()
+    if not Path("/usr/bin/grdctl").is_file() or not Path(NFT).is_file():
+        raise Refused("Install GNOME Remote Desktop and nftables first")
+    if not idle(GRD) or listeners() or sharing_listeners():
+        raise Refused("Turn off existing Remote Login/Desktop Sharing and stop all RDP listeners")
+    if STATE.exists() or STATE.is_symlink() or DROPIN.exists() or DROPIN.is_symlink() or table_exists():
+        raise Refused("Existing or partial native RDP policy requires local review")
+    policy = lan()
+    rules(policy)
+    DROPIN.parent.mkdir(mode=0o755, exist_ok=True)
+    info = DROPIN.parent.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+        raise Refused("Untrusted GNOME service drop-in directory")
+    STATE.mkdir(mode=0o700)
+    digest = add_table(policy)
+    atomic(DROPIN, dropin_text(policy), 0o644)
+    atomic(MARKER, json.dumps({"version": 1, "policy": policy, "table_hash": digest}), 0o600)
+    system("daemon-reload")
+    system("enable", "--now", GUARD)
+    # Still disabled. Native Settings can now establish TLS and credentials.
+    if not idle(GRD) or listeners() or sharing_listeners():
+        system("stop", GRD)
+        raise Refused("Unexpected native RDP start during preparation")
+
+
+def guard_start():
+    require_no_xrdp()
+    record = marker()
+    if not table_exists():
+        add_table(record["policy"])
+    if table_hash() != record["table_hash"]:
+        raise Refused("Native RDP firewall policy mismatch")
+    configured = native_status()
+    if configured["port"] != 3389 or not configured["credentials_configured"] or not configured["certificate_fingerprint"]:
+        raise Refused("Native RDP credentials, TLS or port not configured")
+
+
+def guard_check():
+    if unit(GRD)["ActiveState"] != "active":
+        return
+    try:
+        record = marker()
+        require_no_xrdp()
+        if not table_exists() or table_hash() != record["table_hash"]:
+            raise Refused("Native RDP firewall policy missing or changed")
+        native = native_status()
+        if native["port"] != 3389 or not native["certificate_fingerprint"] or not native["credentials_configured"] or sharing_listeners():
+            raise Refused("Native RDP configuration changed or Desktop Sharing is active")
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        system("stop", GRD)
+        raise Refused("Native RDP stopped because the LAN guard could not be verified")
+
+
+def grd(*args):
+    return command("/usr/bin/grdctl", "--system", *args)
+
+
+def parse_native_status(result):
+    # grdctl status hides credentials by default. Do not return the raw text.
+    fingerprint = re.search(r"(?im)^\s*TLS fingerprint:\s*((?:[0-9a-f]{2}:){31}[0-9a-f]{2})\s*$", result)
+    port = re.search(r"(?m)^\s*Port:\s*(\d+)\s*$", result)
+    configured = bool(re.search(r"(?m)^\s*Username:\s*\(hidden\)\s*$", result) and
+                      re.search(r"(?m)^\s*Password:\s*\(hidden\)\s*$", result))
+    return {"certificate_fingerprint": fingerprint[1].upper() if fingerprint else None,
+            "port": int(port[1]) if port else None, "credentials_configured": configured}
+
+
+def native_status():
+    return parse_native_status(grd("status"))
+
+
+def enable():
+    require_debian()
+    require_gnome()
+    require_no_xrdp()
+    if not idle(GRD) or listeners() or sharing_listeners():
+        raise Refused("Existing active or enabled remote login requires review")
+    guard_start()
+    if not native_status()["certificate_fingerprint"]:
+        raise Refused("Configure the native GNOME Remote Login TLS identity and credentials locally first")
+    try:
+        grd("rdp", "enable")
+        system("enable", "--now", GRD)
+        for _ in range(20):
+            rows = listeners()
+            if rows and all("gnome-remote-de" in row for row in rows) and unit(GRD)["ActiveState"] == "active":
+                guard_check()
+                return
+            time.sleep(0.25)
+        raise Refused("Native RDP listener not verified")
+    except BaseException:
+        system("disable", "--now", GRD)
+        grd("rdp", "disable")
+        raise
+
+
+def disable():
+    # Do not let LAN drift prevent an emergency stop of a prepared service.
+    info = STATE.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+        raise Refused("Native RDP is not managed")
+    data = json.loads(read_private(MARKER))
+    if data.get("version") != 1:
+        raise Refused("Invalid native RDP marker")
+    system("disable", "--now", GRD)
+    grd("rdp", "disable")
+    if unit(GRD)["ActiveState"] != "inactive" or any("gnome-remote-de" in row for row in listeners()):
+        raise Refused("Native RDP shutdown not verified")
+    # Retain the scoped guard and GNOME configuration for later re-enable.
+
+
+def status():
+    installed = Path("/usr/bin/grdctl").is_file()
+    detail = {"gnome": Path("/usr/bin/gnome-shell").is_file() and Path("/usr/sbin/gdm3").is_file(),
+              "installed": installed, "nft_available": Path(NFT).is_file(),
+              "prepared": False, "managed": MARKER.is_file(), "guard_verified": False, "state": "not_installed",
+              "credentials_configured": False, "port": None,
+              "certificate_fingerprint": None, "lan_address": None, "lan_subnet": None,
+              "client_login_verified": False}
+    if not installed:
+        return detail
+    detail["state"] = "unmanaged"
+    service = unit(GRD)
+    detail["unit"] = service["ActiveState"]
+    if MARKER.exists() or MARKER.is_symlink():
+        try:
+            record = marker()
+            detail["prepared"] = True
+            detail["guard_verified"] = table_exists() and table_hash() == record["table_hash"]
+            detail.update(native_status())
+            detail["lan_address"] = record["policy"]["address"]
+            detail["lan_subnet"] = record["policy"]["network"]
+            rows = listeners()
+            if (service["ActiveState"] == "active" and rows and all("gnome-remote-de" in row for row in rows)
+                    and detail["guard_verified"] and detail["credentials_configured"] and detail["port"] == 3389
+                    and detail["certificate_fingerprint"] and not sharing_listeners()):
+                detail["state"] = "active_lan"
+            elif service["ActiveState"] == "inactive" and not rows:
+                detail["state"] = "prepared"
+            else:
+                detail["state"] = "review_required"
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            detail["state"] = "review_required"
+    else:
+        detail["state"] = "unmanaged_active" if service["ActiveState"] != "inactive" or any("gnome-remote-de" in row for row in listeners() + sharing_listeners()) else "unmanaged"
+        if STATE.exists() or DROPIN.exists():
+            detail["state"] = "review_required"
+    return detail
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("install", "prepare", "enable", "disable", "status", "guard-start", "guard-check"))
+    parser.add_argument("--confirm")
+    args = parser.parse_args()
+    if os.geteuid() != 0:
+        parser.error("Local root required")
+    if args.action in ("install", "prepare", "enable", "disable") and args.confirm != args.action.upper() + " GNOME RDP":
+        parser.error("Explicit confirmation required")
+    try:
+        if args.action == "status":
+            print(json.dumps(status()))
+        else:
+            {"install": install, "prepare": prepare, "enable": enable, "disable": disable,
+             "guard-start": guard_start, "guard-check": guard_check}[args.action]()
+        return 0
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        # No child process output or credential material.
+        print("GNOME RDP refused: " + (str(exc) if isinstance(exc, Refused) else type(exc).__name__), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
