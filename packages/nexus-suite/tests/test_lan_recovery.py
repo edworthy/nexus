@@ -69,6 +69,24 @@ class RecoveryTests(unittest.TestCase):
                 observed["rdp_pin_matches"] = False
             self.assertEqual(doctor.recovery_plan(observed), [("restart", doctor.AUTH)])
 
+    def test_inactive_enabled_core_recovered_without_tls_clock(self):
+        observed = report()
+        observed["clock"]["plausible"] = False
+        observed["units"][doctor.CORE]["active"] = "inactive"
+        self.assertEqual(doctor.recovery_plan(observed), [("start", doctor.CORE)])
+
+    def test_failed_disabled_or_occupied_core_never_reset_by_timer(self):
+        for active, enabled, listener in (("failed", "enabled", None),
+                                          ("inactive", "disabled", None),
+                                          ("inactive", "enabled", "0.0.0.0:8767"),
+                                          ("active", "enabled", None)):
+            observed = report()
+            observed["clock"]["plausible"] = False
+            observed["units"][doctor.CORE].update(active=active, enabled=enabled)
+            if listener:
+                observed["listeners"].append(listener)
+            self.assertEqual(doctor.recovery_plan(observed), [])
+
     def test_listener_observation_failure(self):
         observed = report()
         observed["listeners"] = None
