@@ -83,6 +83,13 @@ def audit_package(path):
     if conffiles != {'/' + x for x in etc_files}:
         raise ValueError(f'Conffiles do not match /etc payload for {name}: {sorted(conffiles)}')
     if name == 'nexus-core':
+        if debian_version_at_least(version, '0.1.0-17'):
+            for module in ('nexus_runtime.py', 'nexus_service_state.py'):
+                if 'usr/lib/nexus-core/' + module not in data:
+                    raise ValueError('Missing Core runtime/service observer')
+            runtime_unit = data['lib/systemd/system/nexus-core.service'][1].decode()
+            if not all(token in runtime_unit for token in ('Type=notify', 'NotifyAccess=main', 'RestartPreventExitStatus=78', 'StartLimitBurst=3', 'StateDirectoryMode=0700')):
+                raise ValueError('Core readiness or restart protection missing')
         if debian_version_at_least(version, '0.1.0-16') and 'usr/lib/nexus-core/nexus_host_hardware.py' not in data:
             raise ValueError('Missing host graphics/identity reader')
         if 'lib/systemd/system/nexus-core.service' not in data:
