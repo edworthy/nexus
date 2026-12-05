@@ -26,6 +26,7 @@ describe('Alpha3-49 simple Linux file-backup first-run',()=>{
     expect(command).toContain('mkdir -p "$HOME/NexusBackupTest"');
     expect(command).toContain('sudo urbackupclientctl add-backupdir --path "$HOME/NexusBackupTest"');
     expect(command).toContain('urbackupclientctl list-backupdirs');
+    expect(command).toContain('--no-follow-symlinks --one-filesystem');
     expect(command).not.toContain('curl');
     expect(command).not.toContain('wget');
     expect(command).not.toContain('/home/YOUR_USER');
@@ -36,6 +37,7 @@ describe('Alpha3-49 simple Linux file-backup first-run',()=>{
       const name=folder==='documents'?'Documents':'Pictures';
       expect(command).toContain('test -d "$HOME/'+name+'"');
       expect(command).toContain('sudo urbackupclientctl add-backupdir --path "$HOME/'+name+'"');
+      expect(command).toContain('--no-follow-symlinks --one-filesystem');
       expect(command).not.toContain(' --path /');
       expect(command).not.toContain('rm -');
     }
