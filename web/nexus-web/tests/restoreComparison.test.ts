@@ -9,7 +9,7 @@ async function fakeDigest(data:ArrayBuffer):Promise<ArrayBuffer> {
   new Uint8Array(data).forEach((byte,index)=>{
     out[index%32]=(out[index%32]+byte*(index+1))%256;
   });
-  return out.buffer;
+  return out.buffer as ArrayBuffer;
 }
 
 describe('local disposable Windows restore-file comparison',()=>{
