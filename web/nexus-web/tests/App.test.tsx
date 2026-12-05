@@ -63,8 +63,42 @@ describe('connected Glass Console',()=>{
     vi.spyOn(api,'status').mockResolvedValue({setup_required:true,https:true,remote_access:false});
     render(<App/>);
     expect(await screen.findByText('Set up your Nexus.')).toBeTruthy();
-    expect(screen.getByText('sudo nexus-auth-setup')).toBeTruthy();
+    expect(screen.getByText('sudo nexus-suite-setup')).toBeTruthy();
     expect(screen.queryByText('Your server, clearly.')).toBeNull();
+  });
+  it('guides root-authorised browser enrolment and leaves RDP optional',async()=>{
+    vi.spyOn(api,'status').mockResolvedValue({setup_required:true,https:true,remote_access:false});
+    const enroll=vi.spyOn(api,'enroll').mockResolvedValue({status:'owner_created'});
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Continue to owner setup/}));
+    fireEvent.change(screen.getByLabelText('One-time setup code'),{target:{value:'private-code'}});
+    fireEvent.change(screen.getByLabelText('Owner username'),{target:{value:'TestOwner'}});
+    fireEvent.change(screen.getByLabelText('Owner password (14+ characters)'),{target:{value:'long-test-password'}});
+    fireEvent.change(screen.getByLabelText('Confirm password'),{target:{value:'different-password'}});
+    fireEvent.click(screen.getByRole('button',{name:'Create owner'}));
+    expect(await screen.findByText('Passwords do not match.')).toBeTruthy();
+    expect(enroll).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Confirm password'),{target:{value:'long-test-password'}});
+    fireEvent.click(screen.getByRole('button',{name:'Create owner'}));
+    expect(await screen.findByText('Owner created')).toBeTruthy();
+    expect(enroll).toHaveBeenCalledWith('TestOwner','long-test-password','private-code');
+    expect(screen.queryByLabelText('One-time setup code')).toBeNull();
+    expect(screen.getByText('Optional Debian remote desktop (RDP)')).toBeTruthy();
+    expect(screen.getByRole('button',{name:/Finish setup/})).toBeTruthy();
+  });
+  it('refuses browser enrolment without successful API response',async()=>{
+    vi.spyOn(api,'status').mockResolvedValue({setup_required:true,https:true,remote_access:false});
+    vi.spyOn(api,'enroll').mockRejectedValue(new ApiError(403,'enrollment_denied'));
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Continue to owner setup/}));
+    fireEvent.change(screen.getByLabelText('One-time setup code'),{target:{value:'invalid-code'}});
+    fireEvent.change(screen.getByLabelText('Owner username'),{target:{value:'TestOwner'}});
+    fireEvent.change(screen.getByLabelText('Owner password (14+ characters)'),{target:{value:'long-test-password'}});
+    fireEvent.change(screen.getByLabelText('Confirm password'),{target:{value:'long-test-password'}});
+    fireEvent.click(screen.getByRole('button',{name:'Create owner'}));
+    expect(await screen.findByText(/Owner setup refused/)).toBeTruthy();
+    expect(screen.queryByText('Owner created')).toBeNull();
+    expect((screen.getByLabelText('One-time setup code') as HTMLInputElement).value).toBe('');
   });
   it('requires login when there is no authenticated cookie',async()=>{
     vi.spyOn(api,'status').mockResolvedValue({setup_required:false,https:true,remote_access:false});
