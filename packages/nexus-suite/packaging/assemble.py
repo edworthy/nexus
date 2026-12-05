@@ -92,6 +92,11 @@ set -e
 warn() { echo "Nexus: $*" >&2; }
 if [ "$1" = configure ]; then
   getent group nexus-setup-client >/dev/null || /usr/sbin/groupadd --system nexus-setup-client
+  # The consolidated Suite replaces component maintainer scripts. Core's
+  # SupplementaryGroups requires this group before any service start/restart.
+  if ! getent group nexus-smb-status >/dev/null 2>&1; then
+    /usr/sbin/groupadd --system nexus-smb-status
+  fi
   if command -v deb-systemd-helper >/dev/null 2>&1; then
     for unit in nexus-core.service nexus-recovery.service; do
       if [ -z "${2:-}" ]; then
