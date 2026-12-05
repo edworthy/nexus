@@ -298,7 +298,7 @@ def _recent_file_history(payload: object, client_id: int,
             raise ClientStatusError("Invalid file-backup type")
         size = entry.get("size_bytes")
         duration = entry.get("duration")
-        if type(size) is not int or not -1 <= size <= 9223372036854775807:
+        if type(size) is not int or not -1 <= size <= 9007199254740991:
             raise ClientStatusError("Invalid reported backup size")
         if type(duration) is not int or not -1 <= duration <= 31536000:
             raise ClientStatusError("Invalid reported backup duration")
