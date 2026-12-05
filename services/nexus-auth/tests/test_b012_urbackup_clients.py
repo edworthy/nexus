@@ -170,5 +170,134 @@ class ClientAdapterTests(unittest.TestCase):
         self.assertNotIn("monitor", path)
 
 
+
+class FullFileStartTests(unittest.TestCase):
+    def fake(self, online=True):
+        calls = []
+        def api(action, values, method="GET"):
+            calls.append((action, method))
+            if action == "salt":
+                return {"ses": "testses", "salt": "salt", "rnd": "rand"}
+            if action == "login":
+                return {"success": True}
+            if action == "status":
+                return {"status": [{"id": 17, "name": "WindowsTest",
+                                    "online": online, "lastbackup": 0}]}
+            self.fail("Unexpected UrBackup action")
+        return api, calls
+
+    def test_one_exact_confirmed_online_client_starts_full_file_only(self):
+        api, calls = self.fake()
+        starts = []
+        def start(ses, client_id):
+            starts.append((ses, client_id))
+            return "accepted_unverified"
+        reply = module.request_full_file_backup(
+            "operator", "private-pass", 17, "WindowsTest",
+            "START WINDOWS FILE BACKUP", api=api, start=start, clock=lambda: 1796500000)
+        self.assertEqual(calls, [("salt", "GET"), ("login", "POST"),
+                                 ("status", "GET")])
+        self.assertEqual(starts, [("testses", 17)])
+        self.assertEqual(reply["request_state"], "accepted_unverified")
+        self.assertEqual(reply["requested_type"], "full_file")
+        self.assertIs(reply["backup_completed"], False)
+        self.assertIs(reply["restore_verified"], False)
+        self.assertIs(reply["credentials_stored"], False)
+        self.assertNotIn("private-pass", str(reply))
+        self.assertNotIn("testses", str(reply))
+
+    def test_bad_id_or_confirmation_has_no_network_side_effect(self):
+        for cid, name, confirmation in [
+            (False, "WindowsTest", "START WINDOWS FILE BACKUP"),
+            (0, "WindowsTest", "START WINDOWS FILE BACKUP"),
+            (17, "WindowsTest", "yes"),
+            (17, "", "START WINDOWS FILE BACKUP"),
+        ]:
+            with self.subTest(cid=cid), self.assertRaises(module.ClientStatusError):
+                module.request_full_file_backup(
+                    "operator", "pass", cid, name, confirmation,
+                    api=lambda *_args, **_kw: self.fail("Unexpected network"))
+
+    def test_changed_identity_offline_or_hidden_client_cannot_start(self):
+        for name, online in [("WrongComputer", True), ("WindowsTest", False),
+                             ("WindowsTest", None)]:
+            api, calls = self.fake(online=online)
+            with self.subTest(name=name, online=online), self.assertRaises(module.ClientStatusError):
+                module.request_full_file_backup(
+                    "operator", "pass", 17, name, "START WINDOWS FILE BACKUP",
+                    api=api, start=lambda *_: self.fail("Must not start"),
+                    clock=lambda: 1796500000)
+            self.assertEqual(calls[-1][0], "status")
+
+    def test_provider_rejection_or_uncertain_result_never_claims_completion(self):
+        for state in ("rejected", "outcome_unknown"):
+            api, _ = self.fake()
+            result = module.request_full_file_backup(
+                "operator", "pass", 17, "WindowsTest",
+                "START WINDOWS FILE BACKUP", api=api, start=lambda *_: state)
+            self.assertEqual(result["request_state"], state)
+            self.assertFalse(result["backup_completed"])
+            self.assertFalse(result["restore_verified"])
+
+    def test_http_start_posts_only_full_file_to_fixed_localhost(self):
+        from urllib.parse import parse_qs
+        calls = []
+        class Response:
+            status = 200
+            def read(self, length):
+                self_length = length
+                assert self_length == 4097
+                return b'{"result":[{"start_ok":true}]}'
+        class Connection:
+            def request(self, method, path, body=None, headers=None):
+                calls.append((method, path, body, headers))
+            def getresponse(self):
+                return Response()
+            def close(self):
+                calls.append(("close",))
+        def connection_factory(host, port, timeout):
+            self.assertEqual((host, port, timeout), ("127.0.0.1", 55414, 5))
+            return Connection()
+        state = module._post_full_file_start("testses", 17,
+                                            connection_factory=connection_factory)
+        self.assertEqual(state, "accepted_unverified")
+        method, path, body, headers = calls[0]
+        self.assertEqual((method, path), ("POST", "/x?a=start_backup"))
+        self.assertEqual(parse_qs(body.decode()), {
+            "ses": ["testses"], "start_client": ["17"], "start_type": ["full_file"]})
+        self.assertEqual(headers["Cache-Control"], "no-store")
+        self.assertEqual(calls[-1], ("close",))
+
+    def test_transport_timeout_and_malformed_ack_are_unknown_not_success(self):
+        class Connection:
+            def request(self, *_args, **_kwargs):
+                raise TimeoutError("Provider may have started backup")
+            def close(self):
+                pass
+        self.assertEqual(module._post_full_file_start(
+            "testses", 17, connection_factory=lambda *_args, **_kw: Connection()),
+            "outcome_unknown")
+
+        class Response:
+            status = 200
+            def __init__(self, body): self.body = body
+            def read(self, size): return self.body[:size]
+        class ReplyConnection:
+            def __init__(self, data): self.data = data
+            def request(self, *_args, **_kw): pass
+            def getresponse(self): return Response(self.data)
+            def close(self): pass
+        for body, expected in [
+            (b'{"result":[{"start_ok":false}]}', "rejected"),
+            (b'{"result":[]}', "outcome_unknown"),
+            (b'{"result":[{"start_ok":"yes"}]}', "outcome_unknown"),
+            (b'{badjson}', "outcome_unknown"),
+        ]:
+            state = module._post_full_file_start(
+                "testses", 17,
+                connection_factory=lambda *_args, **_kw: ReplyConnection(body))
+            self.assertEqual(state, expected)
+
+
 if __name__ == "__main__":
     unittest.main()
