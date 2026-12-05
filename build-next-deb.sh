@@ -31,6 +31,19 @@ fi
 OUT="$ROOT/out/nexus-suite"
 DEB="$OUT/nexus-suite_${VERSION}_all.deb"
 
+# Catch corrupt Python source before expensive dependencies/tests or packaging.
+# ast.parse is read-only and does not write __pycache__.
+python3 - <<'PY'
+import ast
+from pathlib import Path
+count = 0
+for root in (Path("services"), Path("packages/nexus-suite/packaging")):
+    for file in sorted(root.rglob("*.py")):
+        ast.parse(file.read_text(encoding="utf-8"), filename=str(file))
+        count += 1
+print("Python syntax preflight: {} files OK".format(count))
+PY
+
 printf '[1/4] Running Nexus checks (%s)...\n' "$MODE"
 python3 -m unittest discover -s services/nexus-core/tests -q
 if [[ "$MODE" == "--full" ]]; then
