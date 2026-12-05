@@ -60,11 +60,12 @@ export type RedactedDiagnostics = { format: 'nexus-redacted-support-bundle-v1'; 
   contains_network_identifiers: false; telemetry: HostTelemetry; generated_at: string };
 
 
-export type SetupAction = 'hostname'|'network-review'|'backup-review'|'rdp-install'|'rdp-enable'|'rdp-disable'|'gnome-rdp-install'|'gnome-rdp-prepare'|'gnome-rdp-enable'|'gnome-rdp-disable'|'smart-install'|'smart-enable'|'smart-disable'|'finish';
+export type SetupAction = 'hostname'|'network-review'|'backup-review'|'rdp-install'|'rdp-enable'|'rdp-disable'|'gnome-rdp-install'|'gnome-rdp-prepare'|'gnome-rdp-enable'|'gnome-rdp-disable'|'power-always-on'|'power-allow-os-sleep'|'wol-enable'|'wol-disable'|'smart-install'|'smart-enable'|'smart-disable'|'finish';
 export type SetupJob = {action:SetupAction;state:'running'|'completed'|'failed'|'interrupted';started:number;message:string};
 export type UnitState = {load:string;active:string;enabled:string};
 export type HealthCertificate = {state:string;not_before:number|null;not_after:number|null;days_remaining:number|null;fingerprint:string|null};
 export type SystemHealth = {clock:{epoch:number;plausible:boolean;synchronized:boolean|null;ntp_active:boolean|null;ntp_available:boolean|null;rtc:string|null;timezone:string|null};units:Record<string,UnitState>;lan:{address:string;network:string;interface:string}|null;lan_state:string;port:number|null;hostnames:string[];certificates:Record<string,HealthCertificate>;listeners:string[]|null;rdp_pin_matches:boolean;client_login_verified:false};
+export type PowerStatus = {sleep:{requested:'always_on'|'os_policy'|'review_required';effective:Record<string,boolean|null>;masked_targets:Record<string,boolean|null>;blocked:boolean;actual_suspend_tested:false};wol:{interfaces:{interface:string;kind:'wired'|'wifi';magic_supported:boolean|null;driver_mode:string|null;profile_mode:string|null;configurable:boolean}[];ethtool_installed:boolean;networkmanager_installed:boolean;truncated:boolean;wake_verified:false}};
 export type SetupStatus = {ok:true;hostname:string;
   progress:{version:1;finished:boolean;network_review:{interface:string;mode:string;applied:false;note:string}|null;
     backup_review:{selected_mountpoint:string;minimum_free_gib:number;observed_available_bytes:number|null;status:string;warnings:string[];changes_performed:false;eligible_for_automated_backup:false}|null;job:SetupJob|null};
@@ -72,6 +73,7 @@ export type SetupStatus = {ok:true;hostname:string;
   rdp:{state:'busy'|'unmanaged'|'not_installed'|'disabled'|'active_loopback'|'active_lan'|'review_required';managed:boolean;unit:UnitState;listeners:string[];client_login_verified:false;certificate_fingerprint?:string;lan_address?:string|null;lan_subnet?:string|null};
   gnome_rdp?:{gnome:boolean;installed?:boolean;nft_available?:boolean;managed?:boolean;prepared?:boolean;guard_verified?:boolean;state:string;unit?:string;port?:number|null;credentials_configured?:boolean;certificate_fingerprint?:string|null;lan_address?:string|null;lan_subnet?:string|null;client_login_verified:false};
   health?:SystemHealth|null;
+  power?:PowerStatus|null;
   smart:{tools_installed:boolean;timer:UnitState};storage_approved:false;client_login_verified:false};
 
 export class ApiError extends Error {
