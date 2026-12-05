@@ -86,6 +86,27 @@ export type UrBackupClientsReply = {
     last_image_backup_epoch:number|null;file_status:'reported_ok'|'reported_not_ok'|'unknown';
     image_status:'reported_ok'|'reported_not_ok'|'unknown'}>;
 };
+export type UrBackupFileHistoryReply = {
+  api_version:'v1';
+  source:'urbackup_status_and_lastacts';
+  scope:'selected_client_recent_file_activity_only';
+  data_simulated:false;
+  client_id:number;client_name:string;observed_epoch:number;
+  client_online:boolean|null;
+  last_file_backup_epoch:number|null;
+  last_file_status:'reported_ok'|'reported_not_ok'|'unknown';
+  last_file_issue_count:number|null;
+  activity_window_limited:true;provider_activity_count:number;
+  recent_file_records:Array<{record_id:number;
+    kind:'full_file'|'incremental_file';
+    size_bytes:number|null;duration_seconds:number|null;
+    result:'provider_recorded';restore_verified:false}>;
+  warning_codes:Array<'client_offline'|'no_file_backup_reported'|
+    'last_file_backup_old'|'provider_file_warning'|'file_result_unknown'|
+    'provider_issues_nonzero'|'no_recent_file_activity_in_window'>;
+  backup_integrity_verified:false;restore_verified:false;
+  credentials_stored:false;note:string;
+};
 export type UrBackupFileProgressReply = {
   api_version: 'v1';
   source: 'urbackup_authenticated_progress_api';
@@ -209,6 +230,10 @@ export const api = {
   urbackupStatus: () => request<UrBackupStatus>('private/backup/urbackup'),
   urbackupClients: (csrf:string,username:string,password:string) =>
     request<UrBackupClientsReply>('private/backup/urbackup/clients','POST',{username,password},csrf),
+  urbackupFileHistory: (csrf:string,username:string,password:string,
+                         client_id:number,client_name:string) =>
+    request<UrBackupFileHistoryReply>('private/backup/urbackup/history','POST',
+      {username,password,client_id,client_name},csrf),
   urbackupFileProgress: (csrf:string,username:string,password:string,
                          client_id:number,client_name:string) =>
     request<UrBackupFileProgressReply>('private/backup/urbackup/progress','POST',
