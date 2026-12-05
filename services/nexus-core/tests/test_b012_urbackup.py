@@ -72,6 +72,15 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(result["service_status"], "unavailable")
         self.assertIsNone(result["service_active"])
 
+    def test_active_primary_and_unavailable_alias_cannot_claim_active(self):
+        run, _ = fixture()
+        def incomplete(argv):
+            return None if argv[-1] == "urbackup-server.service" else run(argv)
+        result = mod.sample(incomplete)
+        self.assertEqual(result["service_status"], "unavailable")
+        self.assertIsNone(result["service_unit"])
+        self.assertIsNone(result["service_active"])
+
     def test_malformed_systemd_output_not_trusted(self):
         self.assertIsNone(mod._unit_status("urbackupsrv.service", lambda _: (0, "ActiveState=active\n")))
         self.assertIsNone(mod._unit_status("urbackupsrv.service", lambda _: (0, "LoadState=masked\nActiveState=active\n")))
