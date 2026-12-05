@@ -14,9 +14,9 @@ export type GraphicsReading = {device:string;name:string;vendor_id:string|null;d
   usage_percent:number|null;status:'available'|'unavailable';load_source:string|null;reported_vram_total_bytes:number|null;reported_vram_used_bytes:number|null};
 export type InstalledBuild = {status:'installed'|'unavailable';source:'dpkg_database';package:'nexus-suite'|'nexus-web'|null;version:string|null};
 export type HostTelemetry = { api_version: 'v1'; source: 'linux_kernel_read_only'; scope: 'nexus_host_only';
-  sampled_at: string; data_simulated: false; system: { os: string; kernel: string; architecture: string }; cpu: HostReading; memory: HostReading; uptime: HostReading;
+  sampled_at: string; data_simulated: false; system: { os: string; debian_version?: string | null; kernel: string; architecture: string }; cpu: HostReading; memory: HostReading; uptime: HostReading;
   root_filesystem: HostReading; temperatures: { status: 'available' | 'unavailable'; readings: { label: string; celsius: number; source: string }[] };
-  hardware?:{cpu_model:string|null;manufacturer:string|null;product:string|null}; graphics?:GraphicsReading[];
+  hardware?:{cpu_model:string|null;manufacturer:string|null;product:string|null}|null; graphics?:GraphicsReading[]|null;
   services: Record<string, string>; unavailable: string[]; privileged_actions: false };
 export type TrafficInterface = {name:string;kind:'physical'|'wireless'|'bridge'|'vlan'|'bond'|'virtual';physical_total:boolean;
   status:'available'|'warming_up'|'unavailable'|'stale';rx_mbps:number|null;tx_mbps:number|null};
@@ -68,7 +68,7 @@ export type SetupAction = 'hostname'|'network-review'|'backup-review'|'rdp-insta
 export type SetupJob = {action:SetupAction;state:'running'|'completed'|'failed'|'interrupted';started:number;message:string};
 export type UnitState = {load:string;active:string;enabled:string};
 export type HealthCertificate = {state:string;not_before:number|null;not_after:number|null;days_remaining:number|null;fingerprint:string|null};
-export type SystemHealth = {clock:{epoch:number;plausible:boolean;synchronized:boolean|null;ntp_active:boolean|null;ntp_available:boolean|null;rtc:string|null;timezone:string|null};units:Record<string,UnitState>;lan:{address:string;network:string;interface:string}|null;lan_state:string;port:number|null;hostnames:string[];certificates:Record<string,HealthCertificate>;listeners:string[]|null;rdp_pin_matches:boolean;client_login_verified:false};
+export type SystemHealth = {core?:{ready:boolean;unit:UnitState & {result?:string|null;exit_status?:string|null};api:{state:string;schema_version:number|null}};clock:{epoch:number;plausible:boolean;synchronized:boolean|null;ntp_active:boolean|null;ntp_available:boolean|null;rtc:string|null;timezone:string|null};units:Record<string,UnitState>;lan:{address:string;network:string;interface:string}|null;lan_state:string;port:number|null;hostnames:string[];certificates:Record<string,HealthCertificate>;listeners:string[]|null;rdp_pin_matches:boolean;client_login_verified:false};
 export type PowerStatus = {sleep:{requested:'always_on'|'os_policy'|'review_required';effective:Record<string,boolean|null>;masked_targets:Record<string,boolean|null>;blocked:boolean;actual_suspend_tested:false};wol:{interfaces:{interface:string;kind:'wired'|'wifi';magic_supported:boolean|null;driver_mode:string|null;profile_mode:string|null;configurable:boolean}[];ethtool_installed:boolean;networkmanager_installed:boolean;truncated:boolean;wake_verified:false}};
 export type HardwareReport = {
   performance:{
