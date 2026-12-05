@@ -1,0 +1,433 @@
+#!/usr/bin/python3 -I
+"""Read-only hardware inventory and narrow, owner-authorised performance controls.
+
+Native power profiles and kernel governors are separate. Do not change BIOS,
+driver mode, frequency limits, boost, thermal, fan or voltage settings.
+"""
+import argparse
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+
+SYS = Path("/sys")
+PROC = Path("/proc")
+CPU = SYS / "devices/system/cpu"
+CPUFREQ = CPU / "cpufreq"
+PPD = "/usr/bin/powerprofilesctl"
+SYSTEMCTL = "/usr/bin/systemctl"
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+OS_PROFILES = ("power-saver", "balanced", "performance")
+GOVERNORS = ("performance", "schedutil", "ondemand", "conservative", "powersave")
+MAX_POLICIES = 48
+PROFILE_DAEMON = "power-profiles-daemon.service"
+CONFLICT_UNITS = ("tlp.service", "tuned.service", "tuned-ppd.service",
+                  "auto-cpufreq.service", "cpufrequtils.service", "cpupower.service",
+                  "laptop-mode.service", "system76-power.service")
+# Limit direct governor control to the legacy driver; modern EPP controllers
+# have different semantics and stay under their own profile manager.
+SAFE_DRIVERS = {"acpi-cpufreq"}
+SAFE_TEXT = re.compile(r"[A-Za-z0-9_.-]{1,64}\Z")
+
+
+class Refused(ValueError):
+    pass
+
+
+def read(path, limit=256):
+    try:
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            value = handle.read(limit + 1)
+        if len(value) > limit:
+            return None
+        return "".join(c if c.isprintable() else " " for c in value.strip()) or None
+    except OSError:
+        return None
+
+
+def number(path):
+    value = read(path)
+    try:
+        return int(value)
+    except (ValueError, TypeError):
+        return None
+
+
+def tokens(path):
+    return [word for word in (read(path, 1024) or "").split() if SAFE_TEXT.fullmatch(word)][:32]
+
+
+def bit(path, invert=False):
+    value = number(path)
+    return (bool(value) != invert) if value in (0, 1) else None
+
+
+def command(*args, timeout=3, check=True):
+    return subprocess.run(args, env=ENV, text=True, capture_output=True,
+                          check=check, timeout=timeout).stdout
+
+
+def cpu_identity():
+    model = vendor = None
+    logical = None
+    try:
+        with (PROC / "cpuinfo").open(encoding="utf-8", errors="replace") as file:
+            text = file.read(32768)
+        for line in text.splitlines():
+            key, sep, value = line.partition(":")
+            if not sep:
+                continue
+            if key.strip() == "model name" and model is None:
+                model = value.strip()[:160]
+            if key.strip() == "vendor_id" and vendor is None:
+                vendor = value.strip()[:64]
+        logical = os.cpu_count()
+    except OSError:
+        pass
+    return {"model": model, "vendor": vendor, "logical_cpus": logical,
+            "online": read(CPU / "online"), "amd_pstate": read(CPU / "amd_pstate/status"),
+            "intel_pstate": read(CPU / "intel_pstate/status"),
+            "boost": bit(CPUFREQ / "boost"), "intel_turbo": bit(CPU / "intel_pstate/no_turbo", invert=True)}
+
+
+def policy_paths():
+    return sorted((p for p in CPUFREQ.glob("policy*") if re.fullmatch(r"policy[0-9]+", p.name) and p.is_dir()),
+                  key=lambda p: int(p.name[6:]))
+
+
+def policies():
+    paths = policy_paths()
+    result = []
+    for p in paths[:MAX_POLICIES]:
+        result.append({"policy": p.name, "cpus": read(p / "related_cpus", 128),
+                       "driver": read(p / "scaling_driver"), "governor": read(p / "scaling_governor"),
+                       "available": tokens(p / "scaling_available_governors"),
+                       "current_khz": number(p / "scaling_cur_freq"),
+                       "hardware_khz": number(p / "cpuinfo_cur_freq"),
+                       "min_khz": number(p / "scaling_min_freq"), "max_khz": number(p / "scaling_max_freq"),
+                       "hardware_min_khz": number(p / "cpuinfo_min_freq"),
+                       "hardware_max_khz": number(p / "cpuinfo_max_freq"),
+                       "epp": read(p / "energy_performance_preference"),
+                       "epp_available": tokens(p / "energy_performance_available_preferences"),
+                       "boost": bit(p / "boost")})
+    return result, len(paths) > MAX_POLICIES
+
+
+def units():
+    names = (PROFILE_DAEMON,) + CONFLICT_UNITS
+    try:
+        raw = command(SYSTEMCTL, "show", "--property=Id,LoadState,ActiveState,UnitFileState",
+                      *names, timeout=3, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    result = {}
+    for section in re.split(r"\n\s*\n", raw.strip()):
+        row = dict(line.split("=", 1) for line in section.splitlines() if "=" in line)
+        if row.get("Id") in names:
+            result[row["Id"]] = {"load": row.get("LoadState"), "active": row.get("ActiveState"),
+                                 "enabled": row.get("UnitFileState")}
+    return result
+
+
+def parse_profiles(raw):
+    records = {}
+    active = None
+    current = None
+    for line in raw.splitlines():
+        header = re.fullmatch(r"\s*(\*)?\s*(power-saver|balanced|performance):\s*", line)
+        if header:
+            current = header[2]
+            if current in records:
+                raise Refused("Duplicate power profile observation")
+            records[current] = {"name": current, "drivers": {}, "degraded": None}
+            if header[1]:
+                if active is not None:
+                    raise Refused("Multiple active profile observations")
+                active = current
+            continue
+        detail = re.fullmatch(r"\s*(Driver|CpuDriver|PlatformDriver|Degraded):\s*(.*?)\s*", line)
+        if detail and current:
+            if detail[1] == "Degraded":
+                records[current]["degraded"] = detail[2][:160]
+            elif SAFE_TEXT.fullmatch(detail[2]):
+                if detail[1] in records[current]["drivers"]:
+                    raise Refused("Duplicate profile driver observation")
+                records[current]["drivers"][detail[1]] = detail[2]
+    if active not in records or not {"balanced", "power-saver"} <= records.keys():
+        raise Refused("Power profile observation incomplete")
+    return active, [records[name] for name in OS_PROFILES if name in records]
+
+
+def observe_profiles(service):
+    result = {"state": "unavailable", "active": None, "available": [],
+              "service": service or {}, "placeholder_only": False}
+    # Do not activate a D-Bus service merely to render read-only status.
+    if not Path(PPD).is_file() or not service or service.get("active") != "active":
+        return result
+    try:
+        active, profiles = parse_profiles(command(PPD, "list", timeout=3))
+        result.update(state="available", active=active, available=profiles,
+                      placeholder_only=(len(profiles) == 2 and all(
+                          item["drivers"] and set(item["drivers"].values()) == {"placeholder"} and
+                          "CpuDriver" not in item["drivers"] for item in profiles)))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        result["state"] = "unknown"
+    return result
+
+
+def manager_clear(row):
+    if not row:
+        return False
+    if row["load"] == "not-found":
+        return row["active"] == "inactive"
+    return row["load"] in ("loaded", "masked") and row["active"] == "inactive" and row["enabled"] in ("disabled", "masked", "static", "indirect")
+
+
+def governor_options(rows, truncated, profile, services):
+    if truncated or not rows:
+        return [], "CPU policy observations incomplete"
+    if any(row["driver"] not in SAFE_DRIVERS or not row["governor"] or not row["available"] for row in rows):
+        return [], "Direct control restricted to complete legacy ACPI CPU policies"
+    for name in CONFLICT_UNITS:
+        if not manager_clear(services.get(name)):
+            return [], "Another power manager is present or its state is unknown: " + name
+    ppd = services.get(PROFILE_DAEMON)
+    # An installed but inactive daemon may start later; do not compete with it.
+    if not (profile["placeholder_only"] or (ppd and ppd["load"] == "not-found" and
+                                          ppd["active"] == "inactive" and not Path(PPD).exists())):
+        return [], "Native power profile manager owns CPU tuning or its backend is unknown"
+    choices = set(GOVERNORS)
+    for row in rows:
+        choices.intersection_update(row["available"])
+    return [g for g in GOVERNORS if g in choices], None if choices else "No common supported governor"
+
+
+def performance_status():
+    rows, truncated = policies()
+    services = units()
+    profiles = observe_profiles(services.get(PROFILE_DAEMON))
+    choices, reason = governor_options(rows, truncated, profiles, services)
+    return {"cpu": cpu_identity(), "policies": rows, "policies_truncated": truncated,
+            "os_profiles": profiles, "governor_options": choices, "governor_blocked_reason": reason,
+            "governor_persistent": False}
+
+
+def set_profile(name):
+    if name not in OS_PROFILES:
+        raise Refused("Unsupported native power profile")
+    before = observe_profiles(units().get(PROFILE_DAEMON))
+    if name not in {row["name"] for row in before["available"]}:
+        raise Refused("Native power profile is not currently advertised")
+    command(PPD, "set", name, timeout=8)
+    if command(PPD, "get", timeout=3).strip() != name:
+        raise Refused("Native profile request not observed; check active holds or restrictions")
+
+
+def write_governor(path, value):
+    # The caller never supplies a filesystem path. Only observed policyN
+    # directories and the fixed scaling_governor attribute are writable.
+    if path.parent != CPUFREQ or not re.fullmatch(r"policy[0-9]+", path.name):
+        raise Refused("Invalid CPU policy path")
+    if not SAFE_TEXT.fullmatch(value):
+        raise Refused("Invalid CPU governor")
+    (path / "scaling_governor").write_text(value + "\n")
+
+
+def set_governor(name):
+    if name not in GOVERNORS:
+        raise Refused("Unsupported CPU governor")
+    before = performance_status()
+    if name not in before["governor_options"]:
+        raise Refused(before["governor_blocked_reason"] or "Governor not advertised by every CPU policy")
+    rows = before["policies"]
+    paths = policy_paths()
+    if [p.name for p in paths] != [r["policy"] for r in rows]:
+        raise Refused("CPU policy inventory changed; retry")
+    changes = []
+    try:
+        for path, row in zip(paths, rows):
+            if (read(path / "scaling_driver") != row["driver"] or
+                    read(path / "scaling_governor") != row["governor"] or
+                    name not in tokens(path / "scaling_available_governors")):
+                raise Refused("CPU policy changed during application")
+            if row["governor"] != name:
+                changes.append((path, row["governor"]))
+                write_governor(path, name)
+            if read(path / "scaling_governor") != name:
+                raise Refused("CPU governor readback failed")
+        if [p.name for p in policy_paths()] != [p.name for p in paths]:
+            raise Refused("CPU policy inventory changed during application")
+        if any(read(path / "scaling_governor") != name for path in paths):
+            raise Refused("CPU governor changed after application")
+    except (OSError, ValueError) as exc:
+        failed = []
+        for path, old in reversed(changes):
+            try:
+                # Restore only our own value. Do not overwrite a concurrent
+                # external change to another valid governor.
+                current = read(path / "scaling_governor")
+                if current == name:
+                    write_governor(path, old)
+                if read(path / "scaling_governor") != old:
+                    failed.append(path.name)
+            except (OSError, ValueError):
+                failed.append(path.name)
+        if failed:
+            raise Refused("Governor application failed; rollback not verified for " + ", ".join(failed)) from exc
+        raise Refused("Governor application failed; previous values retained or restored") from exc
+
+
+def platform():
+    acpi = SYS / "firmware/acpi"
+    rows = [{"device": "ACPI", "current": read(acpi / "platform_profile"),
+             "available": tokens(acpi / "platform_profile_choices")}]
+    for p in sorted((SYS / "class/platform-profile").glob("platform-profile-*"))[:8]:
+        rows.append({"device": read(p / "name") or p.name, "current": read(p / "profile"),
+                     "available": tokens(p / "choices")})
+    return [row for row in rows if row["current"] is not None or row["available"]]
+
+
+def firmware():
+    root = SYS / "class/dmi/id"
+    return {name: read(root / field) for name, field in (
+        ("manufacturer", "sys_vendor"), ("product", "product_name"),
+        ("board", "board_name"), ("bios_vendor", "bios_vendor"),
+        ("bios_version", "bios_version"), ("bios_date", "bios_date"))}
+
+
+def memory():
+    result = {}
+    try:
+        with (PROC / "meminfo").open() as file:
+            for line in file:
+                match = re.fullmatch(r"(MemTotal|MemAvailable|SwapTotal|SwapFree):\s*(\d+)\s*kB\s*", line)
+                if match:
+                    result[match[1]] = int(match[2]) * 1024
+    except OSError:
+        pass
+    return {"total_bytes": result.get("MemTotal"), "available_bytes": result.get("MemAvailable"),
+            "swap_total_bytes": result.get("SwapTotal"), "swap_free_bytes": result.get("SwapFree")}
+
+
+def sensors():
+    rows = []
+    for hw in sorted((SYS / "class/hwmon").glob("hwmon*"))[:24]:
+        name = read(hw / "name") or hw.name
+        for p in sorted(hw.glob("*_input")):
+            match = re.fullmatch(r"(temp|fan)([0-9]+)_input", p.name)
+            if not match:
+                continue
+            if len(rows) >= 48:
+                return rows, True
+            prefix = match[1] + match[2]
+            value = number(p)
+            if value is None:
+                continue
+            rows.append({"device": name, "label": read(hw / (prefix + "_label"), 80) or prefix,
+                         "kind": match[1], "value": value / 1000 if match[1] == "temp" else value})
+    return rows, False
+
+
+def driver_name(path):
+    try:
+        return (path / "driver").resolve(strict=True).name
+    except OSError:
+        return None
+
+
+def graphics():
+    rows = []
+    for card in sorted((SYS / "class/drm").glob("card*")):
+        if not re.fullmatch(r"card[0-9]+", card.name):
+            continue
+        device = card / "device"
+        rows.append({"device": card.name, "vendor_id": read(device / "vendor"),
+                     "device_id": read(device / "device"), "driver": driver_name(device),
+                     "busy_percent": number(device / "gpu_busy_percent"),
+                     "reported_vram_bytes": number(device / "mem_info_vram_total"),
+                     "reported_vram_used_bytes": number(device / "mem_info_vram_used"),
+                     "power_level": read(device / "power_dpm_force_performance_level")})
+        if len(rows) >= 8:
+            break
+    return rows
+
+
+def storage():
+    rows = []
+    for p in sorted((SYS / "block").glob("*")):
+        if not re.fullmatch(r"(sd[a-z]+|nvme[0-9]+n[0-9]+|mmcblk[0-9]+|vd[a-z]+|hd[a-z]+)", p.name):
+            continue
+        sectors = number(p / "size")
+        rows.append({"device": p.name, "model": read(p / "device/model", 80),
+                     "size_bytes": sectors * 512 if sectors is not None else None,
+                     "rotational": bit(p / "queue/rotational"),
+                     "readonly": bit(p / "ro"), "scheduler": read(p / "queue/scheduler")})
+        if len(rows) >= 24:
+            break
+    return rows
+
+
+def links():
+    rows = []
+    for p in sorted((SYS / "class/net").glob("*")):
+        if p.name == "lo" or not (p / "device").exists():
+            continue
+        speed = number(p / "speed")
+        rows.append({"device": p.name, "driver": driver_name(p / "device"),
+                     "state": read(p / "operstate"), "speed_mbps": speed if speed is not None and speed >= 0 else None,
+                     "duplex": read(p / "duplex"), "carrier": bit(p / "carrier")})
+        if len(rows) >= 16:
+            break
+    return rows
+
+
+def supplies():
+    rows = []
+    for p in sorted((SYS / "class/power_supply").glob("*"))[:12]:
+        rows.append({"device": p.name, "type": read(p / "type"), "online": bit(p / "online"),
+                     "status": read(p / "status"), "capacity_percent": number(p / "capacity")})
+    return rows
+
+
+def status():
+    readings, truncated = sensors()
+    return {"performance": performance_status(), "platform": platform(), "firmware": firmware(),
+            "kernel": os.uname().release, "memory": memory(), "sensors": readings,
+            "sensors_truncated": truncated, "graphics": graphics(), "storage": storage(),
+            "network": links(), "power_sources": supplies(), "actual_benchmark_tested": False}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", nargs="?", default="status", choices=("status", "profile", "governor"))
+    parser.add_argument("--value")
+    parser.add_argument("--confirm")
+    args = parser.parse_args()
+    if os.geteuid() != 0:
+        parser.error("Run using sudo")
+    if args.action == "status":
+        if args.value or args.confirm:
+            parser.error("Read-only status accepts no mutation arguments")
+        print(json.dumps(status()))
+        return 0
+    if args.confirm != args.action.upper() + " NEXUS HARDWARE" or not args.value:
+        parser.error("Explicit confirmation and value required")
+    try:
+        fd = os.open("/run/nexus-hardware.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "r+") as lock:
+            info = os.fstat(lock.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1 or info.st_mode & 0o077:
+                raise Refused("Unsafe hardware policy lock")
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            (set_profile if args.action == "profile" else set_governor)(args.value)
+        print("Requested performance setting observed. No benchmark, thermal or persistence guarantee.")
+        return 0
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError) as exc:
+        parser.exit(2, "Nexus hardware refused: " + (str(exc) if isinstance(exc, Refused) else type(exc).__name__) + "\n")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
