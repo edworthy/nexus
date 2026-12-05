@@ -41,6 +41,8 @@ REQUIRED_FILES = {
     "usr/lib/nexus-auth/nexus_auth.py",
     "usr/lib/nexus-auth/nexus_lan.py",
     "usr/lib/nexus-suite/nexus_setup_broker.py",
+    "usr/lib/nexus-suite/nexus_rdp_lan.py",
+    "lib/systemd/system/nexus-rdp-lan.service",
     "lib/systemd/system/nexus-setup.socket",
     "lib/systemd/system/nexus-setup.service",
     "lib/systemd/system/nexus-auth.service.d/90-nexus-setup-client.conf",
@@ -167,7 +169,7 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
             or "StateDirectoryMode=0700" not in broker_unit or "User=root" not in broker_unit
             or "systemctl enable --now nexus-setup.socket" not in setup):
         raise ValueError("Missing opt-in setup controller isolation")
-    if "/etc/nexus-auth/lan.json" in data or "var/lib/nexus-setup/progress.json" in data:
+    if any(p in data for p in ("etc/nexus-auth/lan.json", "etc/nexus-auth/rdp-lan.json", "var/lib/nexus-setup/progress.json")):
         raise ValueError("No pre-approved LAN or setup state may ship")
     first_run = data["usr/bin/nexus-first-run"][1].decode()
     if "sudo /usr/bin/nexus-suite-setup" not in first_run or "sudo /usr/bin/nexus-console" in first_run:
