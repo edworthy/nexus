@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent, useRef } from 'react';
+import HardwarePerformance from './HardwarePerformance';
 import { api, ApiError, type BackupTargets, type Me, type SetupAction, type SetupStatus } from './api';
 
 type Pending = {action:SetupAction;args:Record<string,string|number>;description:string};
@@ -16,7 +17,7 @@ export default function ServerSetup({me,targets,onDashboard}: {me:Me;targets:Bac
   const [rdpUser,setRdpUser]=useState('');
   const [mount,setMount]=useState('');
   const [minimum,setMinimum]=useState(100);
-  const [section,setSection]=useState<'network'|'services'|'health'|'power'|'storage'|'review'>('network');
+  const [section,setSection]=useState<'network'|'services'|'health'|'power'|'hardware'|'storage'|'review'>('network');
   const refreshing=useRef(false);
   const refresh=useCallback(async()=>{
     if(refreshing.current)return;
@@ -71,13 +72,14 @@ export default function ServerSetup({me,targets,onDashboard}: {me:Me;targets:Bac
       <h2>{progress?.finished?'Manage your Nexus':'Make Nexus yours.'}</h2>
       <p>Configure your host, select optional services and review existing storage. Progress is saved on the server; you can close this page and resume later.</p>
       <div className="setup-tabs" aria-label="Setup sections">
-        {(['network','services','health','power','storage','review'] as const).map((key,i)=><button key={key} type="button" aria-pressed={section===key} className={'btn '+(section===key?'btn-primary':'')} onClick={()=>setSection(key)}>{i+1}. {key==='network'?'Server & network':key==='services'?'Optional services':key==='health'?'System health':key==='power'?'Power management':key==='storage'?'Storage review':'Finish'}</button>)}
+        {(['network','services','health','power','hardware','storage','review'] as const).map((key,i)=><button key={key} type="button" aria-pressed={section===key} className={'btn '+(section===key?'btn-primary':'')} onClick={()=>setSection(key)}>{i+1}. {key==='network'?'Server & network':key==='services'?'Optional services':key==='health'?'System health':key==='power'?'Power management':key==='hardware'?'Hardware & performance':key==='storage'?'Storage review':'Finish'}</button>)}
       </div>
       <button className="text-action" onClick={()=>void refresh()}>Refresh observed status</button>
     </section>
     {error&&<div role="alert" className="error-note">{error}</div>}
     {!status?<section className="tile"><h3>Waiting for the setup controller</h3><p>Run the Nexus Setup launcher once after upgrading to authorise the local controller. Existing owner credentials are preserved.</p></section>:<>
     {job&&<section className="tile setup-job" aria-live="polite"><strong>Last action: {job.action.replaceAll('-',' ')} · {job.state}</strong><p>{job.message}</p>{job.state==='running'&&<progress aria-label="Setup action running"/>}</section>}
+    {section==='hardware'&&<HardwarePerformance busy={!!busy} prepare={prepare}/>}
     {section==='power'&&<>
       <section className="tile"><h3>Server power policy</h3>
         <p>Always on is the Nexus default. Systemd sleep and hibernation are blocked while the display can still blank or lock. Shutdown and restart remain available.</p>
