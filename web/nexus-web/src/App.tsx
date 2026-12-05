@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   api, ApiError, confidence, capabilityLabel,
-  type ActivityRecord, type Capability, type Me, type UserRecord, type HostTelemetry, type NetworkLive, type NetworkHistory, type DiskInventory, type BackupTargets, type SmbServiceStatus, type InstalledBuild
+  type ActivityRecord, type Capability, type Me, type UserRecord, type HostTelemetry, type NetworkLive, type NetworkHistory, type DiskInventory, type BackupTargets, type SmbServiceStatus, type InstalledBuild, type UrBackupStatus
 } from './api';
 import { reviewObservedTarget } from './backupReview';
 import ServerSetup from './ServerSetup';
@@ -145,10 +145,48 @@ function Setup({ onComplete }: { onComplete: () => void }) {
 function Loading() { return <main className="auth-screen"><div className="loading"><span className="brand-mark"><Icon name="sparkles" size={28}/></span><h1>Connecting to Nexus…</h1><p>Checking the local HTTPS service</p></div></main>; }
 function Offline({ message }: { message: string }) { return <main className="auth-screen"><div className="setup-card tile"><div className="big-icon"><Icon name="alert" size={32}/></div><h1>Console unavailable.</h1><p>{message}</p><p className="small-muted">Check that <code>nexus-auth</code> is running locally and that the browser trusts this server's HTTPS certificate.</p><button className="btn btn-primary" onClick={()=>window.location.reload()}><Icon name="refresh"/> Retry connection</button></div></main>; }
 
+function UrBackupDiscoveryPanel() {
+  const [report,setReport]=useState<UrBackupStatus|null>(null);
+  const [error,setError]=useState(false);
+  useEffect(()=>{
+    let live=true;
+    void api.urbackupStatus().then(observation=>{
+      if(!live)return;
+      const valid=observation?.api_version==='v1' &&
+        observation.source==='local_dpkg_systemd_read_only' &&
+        observation.scope==='nexus_host_only' && observation.data_simulated===false &&
+        observation.backup_engine_integrated===false &&
+        observation.backup_repository_verified===false &&
+        observation.client_backups_verified===false &&
+        observation.restore_verified===false && observation.privileged_actions===false;
+      setReport(valid?observation:null);setError(!valid);
+    }).catch(()=>{if(live){setReport(null);setError(true);}});
+    return()=>{live=false;};
+  },[]);
+  const packageLabel=report?.package_status==='installed'?'Installed (observed)':
+    report?.package_status==='not_installed'?'Not installed':'Unavailable';
+  const serviceLabel=report?.service_status==='active'?'Running (observed)':
+    report?.service_status==='inactive'?'Inactive':
+    report?.service_status==='not_found'?'Not found':
+    report?.service_status==='failed'?'Failed':'Unavailable or not verified';
+  return <Tile><div className="tile-title"><span><Icon name="backup"/> UrBackup server detection</span><span className="tag">B012 · Read-only</span></div>
+    <p className="small-muted">Local Debian package and systemd observations only. No backup configuration, clients or completed restores have been verified.</p>
+    {error?<ErrorMessage message="UrBackup status unavailable; no installed or running service is inferred."/>:
+      !report?<p>Checking local UrBackup service…</p>:
+      <div className="settings-grid">
+        <div><small>Server package</small><strong>{packageLabel}</strong></div>
+        <div><small>Service</small><strong>{serviceLabel}</strong></div>
+        <div><small>Unit</small><strong>{report.service_unit||'Not verified'}</strong></div>
+      </div>}
+    <p className="small-muted">Even if a service is running, it does not establish a usable backup repository, client backups, access control or restore capability. Nexus has not modified or started UrBackup.</p>
+  </Tile>;
+}
+
 function ModulePage({ id, cap }: { id: string; cap?: Capability }) {
   const content = MODULE_COPY[id];
   if (!content) return null;
   return <div className="content-stack"><Tile className="module-hero"><div className="module-hero-top"><span className="eyebrow">MODULE · {content.milestone}</span><Status cap={cap}/></div><h2>{content.title}</h2><p>{content.summary}</p><div className="notice"><Icon name="alert" size={20}/><div><strong>Live integration is not available in this build.</strong><br/>This screen never substitutes demo figures for actual host or backup status. {cap?.state === 'detected_unverified' ? 'The Recovery service responds, but no restore has been validated.' : 'The provider has not been integrated.'}</div></div></Tile>
+    {id==='backup'&&<UrBackupDiscoveryPanel/>}
     <Tile><div className="tile-title"><span><Icon name="sparkles"/> Planned capabilities</span><span className="tag">Roadmap {content.milestone}</span></div><div className="feature-list">{content.details.map(x=><div key={x}><span className="empty-circle"/>{x}<span className="feature-qualifier">Planned</span></div>)}</div></Tile></div>;
 }
 function percentage(value: number | null | undefined, status: string): string {
