@@ -17,6 +17,7 @@ install -m 0644 "$ROOT/src/nexus_auth.py" "$TMP/usr/lib/nexus-auth/nexus_auth.py
 install -m 0644 "$ROOT/src/nexus_lan.py" "$TMP/usr/lib/nexus-auth/nexus_lan.py"
 install -m 0644 "$ROOT/src/nexus_build_info.py" "$TMP/usr/lib/nexus-auth/nexus_build_info.py"
 install -m 0644 "$ROOT/src/nexus_urbackup_clients.py" "$TMP/usr/lib/nexus-auth/nexus_urbackup_clients.py"
+install -m 0644 "$ROOT/src/nexus_backup_policy.py" "$TMP/usr/lib/nexus-auth/nexus_backup_policy.py"
 cat > "$TMP/usr/bin/nexus-urbackup-clients" <<'SH'
 #!/bin/sh
 exec /usr/bin/python3 -I /usr/lib/nexus-auth/nexus_urbackup_clients.py "$@"
