@@ -53,6 +53,7 @@ describe('B013 local recovery review evidence',()=>{
   it('requires a good provider result, no critical warnings and a chosen record',()=>{
     expect(assess(client,{...history,last_file_status:'reported_not_ok'}).review_state).toBe('provider_warning');
     expect(assess(client,{...history,warning_codes:['provider_issues_nonzero']}).review_state).toBe('provider_warning');
+    expect(assess(client,{...history,warning_codes:['client_offline']}).review_state).toBe('provider_warning');
     expect(assess(client,history,comparison,null).review_state).toBe('record_missing');
     expect(assess(client,history,comparison,999).review_state).toBe('record_missing');
   });
