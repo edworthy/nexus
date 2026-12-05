@@ -538,6 +538,73 @@ def core_backup_targets():
         connection.close()
 
 
+def core_urbackup_status():
+    """Read-only fixed-loopback UrBackup prerequisite status, not backup management."""
+    connection = http.client.HTTPConnection(CORE_HOST, CORE_PORT, timeout=2.0)
+    try:
+        connection.request('GET', '/api/v1/backup/urbackup',
+                           headers={'Host': '127.0.0.1:8767'})
+        response = connection.getresponse()
+        raw = response.read(8193)
+        if (response.status != 200 or len(raw) > 8192 or
+                not response.getheader('Content-Type', '').startswith('application/json')):
+            raise OSError('UrBackup discovery unavailable')
+        result = json.loads(raw)
+        expected = {'api_version', 'source', 'scope', 'data_simulated', 'package',
+                    'package_status', 'service_unit', 'service_status',
+                    'service_active', 'service_enabled', 'backup_engine_integrated',
+                    'backup_repository_verified', 'client_backups_verified',
+                    'restore_verified', 'privileged_actions', 'note', 'local_web_port'}
+        known_states = ('active', 'inactive', 'failed', 'activating', 'deactivating')
+        unknown_states = ('not_found', 'unavailable', 'ambiguous')
+        if (not isinstance(result, dict) or set(result) != expected or
+                result.get('api_version') != 'v1' or
+                result.get('source') != 'local_dpkg_systemd_read_only' or
+                result.get('scope') != 'nexus_host_only' or
+                result.get('data_simulated') is not False or
+                result.get('package') != 'urbackup-server' or
+                result.get('package_status') not in ('installed', 'not_installed', 'unavailable') or
+                result.get('service_status') not in known_states + unknown_states or
+                result.get('backup_engine_integrated') is not False or
+                result.get('backup_repository_verified') is not False or
+                result.get('client_backups_verified') is not False or
+                result.get('restore_verified') is not False or
+                result.get('privileged_actions') is not False or
+                not isinstance(result.get('note'), str) or len(result['note']) > 512):
+            raise ValueError('Untrusted UrBackup discovery source')
+        service = result['service_status']
+        unit = result['service_unit']
+        active = result['service_active']
+        enabled = result['service_enabled']
+        if service in known_states:
+            if (unit not in ('urbackupsrv.service', 'urbackup-server.service') or
+                    active is not (service == 'active') or
+                    enabled not in (True, False, None)):
+                raise ValueError('Inconsistent UrBackup service state')
+        elif unit is not None or active is not None or enabled is not None:
+            raise ValueError('Uncertain UrBackup service was presented as verified')
+        web = result.get('local_web_port')
+        if (not isinstance(web, dict) or
+                set(web) != {'host', 'port', 'status', 'transport',
+                             'service_identity_verified', 'client_status_read'} or
+                web.get('host') != '127.0.0.1' or type(web.get('port')) is not int or
+                web['port'] != 55414 or
+                web.get('status') not in ('not_checked', 'not_reachable', 'reachable_unverified') or
+                web.get('transport') != 'tcp_connect_only' or
+                web.get('service_identity_verified') is not False or
+                web.get('client_status_read') is not False or
+                ((service != 'active' or result['package_status'] != 'installed')
+                 and web['status'] != 'not_checked') or
+                (service == 'active' and result['package_status'] == 'installed'
+                 and web['status'] == 'not_checked')):
+            raise ValueError('Untrusted UrBackup web reachability report')
+        return result
+    except (OSError, TimeoutError, ValueError, ConnectionError, json.JSONDecodeError):
+        return None
+    finally:
+        connection.close()
+
+
 def core_smb_status():
     """Fixed-loopback, read-only status; never expose root SMB operations."""
     connection = http.client.HTTPConnection(CORE_HOST, CORE_PORT, timeout=2.0)
@@ -942,6 +1009,9 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
                 if path == '/api/v1/private/smb/status':
                     report = core_smb_status()
                     return self.respond(200, report, head=head) if report is not None else self.respond(503, {'error': 'smb_status_unavailable'}, head=head)
+                if path == '/api/v1/private/backup/urbackup':
+                    report = core_urbackup_status()
+                    return self.respond(200, report, head=head) if report is not None else self.respond(503, {'error': 'urbackup_status_unavailable'}, head=head)
                 if path == '/api/v1/private/backup/targets':
                     report = core_backup_targets()
                     return self.respond(200, report, head=head) if report is not None else self.respond(503, {'error': 'backup_targets_unavailable'}, head=head)

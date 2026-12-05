@@ -27,6 +27,7 @@ install -m 0644 "$ROOT/src/nexus_smb_identity.py" "$WORK/usr/lib/nexus-core/nexu
 install -m 0644 "$ROOT/src/nexus_smb_access.py" "$WORK/usr/lib/nexus-core/nexus_smb_access.py"
 install -m 0644 "$ROOT/src/nexus_smb_repository.py" "$WORK/usr/lib/nexus-core/nexus_smb_repository.py"
 install -m 0644 "$ROOT/src/nexus_smb_status.py" "$WORK/usr/lib/nexus-core/nexus_smb_status.py"
+install -m 0644 "$ROOT/src/nexus_urbackup.py" "$WORK/usr/lib/nexus-core/nexus_urbackup.py"
 install -m 0755 "$ROOT/src/nexus_disk_probe.py" "$WORK/usr/lib/nexus-core/nexus_disk_probe.py"
 cat > "$WORK/DEBIAN/control" <<EOF
 Package: nexus-core
@@ -248,6 +249,12 @@ cat > "$WORK/usr/bin/nexus-backup-targets" <<'SH'
 exec /usr/bin/python3 -I /usr/lib/nexus-core/nexus_backup_targets.py "$@"
 SH
 chmod 0755 "$WORK/usr/bin/nexus-backup-targets"
+# B012: read-only package/unit discovery, no privileged operations.
+cat > "$WORK/usr/bin/nexus-urbackup-status" <<'SH'
+#!/bin/sh
+exec /usr/bin/python3 -I /usr/lib/nexus-core/nexus_urbackup.py "$@"
+SH
+chmod 0755 "$WORK/usr/bin/nexus-urbackup-status"
 # B011 Samba share plan is a dry run, never creates shares or accounts.
 cat > "$WORK/usr/bin/nexus-smb-plan" <<'SH'
 #!/bin/sh

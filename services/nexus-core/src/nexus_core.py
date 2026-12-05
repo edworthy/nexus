@@ -66,6 +66,13 @@ if _smb_status_spec is None or _smb_status_spec.loader is None:
 _smb_status_module = module_from_spec(_smb_status_spec)
 _smb_status_spec.loader.exec_module(_smb_status_module)
 smb_status_sample = _smb_status_module.sample
+_urbackup_path = Path(__file__).with_name('nexus_urbackup.py')
+_urbackup_spec = spec_from_file_location('_nexus_urbackup', _urbackup_path)
+if _urbackup_spec is None or _urbackup_spec.loader is None:
+    raise RuntimeError('Nexus UrBackup discovery module missing')
+_urbackup_module = module_from_spec(_urbackup_spec)
+_urbackup_spec.loader.exec_module(_urbackup_module)
+urbackup_sample = _urbackup_module.sample
 
 VERSION = '0.1.0-alpha.1'
 API_VERSION = 'v1'
@@ -371,6 +378,14 @@ def make_server(config: dict, recovery_probe=None, telemetry=None, network=None,
                         report.pop('io_activity_status', None)
                         body = json.dumps(report, separators=(',', ':'), sort_keys=True).encode('utf-8')
                 return self.respond(200, body, 'application/json; charset=utf-8', head=head)
+            if url.path == '/api/v1/backup/urbackup':
+                if not database_status(db):
+                    return self.json_result(503, {'error': 'database_unavailable'}, head=head)
+                try:
+                    report = urbackup_sample()
+                except (OSError, ValueError, RuntimeError):
+                    return self.json_result(503, {'error': 'urbackup_status_unavailable'}, head=head)
+                return self.json_result(200, report, head=head)
             if url.path == '/api/v1/backup/targets':
                 if not database_status(db):
                     return self.json_result(503, {'error': 'database_unavailable'}, head=head)

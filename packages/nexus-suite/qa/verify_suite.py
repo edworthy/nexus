@@ -38,6 +38,8 @@ REQUIRED_FILES = {
     "usr/lib/nexus-core/nexus_smb_access.py",
     "usr/lib/nexus-core/nexus_smb_repository.py",
     "usr/lib/nexus-core/nexus_smb_status.py",
+    "usr/lib/nexus-core/nexus_urbackup.py",
+    "usr/bin/nexus-urbackup-status",
     "lib/systemd/system/nexus-smb.service",
     "lib/systemd/system/nexus-smb-guard.service",
     "lib/systemd/system/nexus-smb-guard.timer",
