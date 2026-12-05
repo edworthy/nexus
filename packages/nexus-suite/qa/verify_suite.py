@@ -60,6 +60,7 @@ REQUIRED_FILES = {
     "usr/bin/nexus-rdp",
     "usr/bin/nexus-doctor",
     "usr/bin/nexus-power",
+    "usr/bin/nexus-hardware",
     "usr/lib/systemd/sleep.conf.d/40-nexus-server.conf",
     "lib/systemd/system/nexus-lan-recovery.service",
     "lib/systemd/system/nexus-lan-recovery.timer",
@@ -122,6 +123,8 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
     if "firefox-esr | firefox" not in recommends:
         raise ValueError("Expected Debian ESR or Ubuntu Firefox recommendation")
     suggests = output("dpkg-deb", "-f", str(package), "Suggests").decode()
+    if "power-profiles-daemon" not in suggests or "power-profiles-daemon" in deps or "power-profiles-daemon" in recommends:
+        raise ValueError("Native power daemon must remain optional")
     for pkg in ("xrdp", "xorgxrdp", "xfce4", "dbus-x11", "xfonts-base", "smartmontools", "gnome-remote-desktop", "nftables"):
         if pkg not in suggests or pkg in deps or pkg in recommends:
             raise ValueError("RDP must remain explicitly opt-in: " + pkg)
@@ -170,7 +173,7 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
         raise ValueError("First-run setup must recover local read-only services after modular replacement")
     if data["usr/bin/nexus-suite-setup"][0].mode & 0o111 == 0:
         raise ValueError("Setup helper not executable")
-    for name in ("usr/bin/nexus-first-run", "usr/bin/nexus-doctor", "usr/bin/nexus-power", "usr/bin/nexus-gnome-rdp", "usr/bin/nexus-rdp", "usr/lib/nexus-suite/nexus-rdp-session"):
+    for name in ("usr/bin/nexus-first-run", "usr/bin/nexus-doctor", "usr/bin/nexus-power", "usr/bin/nexus-hardware", "usr/bin/nexus-gnome-rdp", "usr/bin/nexus-rdp", "usr/lib/nexus-suite/nexus-rdp-session"):
         if not data[name][0].mode & 0o111:
             raise ValueError("Missing executable setup/RDP asset: " + name)
     if "--browser" not in setup or "exec /usr/bin/nexus-auth-setup" not in setup:
@@ -223,7 +226,7 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
     if sleep_policy != "[Sleep]\nAllowSuspend=no\nAllowHibernation=no\nAllowHybridSleep=no\nAllowSuspendThenHibernate=no\n":
         raise ValueError("Missing exact always-on vendor policy")
     post = control["postinst"][1].decode()
-    if any(token in post for token in ("systemctl mask sleep.target", "nmcli ", "ethtool -s", "nexus-power wol-")):
+    if any(token in post for token in ("systemctl mask sleep.target", "nmcli ", "ethtool -s", "nexus-power wol-", "nexus-hardware profile", "nexus-hardware governor")):
         raise ValueError("Unexpected automatic power or network mutation")
     if "deb-systemd-invoke start nexus-core.service nexus-recovery.service" not in post:
         raise ValueError("Core/Recovery first-install startup missing")
