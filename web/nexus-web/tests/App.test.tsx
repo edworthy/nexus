@@ -93,6 +93,77 @@ function loggedIn(me:Me=owner){
     {id:'storage',name:'Drive Extender',state:'not_integrated',description:'Not yet',actions_enabled:false,data_verified:false}
   ]});
 }
+describe('B013 recent file-backup records and warnings',()=>{
+  it('shows only selected-client recent records and provider warnings, not backup success',async()=>{
+    loggedIn();
+    const now=Math.floor(Date.now()/1000);
+    const clients:UrBackupClientsReply={...urbackupClients,observed_epoch:now,
+      client_count:1,clients:[{id:17,name:'Windows History Test',online:true,
+        last_file_backup_epoch:now-100,last_image_backup_epoch:null,
+        file_status:'reported_not_ok',image_status:'unknown'}]};
+    vi.spyOn(api,'urbackupClients').mockResolvedValue(clients);
+    const query=vi.spyOn(api,'urbackupFileHistory').mockResolvedValue({
+      api_version:'v1',source:'urbackup_status_and_lastacts',
+      scope:'selected_client_recent_file_activity_only',data_simulated:false,
+      client_id:17,client_name:'Windows History Test',observed_epoch:now,
+      client_online:true,last_file_backup_epoch:now-100,
+      last_file_status:'reported_not_ok',last_file_issue_count:2,
+      activity_window_limited:true,
+      recent_file_records:[{record_id:55,kind:'full_file',size_bytes:1048576,
+        duration_seconds:180,result:'provider_recorded',restore_verified:false}],
+      warning_codes:['provider_file_warning','provider_issues_nonzero'],
+      backup_integrity_verified:false,restore_verified:false,
+      credentials_stored:false,note:'Provider reported metadata only.'
+    });
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    fireEvent.change(await screen.findByLabelText('UrBackup status account'),
+      {target:{value:'statususer'}});
+    fireEvent.change(screen.getByLabelText('UrBackup password (one-time)'),
+      {target:{value:'temporary-status-secret'}});
+    fireEvent.click(screen.getByRole('button',{name:'Read backup client status'}));
+    await screen.findByRole('option',{name:'Windows History Test'});
+    fireEvent.change(screen.getByLabelText('Choose your Windows test computer (operator selected)'),
+      {target:{value:'17'}});
+    fireEvent.change(screen.getByLabelText('UrBackup history account'),
+      {target:{value:'historyreader'}});
+    fireEvent.change(screen.getByLabelText('History password (one-time)'),
+      {target:{value:'temporary-history-secret'}});
+    fireEvent.click(screen.getByRole('button',{name:'Read recent file-backup history'}));
+    const panel=await screen.findByLabelText('Observed file-backup history');
+    expect(within(panel).getByText('UrBackup reports a problem')).toBeTruthy();
+    expect(within(panel).getByText('UrBackup reports a nonzero file-backup issue count.')).toBeTruthy();
+    expect(within(panel).getByText(/Record #55/)).toBeTruthy();
+    expect(within(panel).getByText(/File integrity and recovery remain unverified/)).toBeTruthy();
+    expect(query).toHaveBeenCalledWith('test-csrf','historyreader',
+      'temporary-history-secret',17,'Windows History Test');
+    expect((screen.getByLabelText('History password (one-time)') as HTMLInputElement).value).toBe('');
+    expect(screen.queryByText('Restore verified')).toBeNull();
+  });
+
+  it('does not display an invented empty history on provider denial',async()=>{
+    loggedIn();
+    const clients:UrBackupClientsReply={...urbackupClients,client_count:1,
+      clients:[{id:17,name:'Windows History Test',online:true,
+        last_file_backup_epoch:null,last_image_backup_epoch:null,
+        file_status:'unknown',image_status:'unknown'}]};
+    vi.spyOn(api,'urbackupClients').mockResolvedValue(clients);
+    vi.spyOn(api,'urbackupFileHistory').mockRejectedValue(new ApiError(503,'urbackup_history_unavailable'));
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    fireEvent.change(await screen.findByLabelText('UrBackup status account'),{target:{value:'reader'}});
+    fireEvent.change(screen.getByLabelText('UrBackup password (one-time)'),{target:{value:'temporary-pass'}});
+    fireEvent.click(screen.getByRole('button',{name:'Read backup client status'}));
+    await screen.findByRole('option',{name:'Windows History Test'});
+    fireEvent.change(screen.getByLabelText('Choose your Windows test computer (operator selected)'),
+      {target:{value:'17'}});
+    fireEvent.change(screen.getByLabelText('UrBackup history account'),{target:{value:'reader'}});
+    fireEvent.change(screen.getByLabelText('History password (one-time)'),{target:{value:'bad-pass'}});
+    fireEvent.click(screen.getByRole('button',{name:'Read recent file-backup history'}));
+    expect(await screen.findByText(/Recent backup history unavailable/)).toBeTruthy();
+    expect(screen.queryByLabelText('Observed file-backup history')).toBeNull();
+  });
+});
 describe('B013 one-time progress and local restore check',()=>{
   it('shows only observed file-backup progress without inferring completion',async()=>{
     loggedIn();
