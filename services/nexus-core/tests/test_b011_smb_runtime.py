@@ -193,5 +193,62 @@ class SMBRuntimeTests(unittest.TestCase):
         self.assertFalse(result["configured"])
 
 
+
+    def test_legacy_manifest_cannot_start_or_rollback(self):
+        legacy = {"version": 1, "shares": [{"disk_at_preparation": "sdb"}]}
+        with self.assertRaisesRegex(live.SmbError, "Legacy"):
+            live._validate_manifest_storage(legacy)
+        live._validate_manifest_storage(legacy, allow_legacy=True)
+        with patch.object(live.os, "geteuid", return_value=0), \
+             patch.object(live, "_ensure_inactive"), \
+             patch.object(live, "_private_dir"), \
+             patch.object(live, "PREVIOUS", SimpleNamespace(exists=lambda: True)), \
+             patch.object(live, "_read_private", return_value=json.dumps(legacy).encode()), \
+             patch.object(live, "_atomic_file") as write:
+            with self.assertRaisesRegex(live.SmbError, "Legacy"):
+                live.rollback("ROLL BACK NEXUS SMB CONFIG")
+            write.assert_not_called()
+
+    def test_verify_installed_uses_persistent_identity_and_guard_stops_on_change(self):
+        identity = {"wwn": "500123456789abcd", "serial": "TEST", "model": "Disk",
+                    "filesystem_uuid": "a1234567-1234-4321-9876-123456789abc",
+                    "filesystem_type": "ext4"}
+        entry = {"path": "/srv/data", "name": "PrivateBackups", "user": "backupuser",
+                 "minimum_free_gib": 10, "storage_identity": identity}
+        data = {"version": 2, "interface": "eth0", "bind_address": "10.0.0.8",
+                "shares": [entry]}
+        planner = SimpleNamespace(_mount_module=lambda: SimpleNamespace(inventory=lambda: {}),
+                                  plan_share=lambda *a, **kw: {"status": "manual_review_required"})
+        original_loader = live._load_neighbor
+
+        def load(filename, name):
+            if filename == "nexus_smb_plan.py":
+                return planner
+            return original_loader(filename, name)
+
+        with patch.object(live, "_load_manifest", return_value=data), \
+             patch.object(live, "validate_lan"), \
+             patch.object(live, "_load_neighbor", side_effect=load), \
+             patch.object(live, "check_disk_independence", return_value={
+                 "target_disk": "sdc", "storage_identity": identity}) as disk, \
+             patch.object(live, "verify_access"), patch.object(live, "run"), \
+             patch.object(live, "shutdown_smb") as stop, \
+             patch.object(live.os, "geteuid", return_value=0):
+            self.assertTrue(live.verify_installed()["verified"])
+            disk.return_value = {"target_disk": "sdb", "storage_identity": {
+                **identity, "serial": "REPLACEMENT"}}
+            with self.assertRaisesRegex(live.SmbError, "identity changed"):
+                live.verify_installed()
+            with self.assertRaisesRegex(live.SmbError, "Guard stopped"):
+                live.guard()
+            stop.assert_called_once_with()
+
+    def test_missing_manifest_identity_blocks_storage_probe(self):
+        with patch.object(live, "check_disk_independence") as disk:
+            with self.assertRaisesRegex(live.SmbError, "offline revalidation"):
+                live.verify_prepared_storage({"path": "/srv/data", "disk_at_preparation": "sdb"})
+            disk.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
