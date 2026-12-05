@@ -54,3 +54,44 @@
 
 /* Server setup — responsive appliance-style checklist. */
 .server-setup{max-width:1050px}.server-setup h2{font-size:26px;margin:8px 0}.server-setup h3{font-size:17px;margin:0 0 12px}.server-setup p{font-size:13px;line-height:1.65}.setup-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0 6px}.setup-network-list{display:grid;gap:9px;margin:12px 0}.setup-network-list>div{display:grid;gap:5px;border:1px solid var(--border);border-radius:8px;padding:12px;background:var(--pale);font-size:12px;overflow-wrap:anywhere}.setup-network-list small{color:var(--muted)}.server-setup select{width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--input);color:var(--ink)}.server-setup code{display:block;padding:9px;background:var(--pale);border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere;margin:9px 0;font-size:12px}.server-setup progress{width:100%;height:8px}.server-setup .tile>.btn{margin:9px 9px 0 0}.server-setup .btn{white-space:normal}.server-setup .notice{margin-top:16px}.setup-job p{margin-bottom:0}
+
+/* Alpha3-23 · Classic Glass concept: compact glazed metrics and measured trends. */
+.glass-host-panel{padding:0;overflow:hidden;border-color:var(--border);background:linear-gradient(145deg,var(--panel-solid),var(--panel) 70%,var(--pale))}
+.glass-host-panel>.host-heading{padding:14px 19px;margin:0;border-bottom:1px solid var(--border);background:linear-gradient(180deg,var(--pale),var(--panel));min-height:50px}
+.glass-host-panel>.error-note{margin:14px 17px 0}
+.host-identity{display:flex;align-items:center;gap:12px;margin:15px 18px 13px;min-width:0}
+.host-identity-icon{width:44px;height:44px;display:grid;place-items:center;border:1px solid var(--border);color:var(--accent);border-radius:10px;background:linear-gradient(145deg,var(--panel-solid),var(--pale));box-shadow:inset 0 1px var(--panel-solid)}
+.host-identity>div:last-child{min-width:0}
+.host-identity strong{font-size:16px;font-weight:780;overflow-wrap:anywhere}
+.host-identity p{font-size:11px;color:var(--muted);margin:2px 0 0;overflow-wrap:anywhere}
+.glass-host-panel .host-card-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin:0 16px 16px}
+.glass-host-panel .host-metric{--metric:#217fb7;min-height:145px;min-width:0;display:flex;flex-direction:column;gap:5px;padding:12px 13px;border:1px solid var(--border);border-radius:10px;background:linear-gradient(145deg,var(--panel-solid) 12%,var(--panel) 50%,var(--pale));box-shadow:inset 0 1px var(--panel-solid),0 4px 12px rgba(39,86,122,.06)}
+.glass-host-panel .host-violet{--metric:#8165c7}
+.glass-host-panel .host-teal{--metric:#138d78}
+.theme-dark .glass-host-panel .host-blue{--metric:#85c8fa}
+.theme-dark .glass-host-panel .host-violet{--metric:#c5b3ff}
+.theme-dark .glass-host-panel .host-teal{--metric:#83dfc5}
+.host-metric-label{display:flex;align-items:center;gap:7px;font-size:11px;font-weight:750;color:var(--muted)}
+.host-metric-label svg{color:var(--metric)}
+.host-metric-reading{display:flex;align-items:center;justify-content:space-between;gap:5px;min-height:37px}
+.glass-host-panel .host-metric .telemetry-value{font-size:clamp(20px,2.1vw,29px);line-height:1.15;letter-spacing:-.6px;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--ink)}
+.glass-host-panel .host-metric .host-unavailable{font-size:16px;letter-spacing:0;color:var(--muted)}
+.host-sparkline{width:clamp(46px,5.5vw,84px);height:32px;max-width:42%;overflow:visible}
+.host-spark-grid{stroke:var(--border);stroke-width:.7;fill:none}
+.host-spark-path{stroke:var(--metric);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.host-metric-note{font-weight:650;font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+.glass-host-panel .host-metric-detail{font-size:10px;line-height:1.35;color:var(--muted);overflow-wrap:anywhere}
+.host-meter{display:block;width:100%;height:5px;margin-top:auto;padding:0;flex-shrink:0}
+.host-meter-track{fill:var(--border)}.host-meter-fill{fill:var(--metric)}
+.glass-host-panel .telemetry-bottom{padding:13px 17px 16px;border-top:1px solid var(--border);margin:0;background:var(--panel);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.host-sensor-readings,.host-service-readings{display:flex;flex-wrap:wrap;gap:5px 8px;margin-top:8px}
+.host-sensor-readings>span,.host-service-readings>span{display:inline-flex;align-items:center;gap:4px;line-height:1.5;border:1px solid var(--border);border-radius:5px;padding:4px 7px;background:var(--panel-solid);font-size:10px}
+.host-service-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--muted);flex:0 0 auto}
+.host-service-active{background:#239d79}.host-service-failed{background:#cf505d}
+.glass-host-panel .telemetry-foot{padding:11px 17px;border-top:1px solid var(--border);margin:0;background:var(--panel);gap:8px;flex-wrap:wrap}
+.sidebar-tag .installed-build{display:block;margin-top:5px;font-size:14px;letter-spacing:0;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;color:#e1f4ff}
+.sidebar-tag small{display:block;margin-top:2px;font-size:9px;font-weight:500;letter-spacing:0;color:#a7cce3}
+@media(max-width:650px){.glass-host-panel .telemetry-bottom{grid-template-columns:1fr}.glass-host-panel .host-card-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 10px 12px}.glass-host-panel .host-metric{padding:10px;min-height:132px}.host-metric-reading{flex-wrap:wrap;gap:0}.host-sparkline{max-width:100%;width:66px;height:26px}.glass-host-panel .host-metric .telemetry-value{font-size:21px}.glass-host-panel .host-metric .host-unavailable{font-size:14px}.host-identity{margin:12px}.glass-host-panel>.host-heading{padding:12px}}
+@media(max-width:360px){.glass-host-panel .host-card-grid{grid-template-columns:1fr}}
+
+.mobile-build{display:none}.sidebar-tag{flex-direction:column;align-items:flex-start}@media(max-width:600px){.mobile-build{display:block;font-size:10px;color:var(--muted);overflow-wrap:anywhere;margin-top:4px}}

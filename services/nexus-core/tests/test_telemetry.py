@@ -140,11 +140,17 @@ class SyntheticLinux(unittest.TestCase):
         self.assertNotIn('hostname',result)
         self.assertEqual(result['system']['os'],'Nexus test Linux')
         self.assertNotIn('nodename',result['system'])
+        self.assertIn('hardware',result)
+        self.assertEqual(result['graphics'],[])
 
     def test_support_bundle_never_exposes_raw_sensor_id(self):
         fake=self.reader.sample()
         fake['temperatures']['readings']=[{'label':'Serial 0123456789','celsius':50,'source':'hwmon'}]
+        fake['hardware']={'product':'Private fixture machine'}
+        fake['graphics']=[{'name':'Private fixture GPU'}]
         bundle=t.support_bundle(fake)
+        self.assertNotIn('hardware',bundle['telemetry'])
+        self.assertNotIn('graphics',bundle['telemetry'])
         text=json.dumps(bundle)
         self.assertNotIn('0123456789',text)
         self.assertEqual(bundle['format'],'nexus-redacted-support-bundle-v1')
