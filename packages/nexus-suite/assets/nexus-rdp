@@ -168,15 +168,15 @@ def stop_and_mask():
         raise Refused("Could not confirm shutdown/mask: " + ", ".join(errors))
 
 
-def install():
+def install(*, noninteractive=False):
     if not Path("/run/systemd/system").is_dir():
         raise Refused("A running Debian systemd host is required")
     release = Path("/etc/os-release").read_text()
     release_fields = dict(line.split("=", 1) for line in release.splitlines() if "=" in line)
     if release_fields.get("ID", "").strip('"') != "debian" or release_fields.get("VERSION_ID", "").strip('"') != "13":
         raise Refused("RDP profile currently supports Debian 13 only")
-    if not sys.stdin.isatty() or not sys.stdout.isatty():
-        raise Refused("Install requires an interactive APT transaction")
+    if not noninteractive and (not sys.stdin.isatty() or not sys.stdout.isatty()):
+        raise Refused("Install requires an interactive transaction or explicit --noninteractive")
     if STATE.exists() or STATE.is_symlink() or Path("/etc/xrdp").exists():
         raise Refused("Existing or incomplete xrdp setup; refusing to adopt or overwrite it")
     try:
@@ -192,8 +192,15 @@ def install():
     system("mask", *UNITS)
     STATE.mkdir(mode=0o700)
     try:
-        subprocess.run(["/usr/bin/apt-get", "--no-install-recommends", "install", *PACKAGES],
-                       check=True, env=ENV)
+        env = {**ENV, "DEBIAN_FRONTEND": "noninteractive"} if noninteractive else ENV
+        if noninteractive:
+            subprocess.run(["/usr/bin/apt-get", "update"], check=True, env=env, timeout=300)
+        subprocess.run(["/usr/bin/apt-get", "-s", "--no-remove", "--no-install-recommends",
+                        "install", *PACKAGES], check=True, env=env, timeout=60)
+        args = ["/usr/bin/apt-get", "--no-remove", "--no-install-recommends"]
+        if noninteractive:
+            args.extend(["-y", "-o", "Dpkg::Options::=--force-confold"])
+        subprocess.run([*args, "install", *PACKAGES], check=True, env=env, timeout=1800)
         os.umask(0o077)
         if listeners():
             raise Refused("Unexpected RDP listener after installation")
@@ -290,6 +297,7 @@ def main(argv=None):
     parser.add_argument("action", choices=("install", "enable", "disable", "status", "verify-policy", "verify-listener"))
     parser.add_argument("--user")
     parser.add_argument("--confirm")
+    parser.add_argument("--noninteractive", action="store_true")
     args = parser.parse_args(argv)
     if os.geteuid() != 0:
         parser.error("Run as local root")
@@ -304,6 +312,8 @@ def main(argv=None):
             raise Refused("Exact explicit confirmation required")
         if args.action != "enable" and args.user is not None:
             raise Refused("--user applies only to enable")
+        if args.noninteractive and args.action != "install":
+            raise Refused("--noninteractive applies only to install")
         # Fixed root-owned lock; serialise administrative operations, not ExecStartPre.
         with open("/run/lock/nexus-rdp.lock", "a", opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW, 0o600)) as lock:
             info = os.fstat(lock.fileno())
@@ -311,7 +321,7 @@ def main(argv=None):
                 raise Refused("Unsafe RDP lock")
             fcntl.flock(lock, fcntl.LOCK_EX)
             if args.action == "install":
-                install()
+                install(noninteractive=args.noninteractive)
             elif args.action == "enable":
                 enable(args.user)
             elif args.action == "disable":
