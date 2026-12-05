@@ -44,6 +44,9 @@ for root in (Path("services"), Path("packages/nexus-suite/packaging")):
 print("Python syntax preflight: {} files OK".format(count))
 PY
 
+# Keep the duplicate-source and asset-regex guard in --fast mode too.
+python3 -m unittest discover -s services/nexus-auth/tests -p 'test_source_integrity.py' -q
+
 printf '[1/4] Running Nexus checks (%s)...\n' "$MODE"
 python3 -m unittest discover -s services/nexus-core/tests -q
 if [[ "$MODE" == "--full" ]]; then
