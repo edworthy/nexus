@@ -6,6 +6,17 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Alpha3-41 — observed file progress and local restore-content comparison
+
+A one-time owner-authorised read of the UrBackup `progress` API now shows
+file-backup actions for the selected Windows test client, with separately
+scoped `status` and `progress` permissions. A local browser-only SHA-256
+comparison can test whether two disposable original/restored files have
+matching bytes without uploading them. No backed-up file provenance or
+successful restoration is automatically certified. Source implemented,
+installed-system acceptance pending.
+See [Alpha3-41 QA](ALPHA3_41_PROGRESS_RESTORE_CHECK.md).
+
 ## Alpha3-40 — one confirmed Windows file-backup start
 
 A Nexus owner may request one `full_file` backup for an explicitly selected
