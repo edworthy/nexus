@@ -151,5 +151,5 @@ def main():
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except (ValueError, OSError, subprocess.SubprocessError, TypeError, KeyError):
-        raise SystemExit("LAN configuration refused; review the interface or select --local-only.")
+    except (ValueError, OSError, subprocess.SubprocessError, TypeError, KeyError) as exc:
+        raise SystemExit(f"LAN configuration refused ({type(exc).__name__}): {exc}")
