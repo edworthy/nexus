@@ -292,6 +292,32 @@ describe('B013 owner-confirmed full-file backup start',()=>{
     expect(start).not.toHaveBeenCalled();
   });
 });
+describe('Alpha3-49 one-time Linux setup helper',()=>{
+  it('copies a reviewed local sudo command without starting a backup or changing the server',async()=>{
+    loggedIn();
+    const start=vi.spyOn(api,'urbackupStartFile');
+    const clipboard=vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(window.navigator,'clipboard',{
+      configurable:true,value:{writeText:clipboard}
+    });
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    fireEvent.click(screen.getByRole('button',{name:'Linux backups'}));
+    const easy=screen.getByLabelText('Easy Linux backup setup');
+    expect(within(easy).getByText(/Client says/)).toBeTruthy();
+    expect(within(easy).getByText(/not yet verified/)).toBeTruthy();
+    fireEvent.click(within(easy).getByRole('button',{name:'Copy one-time setup command'}));
+    await waitFor(()=>expect(clipboard).toHaveBeenCalledTimes(1));
+    expect(clipboard.mock.calls[0][0]).toContain(
+      'sudo urbackupclientctl add-backupdir --path "$HOME/NexusBackupTest"');
+    const preset=within(easy).getByLabelText('What would you like to protect?');
+    fireEvent.change(preset,{target:{value:'documents'}});
+    fireEvent.click(within(easy).getByRole('button',{name:'Copy one-time setup command'}));
+    await waitFor(()=>expect(clipboard).toHaveBeenCalledTimes(2));
+    expect(clipboard.mock.calls[1][0]).toContain('--path "$HOME/Documents"');
+    expect(start).not.toHaveBeenCalled();
+  });
+});
 describe('B015 Linux UrBackup first file backup',()=>{
   it('shows Linux setup and requires the client, OS attestation and exact confirmation',async()=>{
     loggedIn();
@@ -318,7 +344,8 @@ describe('B015 Linux UrBackup first file backup',()=>{
     expect(linuxMode.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('heading',{name:'Linux first file backup'})).toBeTruthy();
     expect(screen.getByLabelText('Easy Linux backup setup')).toBeTruthy();
-    expect(screen.getByText(/urbackupclientctl add-backupdir --path/)).toBeTruthy();
+    expect(within(screen.getByLabelText('Easy Linux backup setup'))
+      .getByText(/urbackupclientctl add-backupdir --path/)).toBeTruthy();
     expect(screen.getByRole('heading',{name:'Compare a Linux test-file restore'})).toBeTruthy();
     expect(screen.getByRole('button',{name:'Read file-backup progress'})).toBeTruthy();
     const choice=screen.getByLabelText('Choose your Linux test computer (operator selected)') as HTMLSelectElement;
