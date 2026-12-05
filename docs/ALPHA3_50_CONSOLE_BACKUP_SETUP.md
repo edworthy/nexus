@@ -35,8 +35,9 @@ server policy and health view.
      7 days, full image 30 days
    - Frequent: file incremental 1h, full weekly, image incremental
      daily, full image 30 days
-4. Separate, one-time UrBackup credentials need **status** and
-   **client_settings** rights restricted to the intended client.
+4. Separate, one-time UrBackup credentials need **status**, **settings** and
+   **client_settings** rights restricted to the intended client. Do not grant
+   **general_settings** or global administrator rights for this task.
    A Nexus **owner + CSRF** and a separate confirmation checkbox
    are required for every explicit save. The browser supplies the
    exact platform-scoped internal confirmation.
