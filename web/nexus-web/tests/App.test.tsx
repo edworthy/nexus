@@ -317,7 +317,7 @@ describe('B015 Linux UrBackup first file backup',()=>{
     fireEvent.click(linuxMode);
     expect(linuxMode.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('heading',{name:'Linux first file backup'})).toBeTruthy();
-    expect(screen.getByLabelText('Linux UrBackup client setup')).toBeTruthy();
+    expect(screen.getByLabelText('Easy Linux backup setup')).toBeTruthy();
     expect(screen.getByText(/urbackupclientctl add-backupdir --path/)).toBeTruthy();
     expect(screen.getByRole('heading',{name:'Compare a Linux test-file restore'})).toBeTruthy();
     expect(screen.getByRole('button',{name:'Read file-backup progress'})).toBeTruthy();
@@ -331,22 +331,19 @@ describe('B015 Linux UrBackup first file backup',()=>{
     await screen.findByRole('option',{name:'DebianLab'});
     fireEvent.change(choice,{target:{value:'31'}});
     const confirmLinux=screen.getByLabelText(
-      'I confirm the selected UrBackup client is the Linux machine I administer.'
+      'I confirm this is my Linux machine and authorise one full file-backup request.'
     ) as HTMLInputElement;
-    const submit=screen.getByRole('button',{name:'Request full file backup'}) as HTMLButtonElement;
+    const submit=screen.getByRole('button',{name:'Start first Linux backup'}) as HTMLButtonElement;
     expect(confirmLinux.checked).toBe(false);
     fireEvent.change(screen.getByLabelText('UrBackup backup-start account'),
       {target:{value:'backupoperator'}});
     fireEvent.change(screen.getByLabelText('Backup-start password (one-time)'),
       {target:{value:'one-time-start-secret'}});
-    const typedConfirmation=screen.getByLabelText('Type START LINUX FILE BACKUP to confirm');
-    fireEvent.change(typedConfirmation,{target:{value:'START LINUX FILE BACKUP'}});
+    // No typed confirmation is necessary: the exact phrase is supplied
+    // internally after a separate explicit user checkbox and start click.
+    expect(screen.queryByLabelText('Type START LINUX FILE BACKUP to confirm')).toBeNull();
     expect(submit.disabled).toBe(true);
-    // Exact phrase is insufficient without the Linux-client attestation.
-    fireEvent.change(typedConfirmation,{target:{value:'START LINUX IMAGE BACKUP'}});
     fireEvent.click(confirmLinux);
-    expect(submit.disabled).toBe(true);
-    fireEvent.change(typedConfirmation,{target:{value:'START LINUX FILE BACKUP'}});
     expect(submit.disabled).toBe(false);
     fireEvent.click(submit);
     expect(await screen.findByText(/UrBackup accepted the full-file backup request/)).toBeTruthy();
@@ -379,16 +376,16 @@ describe('B015 Linux UrBackup first file backup',()=>{
     fireEvent.change(screen.getByLabelText('Choose your Linux test computer (operator selected)'),
       {target:{value:'31'}});
     const attest=screen.getByLabelText(
-      'I confirm the selected UrBackup client is the Linux machine I administer.'
+      'I confirm this is my Linux machine and authorise one full file-backup request.'
     ) as HTMLInputElement;
     fireEvent.click(attest);
     expect(attest.checked).toBe(true);
     fireEvent.click(screen.getByRole('button',{name:'Windows backups'}));
     expect((screen.getByLabelText('Choose your Windows test computer (operator selected)') as HTMLSelectElement).value).toBe('');
-    expect(screen.queryByLabelText('I confirm the selected UrBackup client is the Linux machine I administer.')).toBeNull();
+    expect(screen.queryByLabelText('I confirm this is my Linux machine and authorise one full file-backup request.')).toBeNull();
     fireEvent.click(screen.getByRole('button',{name:'Linux backups'}));
     expect((screen.getByLabelText('Choose your Linux test computer (operator selected)') as HTMLSelectElement).value).toBe('');
-    expect((screen.getByLabelText('I confirm the selected UrBackup client is the Linux machine I administer.') as HTMLInputElement).checked).toBe(false);
+    expect((screen.getByLabelText('I confirm this is my Linux machine and authorise one full file-backup request.') as HTMLInputElement).checked).toBe(false);
   });
 
   it('does not expose Linux backup start controls to viewer sessions',async()=>{
