@@ -74,7 +74,7 @@ def prepare(target: str, name: str, minimum_gib: int, confirmation: str) -> dict
             "kind": "nexus_b011_empty_repository",
             "mounted_target": target,
             "repository_name": name,
-            "physical_parent_at_creation": identity["target_disk"],
+            "storage_identity": identity["storage_identity"],
             "backup_engine_configured": False,
             "smb_share_created": False,
             "changes_to_existing_files": False,
@@ -111,7 +111,7 @@ def prepare(target: str, name: str, minimum_gib: int, confirmation: str) -> dict
 
 
 def inspect(target: str, name: str) -> dict:
-    _check(target, 10, identifier=name)
+    observed = _check(target, 10, identifier=name)
     base_fd = os.open(target, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         target_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
@@ -135,8 +135,10 @@ def inspect(target: str, name: str) -> dict:
     if (data.get("kind") != "nexus_b011_empty_repository" or
             data.get("mounted_target") != target or
             data.get("repository_name") != name or
-            data.get("backup_engine_configured") is not False):
-        raise RepositoryError("Repository identity has changed")
+            data.get("backup_engine_configured") is not False or
+            not isinstance(data.get("storage_identity"), dict) or
+            data["storage_identity"] != observed["storage_identity"]):
+        raise RepositoryError("Repository identity changed or legacy marker requires offline review")
     return {"status": "observed_not_protected",
             "repository": name, "target": target,
             "backup_or_restore_tested": False, "ready_for_urbackup": False}
