@@ -18,6 +18,9 @@ PAYLOAD = {
     "backup_engine_integrated": False, "backup_repository_verified": False,
     "client_backups_verified": False, "restore_verified": False,
     "privileged_actions": False, "note": "Local package and unit observations only.",
+    "local_web_port": {"host":"127.0.0.1","port":55414,
+       "status":"not_reachable","transport":"tcp_connect_only",
+       "service_identity_verified":False,"client_status_read":False},
 }
 
 
@@ -69,6 +72,17 @@ class ProxyTests(unittest.TestCase):
                         {"service_unit": "bad.service"}, {"unexpected": "value"}):
             with self.subTest(changes=changes):
                 self.assertIsNone(self.report({**PAYLOAD, **changes}))
+
+    def test_forged_web_port_claims_rejected(self):
+        for changes in ({'service_identity_verified': True},
+                        {'client_status_read': True},
+                        {'host': '0.0.0.0'},
+                        {'port': 55415},
+                        {'status': 'backup_verified'},
+                        {'transport': 'http_get'}):
+            with self.subTest(changes=changes):
+                self.assertIsNone(self.report({
+                    **PAYLOAD, 'local_web_port': {**PAYLOAD['local_web_port'], **changes}}))
 
     def test_uncertain_state_must_not_have_unit_or_active_flag(self):
         self.assertIsNone(self.report({**PAYLOAD, "service_status": "ambiguous"}))
