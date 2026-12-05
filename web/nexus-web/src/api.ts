@@ -65,6 +65,16 @@ export type SmbServiceStatus = {
     shares:string[];preview_contents_read:false;active:false;privileged_actions:false;note:string};
   note: string;
 };
+export type UrBackupScheduleReply = {
+  api_version:'v1';source:'urbackup_client_settings_readback';
+  scope:'one_selected_client_schedule';data_simulated:false;
+  client_id:number;client_name:string;client_os:'windows'|'linux';
+  backup_mode:'files'|'windows_image'|'both';schedule:'standard'|'daily'|'frequent';
+  policy_saved:true;policy_readback_verified:true;client_os_verified:false;
+  client_backup_folders_verified:false;global_image_enabled_verified:false;
+  automatic_backups_active:false;backup_repository_verified:false;
+  backup_completed:false;restore_verified:false;credentials_stored:false;note:string;
+};
 export type UrBackupStatus = {
   api_version: 'v1'; source: 'local_dpkg_systemd_read_only'; scope: 'nexus_host_only';
   data_simulated: false; package: 'urbackup-server';
@@ -256,6 +266,12 @@ export const api = {
                          client_id:number,client_name:string) =>
     request<UrBackupFileProgressReply>('private/backup/urbackup/progress','POST',
       {username,password,client_id,client_name},csrf),
+  urbackupConfigureSchedule: (csrf:string,username:string,password:string,
+      client_id:number,client_name:string,client_os:'windows'|'linux',
+      backup_mode:'files'|'windows_image'|'both',
+      schedule:'standard'|'daily'|'frequent',confirmation:string) =>
+    request<UrBackupScheduleReply>('private/backup/urbackup/configure-schedule','POST',
+      {username,password,client_id,client_name,client_os,backup_mode,schedule,confirmation},csrf),
   urbackupStartFile: (csrf:string,username:string,password:string,client_id:number,
                      client_name:string,confirmation:string) =>
     request<UrBackupStartFileReply>('private/backup/urbackup/start-file','POST',
