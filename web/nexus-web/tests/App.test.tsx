@@ -75,7 +75,7 @@ describe('connected Glass Console',()=>{
     render(<App/>);
     expect(await screen.findByText('Set up your Nexus.')).toBeTruthy();
     expect(screen.getByText('sudo nexus-suite-setup')).toBeTruthy();
-    expect(screen.queryByText('Your server, clearly.')).toBeNull();
+    expect(screen.queryByRole('heading',{name:'Server overview'})).toBeNull();
   });
   it('guides root-authorised browser enrolment and leaves RDP optional',async()=>{
     vi.spyOn(api,'status').mockResolvedValue({setup_required:true,https:true,remote_access:false});
@@ -116,46 +116,83 @@ describe('connected Glass Console',()=>{
     vi.spyOn(api,'me').mockRejectedValue(new ApiError(401,'authentication_required'));
     render(<App/>);
     expect(await screen.findByText('Welcome home.')).toBeTruthy();
-    expect(screen.queryByText('Your server, clearly.')).toBeNull();
+    expect(screen.queryByRole('heading',{name:'Server overview'})).toBeNull();
   });
   it('shows actual provider states, never sample healthy backups',async()=>{
     loggedIn();render(<App/>);
-    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
     await waitFor(()=>expect(screen.getAllByText('Not integrated').length).toBeGreaterThan(0));
     expect(screen.getAllByText('Detected · not recovery-tested').length).toBeGreaterThan(0);
     expect(screen.queryByText('Last backup succeeded')).toBeNull();
     expect(screen.getByText('No client attribution or destination URLs',{exact:false})).toBeTruthy();
   });
+  it('uses concept navigation and keeps planned dashboard panels truthful',async()=>{
+    loggedIn();render(<App/>);
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
+    const nav=screen.getByRole('navigation',{name:'Main navigation'});
+    expect(nav.closest('header')?.className).toBe('console-header');
+    expect(within(nav).getAllByRole('button')).toHaveLength(9);
+    expect(within(nav).getByText('Overview')).toBeTruthy();
+    expect(within(nav).getByText('Server Storage')).toBeTruthy();
+    expect(within(nav).getByText('Network Health')).toBeTruthy();
+    expect(screen.getByText('Individual computer backup data is not connected.')).toBeTruthy();
+    expect(screen.getByText('Application inventory is not connected in this build.')).toBeTruthy();
+    expect(screen.getByText('No server activity feed is connected on this page.')).toBeTruthy();
+    expect(screen.queryByText('All systems healthy')).toBeNull();
+    fireEvent.click(within(nav).getByRole('button',{name:/Shared Folders/}));
+    expect(await screen.findByText('Shared folder management is not connected in this build.',{exact:false})).toBeTruthy();
+    expect(within(nav).getByRole('button',{name:/Shared Folders/}).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByText('Inactive')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:/Review SMB setup in Drive Extender/}));
+    expect(await screen.findByText('Backup destination preflight')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'My account'}));
+    expect(await screen.findByText('Your local account')).toBeTruthy();
+  });
+  it('leaves unobserved intervals disconnected in the history line',async()=>{
+    loggedIn();
+    const now=Date.parse(historySample.sampled_at)/1000;
+    const bucket=Math.floor(now/1800)*1800;
+    vi.mocked(api.networkHistory).mockResolvedValue({...historySample,points:[
+      {start_epoch:bucket-5400,rx_bytes:3000000,tx_bytes:1000000,observed_seconds:10},
+      {start_epoch:bucket-1800,rx_bytes:0,tx_bytes:500000,observed_seconds:10}
+    ]});
+    render(<App/>);
+    const chart=await screen.findByRole('img',{name:/24h host physical network traffic/});
+    const line=chart.querySelector('.net-line-rx');
+    expect(line?.getAttribute('d')?.match(/M/g)).toHaveLength(2);
+    expect(line?.getAttribute('d')).not.toContain('L');
+    expect(chart.querySelectorAll('.net-point-rx')).toHaveLength(2);
+  });
   it('keeps navigation and observed readings available when the theme changes',async()=>{
     loggedIn();render(<App/>);
     expect(await screen.findByText('18.3%')).toBeTruthy();
     const navigation=screen.getByRole('navigation',{name:'Main navigation'});
-    expect(within(navigation).getByRole('button',{name:'Server overview'}).getAttribute('aria-current')).toBe('page');
+    expect(within(navigation).getByRole('button',{name:/Overview/}).getAttribute('aria-current')).toBe('page');
     fireEvent.click(screen.getByRole('button',{name:'Switch to dark theme'}));
     expect(screen.getByRole('button',{name:'Switch to light theme'})).toBeTruthy();
     expect(screen.getByText('18.3%')).toBeTruthy();
-    fireEvent.click(within(navigation).getByRole('button',{name:'Drive Extender'}));
-    expect(within(navigation).getByRole('button',{name:'Drive Extender'}).getAttribute('aria-current')).toBe('page');
+    fireEvent.click(within(navigation).getByRole('button',{name:/Server Storage/}));
+    expect(within(navigation).getByRole('button',{name:/Server Storage/}).getAttribute('aria-current')).toBe('page');
     expect(await screen.findByText('Backup destination preflight')).toBeTruthy();
     fireEvent.click(screen.getByRole('button',{name:'Switch to light theme'}));
     expect(screen.getByRole('button',{name:'Switch to dark theme'})).toBeTruthy();
   });
   it('restricts owner management to owner accounts',async()=>{
     loggedIn({...owner,role:'viewer'});render(<App/>);
-    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button',{name:/User accounts/}));
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:/User Accounts/}));
     expect(await screen.findByText('Access restricted')).toBeTruthy();
     expect(screen.queryByText('Add a viewer')).toBeNull();
   });
   it('fails closed when Core is unavailable',async()=>{
     loggedIn();vi.spyOn(api,'capabilities').mockRejectedValue({status:503});render(<App/>);
-    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
     expect(await screen.findByText('Nexus Core is unavailable. No module status can be verified.')).toBeTruthy();
     expect(screen.getByText('No verified Core capabilities available. Check the local service and refresh.')).toBeTruthy();
   });
   it('shows only sampled Linux data, not synthetic sensor readings',async()=>{
     loggedIn();render(<App/>);
-    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
     expect(await screen.findByText('18.3%')).toBeTruthy();
     expect(screen.getByText('62.5%')).toBeTruthy();
     expect(screen.getByText('AMD Ryzen 5 4600H')).toBeTruthy();
@@ -202,7 +239,7 @@ describe('connected Glass Console',()=>{
   it('leaves failed sensors visibly unavailable, never prints zero degrees',async()=>{
     loggedIn();vi.spyOn(api,'metrics').mockResolvedValue({...hostSample,temperatures:{status:'unavailable',readings:[]},cpu:{status:'warming_up',usage_percent:null}});
     render(<App/>);
-    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
     expect(await screen.findByText('Sampling…')).toBeTruthy();
     expect(screen.getByText('No accessible temperature sensors.',{exact:false})).toBeTruthy();
     expect(screen.queryByText('0.0°C')).toBeNull();
@@ -228,7 +265,7 @@ describe('connected Glass Console',()=>{
   it('keeps Core capabilities when telemetry API is offline',async()=>{
     loggedIn();vi.spyOn(api,'metrics').mockRejectedValue(new ApiError(503,'metrics_unavailable'));
     render(<App/>);
-    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
     expect(await screen.findByText('Host telemetry unavailable — no readings are being inferred.')).toBeTruthy();
     expect(await screen.findByText('0.1.0~alpha3-23')).toBeTruthy();
     expect(screen.getAllByText('Local API responding').length).toBeGreaterThan(0);
@@ -238,9 +275,9 @@ describe('connected Glass Console',()=>{
   });
   it('shows actual physical NIC rates and explicitly excludes virtual overlays',async()=>{
     loggedIn();render(<App/>);
-    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
     expect(await screen.findByText('8.00 Mb/s')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button',{name:/Network insights/}));
+    fireEvent.click(screen.getByRole('button',{name:/Network Health/}));
     expect(await screen.findByText('Traffic insights')).toBeTruthy();
     expect(screen.getByText('eth0')).toBeTruthy();
     expect(screen.getByText('br0')).toBeTruthy();
@@ -249,8 +286,8 @@ describe('connected Glass Console',()=>{
   });
   it('shows true 24h history and offers a 7d selector without fake bytes',async()=>{
     loggedIn();render(<App/>);
-    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button',{name:/Network insights/}));
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:/Network Health/}));
     expect(await screen.findByText('Historic host traffic')).toBeTruthy();
     expect(screen.getByRole('button',{name:'24 hours'}).getAttribute('aria-pressed')).toBe('true');
     const source=screen.getByRole('img',{name:/24h host physical network traffic/});
@@ -263,22 +300,22 @@ describe('connected Glass Console',()=>{
     loggedIn();vi.spyOn(api,'networkLive').mockRejectedValue(new ApiError(503,'network_unavailable'));
     vi.spyOn(api,'networkHistory').mockRejectedValue(new ApiError(503,'network_unavailable'));
     render(<App/>);
-    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
     expect(await screen.findByText('Network counters unavailable — no sample traffic shown.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button',{name:/Network insights/}));
+    fireEvent.click(screen.getByRole('button',{name:/Network Health/}));
     expect(screen.getByText('Collecting network history.',{exact:false})).toBeTruthy();
     expect(screen.queryByText('0 Mb/s')).toBeNull();
   });
   it('shows warming-up counters as sampling rather than fabricated rate',async()=>{
     loggedIn();vi.spyOn(api,'networkLive').mockResolvedValue({...networkSample,status:'warming_up',physical_totals:{status:'warming_up',rx_mbps:null,tx_mbps:null}});
     render(<App/>);
-    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
     expect((await screen.findAllByText('Sampling…')).length).toBeGreaterThan(0);
   });
   it('reviews observed backup storage capacity without ever approving or modifying a disk',async()=>{
     loggedIn();render(<App/>);
-    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
-    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:'Drive Extender'}));
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:/Server Storage/}));
     expect(await screen.findByText('Backup destination preflight')).toBeTruthy();
     expect(await screen.findByRole('option',{name:'/srv/backups'})).toBeTruthy();
     const selector = screen.getByLabelText('Review an existing mount');
@@ -293,8 +330,8 @@ describe('connected Glass Console',()=>{
   });
   it('shows duplicate identity separately from unverified SMART health',async()=>{
     loggedIn();vi.spyOn(api,'disks').mockResolvedValue(diskSample);render(<App/>);
-    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
-    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:'Drive Extender'}));
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:/Server Storage/}));
     expect(await screen.findByText('Example disk')).toBeTruthy();
     const article=screen.getByText('Example disk').closest('article') as HTMLElement;
     expect(within(article).getByText('Duplicate ID')).toBeTruthy();
@@ -304,26 +341,61 @@ describe('connected Glass Console',()=>{
     expect(within(screen.getByLabelText('Summary of displayed disks')).getByText('Identity conflicts')).toBeTruthy();
     expect(within(article).getByText('same-serial')).toBeTruthy();
   });
+  it('shows measured disk read and write rates over the observed interval',async()=>{
+    loggedIn();vi.spyOn(api,'disks').mockResolvedValue({...diskSample,disks:[{...diskSample.disks[0],
+      identity_status:'unique_reported',identity_conflicts:[],stable_id:'wwid:wwn-123',
+      io_activity:{status:'available',reason:'measured',read_bytes_per_second:2048,write_bytes_per_second:0,interval_seconds:2}}]});render(<App/>);
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:/Server Storage/}));
+    const activity=await screen.findByLabelText('Block activity sda');
+    expect(within(activity).getByText('2.0 KiB/s')).toBeTruthy();
+    expect(within(activity).getByText('0 B/s')).toBeTruthy();
+    expect(within(activity).getByText('Average over 2.0 seconds')).toBeTruthy();
+  });
+  it('shows sampling and unavailable rates without fabricating zero',async()=>{
+    loggedIn();vi.spyOn(api,'disks').mockResolvedValue({...diskSample,disks:[{...diskSample.disks[0],
+      io_activity:{status:'warming_up',reason:'first_sample',read_bytes_per_second:null,write_bytes_per_second:null,interval_seconds:null}}]});render(<App/>);
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:/Server Storage/}));
+    const activity=await screen.findByLabelText('Block activity sda');
+    expect(within(activity).getAllByText('Sampling…')).toHaveLength(2);
+    expect(within(activity).queryByText('0 B/s')).toBeNull();
+  });
+  it('keeps older Core disk inventories usable without inventing activity',async()=>{
+    loggedIn();vi.spyOn(api,'disks').mockResolvedValue(diskSample);render(<App/>);
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:/Server Storage/}));
+    const activity=await screen.findByLabelText('Block activity sda');
+    expect(within(activity).getAllByText('Unavailable')).toHaveLength(2);
+    expect(within(activity).getByText('I/O activity is not provided by Core.')).toBeTruthy();
+  });
+  it('explains when a large inventory omits optional disk activity',async()=>{
+    loggedIn();vi.spyOn(api,'disks').mockResolvedValue({...diskSample,io_activity_status:'omitted_large_inventory'});render(<App/>);
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:/Server Storage/}));
+    expect(await screen.findByText('Disk activity is unavailable because this inventory exceeds the response size limit.')).toBeTruthy();
+    expect(within(screen.getByLabelText('Block activity sda')).queryByText('0 B/s')).toBeNull();
+  });
   it('shows an incomplete inventory without suggesting IDs were verified',async()=>{
     loggedIn();vi.spyOn(api,'disks').mockResolvedValue({...diskSample,inventory_truncated:true,
       disks:[{...diskSample.disks[0],identity_status:'inventory_incomplete',identity_conflicts:[]}]});render(<App/>);
-    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
-    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:'Drive Extender'}));
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:/Server Storage/}));
     expect(await screen.findByText(/Disk inventory is incomplete/)).toBeTruthy();
     expect(screen.getByText('Inventory incomplete')).toBeTruthy();
     expect(screen.queryByText('Reported · verify')).toBeNull();
   });
   it('does not invent inventory counts when the disk endpoint fails',async()=>{
     loggedIn();vi.spyOn(api,'disks').mockRejectedValue(new ApiError(503,'disk_inventory_unavailable'));render(<App/>);
-    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
-    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:'Drive Extender'}));
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:/Server Storage/}));
     expect(await screen.findByText(/Disk inventory is unavailable/)).toBeTruthy();
     expect(screen.queryByLabelText('Summary of displayed disks')).toBeNull();
   });
   it('shows inactive SMB status without suggesting activation or verified access',async()=>{
     loggedIn();render(<App/>);
-    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
-    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:'Drive Extender'}));
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:/Server Storage/}));
     expect(await screen.findByText('Private SMB sharing')).toBeTruthy();
     expect(screen.getByText('Inactive')).toBeTruthy();
     expect(screen.getByText(/cannot install, start, stop or edit shares/)).toBeTruthy();
@@ -331,23 +403,23 @@ describe('connected Glass Console',()=>{
   it('fails closed when local SMB state cannot be verified',async()=>{
     loggedIn();vi.spyOn(api,'smbStatus').mockRejectedValue(new ApiError(503,'smb_status_unavailable'));
     render(<App/>);
-    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
-    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:'Drive Extender'}));
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:/Server Storage/}));
     expect(await screen.findByText('Private SMB sharing')).toBeTruthy();
     expect(screen.getByText('Unavailable / unverified')).toBeTruthy();
   });
   it('never fabricates target capacity when the live Core endpoint fails',async()=>{
     loggedIn();vi.spyOn(api,'backupTargets').mockRejectedValue(new ApiError(503,'backup_targets_unavailable'));
     render(<App/>);
-    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
-    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:'Drive Extender'}));
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:/Server Storage/}));
     expect(await screen.findByText('Backup destination preflight')).toBeTruthy();
     expect(screen.getByText('Choose a destination to review')).toBeTruthy();
     expect(screen.queryByText('Manual review required · never approved')).toBeNull();
   });
   it('hides the diagnostics download from viewer accounts',async()=>{
     loggedIn({...owner,role:'viewer'});render(<App/>);
-    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
+    expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
     expect(screen.queryByRole('button',{name:'Download redacted support report'})).toBeNull();
   });
 

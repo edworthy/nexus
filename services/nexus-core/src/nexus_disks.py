@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import threading
 import time
 
 NAME = re.compile(r'^(?:sd[a-z]{1,3}|vd[a-z]{1,3}|xvd[a-z]{1,3}|nvme\d+n\d+|mmcblk\d+)$')
@@ -26,6 +27,8 @@ MAX_UDEV = 32768
 MAX_SNAPSHOT = 131072
 SMART_MAX_AGE = 600
 SMART_PATH = Path('/run/nexus-disk-probe/inventory.json')
+DISK_STAT_UINT = re.compile(r'^[0-9]{1,20}$')
+MAX_IO_GAP_SECONDS = 120
 
 
 def _read(path: Path, *, limit: int = 256) -> str | None:
@@ -70,6 +73,16 @@ def _wwid_key(value: str) -> str:
     lowered = value.lower()
     match = re.fullmatch(r'(?:0x|eui\.|naa\.|wwn-(?:0x)?)?([0-9a-f]{16}|[0-9a-f]{32})', lowered)
     return match.group(1) if match else lowered
+
+
+def _reported_hardware_ids(entry: Path, props: dict[str, str]) -> tuple[str | None, str | None]:
+    wwid = (_hardware_id(_read(entry / 'wwid')) or
+            _hardware_id(_read(entry / 'device/wwid')) or
+            _hardware_id(props.get('ID_WWN_WITH_EXTENSION')) or
+            _hardware_id(props.get('ID_WWN')))
+    serial = (_hardware_id(_read(entry / 'device/serial')) or
+              _hardware_id(props.get('ID_SERIAL_SHORT')))
+    return wwid, serial
 
 
 def _dev_number(path: Path) -> str | None:
@@ -262,12 +275,7 @@ def inventory(sys_root: Path = Path('/sys'), *,
         rotational = _number(entry / 'queue/rotational')
         majmin = _dev_number(entry)
         props = _udev_metadata(Path(udev_root), majmin)
-        wwid = (_hardware_id(_read(entry / 'wwid')) or
-                _hardware_id(_read(entry / 'device/wwid')) or
-                _hardware_id(props.get('ID_WWN_WITH_EXTENSION')) or
-                _hardware_id(props.get('ID_WWN')))
-        serial = (_hardware_id(_read(entry / 'device/serial')) or
-                  _hardware_id(props.get('ID_SERIAL_SHORT')))
+        wwid, serial = _reported_hardware_ids(entry, props)
         model = _read(entry / 'device/model', limit=128) or props.get('ID_MODEL')
         vendor = _read(entry / 'device/vendor', limit=64) or props.get('ID_VENDOR')
         filesystem, disk_uuid = _filesystem(props)
@@ -334,3 +342,106 @@ def inventory(sys_root: Path = Path('/sys'), *,
         'unassigned_detection': 'candidates_only_never_authorized',
         'privileged_operations': False,
     }
+
+
+def _io_state(status: str, reason: str, *, read: float | None = None,
+              write: float | None = None, interval: float | None = None) -> dict:
+    return {'status': status, 'reason': reason, 'read_bytes_per_second': read,
+            'write_bytes_per_second': write, 'interval_seconds': interval}
+
+
+def _io_counters(path: Path, expected_dev: str, expected_ids: tuple, udev_root: Path) -> tuple[tuple[int, int], str] | tuple[None, str]:
+    """Read a bounded block-stat snapshot without opening the block device."""
+    try:
+        before = path.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None, 'device_unavailable'
+    if _dev_number(path) != expected_dev:
+        return None, 'device_changed'
+    if _reported_hardware_ids(path, _udev_metadata(udev_root, expected_dev)) != expected_ids:
+        return None, 'device_changed'
+    accounting = _read(path / 'queue/iostats', limit=4)
+    if accounting != '1':
+        return None, 'accounting_disabled' if accounting == '0' else 'accounting_unavailable'
+    text = _read(path / 'stat', limit=1024)
+    fields = text.split() if text is not None else []
+    if len(fields) < 11 or any(not DISK_STAT_UINT.fullmatch(x) for x in fields[:11]):
+        return None, 'counter_unavailable'
+    sectors = (int(fields[2]), int(fields[6]))
+    if any(value > 2**64 - 1 for value in sectors):
+        return None, 'counter_unavailable'
+    try:
+        after = path.resolve(strict=True)
+    except (OSError, RuntimeError):
+        return None, 'device_changed'
+    if (before != after or _dev_number(path) != expected_dev or _read(path / 'queue/iostats', limit=4) != '1' or
+            _reported_hardware_ids(path, _udev_metadata(udev_root, expected_dev)) != expected_ids):
+        return None, 'device_changed'
+    return sectors, str(before)
+
+
+class DiskActivitySampler:
+    """Per-server, in-memory block-counter deltas; no devices or files are written."""
+    def __init__(self, sys_root: Path = Path('/sys'), clock=time.monotonic, *, udev_root: Path = Path('/run/udev/data')):
+        self.root = Path(sys_root) / 'class/block'
+        self.udev_root = Path(udev_root)
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.previous = {}
+
+    def reset(self) -> None:
+        with self.lock:
+            self.previous = {}
+
+    def attach(self, report: dict) -> dict:
+        with self.lock:
+            disks = report.get('disks')
+            if not isinstance(disks, list) or report.get('status') != 'available':
+                self.previous = {}
+                return report
+            next_samples = {}
+            for disk in disks:
+                name, dev, stable = disk.get('name'), disk.get('sysfs_dev'), disk.get('stable_id')
+                wwid, serial = disk.get('wwid'), disk.get('serial')
+                valid_ids = ((wwid is None or isinstance(wwid, str) and _hardware_id(wwid) == wwid) and
+                             (serial is None or isinstance(serial, str) and _hardware_id(serial) == serial))
+                candidate = ('wwid:' + wwid if isinstance(wwid, str) else
+                             'serial:' + serial if isinstance(serial, str) else None)
+                if (not isinstance(name, str) or not NAME.fullmatch(name) or
+                        not isinstance(dev, str) or not MAJMIN.fullmatch(dev) or
+                        not isinstance(stable, str) or not valid_ids or stable != candidate or
+                        disk.get('identity_status') != 'unique_reported' or
+                        report.get('inventory_truncated') is True):
+                    disk['io_activity'] = _io_state('unavailable', 'identity_unavailable')
+                    continue
+                ids = (wwid, serial)
+                counters, location_or_reason = _io_counters(self.root / name, dev, ids, self.udev_root)
+                if counters is None:
+                    disk['io_activity'] = _io_state('unavailable', location_or_reason)
+                    continue
+                now = self.clock()
+                identity = (stable, dev, location_or_reason, disk.get('capacity_bytes'))
+                prior = self.previous.get(name)
+                current = (identity, counters, now)
+                state = _io_state('warming_up', 'first_sample')
+                if prior and prior[0] == identity:
+                    elapsed = now - prior[2]
+                    if elapsed <= 0 or elapsed > MAX_IO_GAP_SECONDS:
+                        state = _io_state('warming_up', 'sample_gap')
+                    elif counters[0] < prior[1][0] or counters[1] < prior[1][1]:
+                        state = _io_state('warming_up', 'counter_reset')
+                    elif elapsed < 1:
+                        # Keep the earlier baseline until a meaningful interval.
+                        current = prior
+                        state = _io_state('warming_up', 'short_interval')
+                    else:
+                        # Linux block-stat sectors are always 512 bytes.
+                        state = _io_state('available', 'measured',
+                            read=round((counters[0] - prior[1][0]) * 512 / elapsed, 1),
+                            write=round((counters[1] - prior[1][1]) * 512 / elapsed, 1),
+                            interval=round(elapsed, 2))
+                disk['io_activity'] = state
+                next_samples[name] = current
+            # Missing, inaccessible or ambiguous disks lose their baseline.
+            self.previous = next_samples
+            return report

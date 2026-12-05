@@ -5,15 +5,17 @@ import {
 } from './api';
 import { reviewObservedTarget } from './backupReview';
 import ServerSetup from './ServerSetup';
+import GlassIcon from './GlassIcon';
 import { addHostPoint, trendPath, observedPercent, gpuKey, buildLabel, cpuTeam, type HostPoint } from './hostReadings';
 
-type Page = 'overview' | 'backups' | 'recovery' | 'storage' | 'network' | 'apps' | 'virtualisation' | 'users' | 'settings' | 'server-setup';
+type Page = 'overview' | 'backups' | 'recovery' | 'storage' | 'network' | 'apps' | 'virtualisation' | 'users' | 'settings' | 'server-setup' | 'shares';
 type IconName = 'grid' | 'backup' | 'recovery' | 'storage' | 'network' | 'app' | 'vm' | 'users' | 'settings' | 'shield' | 'logout' | 'refresh' | 'lock' | 'moon' | 'sun' | 'alert' | 'check' | 'clock' | 'arrow' | 'server' | 'sparkles' | 'cpu' | 'memory' | 'gpu';
 const PAGES: { id: Page; name: string; icon: IconName; group: string }[] = [
   { id: 'overview', name: 'Server overview', icon: 'grid', group: 'CONSOLE' },
   { id: 'backups', name: 'Computer backups', icon: 'backup', group: 'PROTECTION' },
   { id: 'recovery', name: 'Recovery centre', icon: 'recovery', group: 'PROTECTION' },
   { id: 'storage', name: 'Drive Extender', icon: 'storage', group: 'STORAGE' },
+  { id: 'shares', name: 'Shared folders', icon: 'storage', group: 'STORAGE' },
   { id: 'network', name: 'Network insights', icon: 'network', group: 'SERVER' },
   { id: 'apps', name: 'Applications', icon: 'app', group: 'SERVER' },
   { id: 'virtualisation', name: 'Virtual machines', icon: 'vm', group: 'SERVER' },
@@ -198,8 +200,8 @@ function HostDetails({ metrics }: { metrics: HostTelemetry | null }) {
     </section></div>}
   </details>;
 }
-function HostSnapshot({ metrics, message, owner, onDownload }: { metrics: HostTelemetry | null;
-  message: string | null; owner: boolean; onDownload: () => void }) {
+function HostSnapshot({ metrics, message, owner, onDownload, network, networkError, modules, children }: { metrics: HostTelemetry | null;
+  message: string | null; owner: boolean; onDownload: () => void; network: NetworkLive | null; networkError: string | null; modules: Capability[] | null; children: ReactNode }) {
   const valid = metrics?.source === 'linux_kernel_read_only' && metrics.scope === 'nexus_host_only' && metrics.data_simulated === false;
   const [history,setHistory]=useState<HostPoint[]>([]);
   useEffect(()=>{setHistory(points=>addHostPoint(points,valid?metrics:null));},[metrics,valid]);
@@ -213,10 +215,10 @@ function HostSnapshot({ metrics, message, owner, onDownload }: { metrics: HostTe
   const team = cpuTeam(hardware?.cpu_vendor);
   type ReadingCard={key:string;name:string;icon:IconName;tone:string;label:string;note:string;detail?:string;value:number|null};
   const cards:ReadingCard[] = [
-    {key:'cpu',name:'CPU load',icon:'cpu',tone:team?.tone||'blue',label:cpu?percentage(cpu.usage_percent,cpu.status):'Unavailable',
+    {key:'cpu',name:'Processor',icon:'cpu',tone:team?.tone||'blue',label:cpu?percentage(cpu.usage_percent,cpu.status):'Unavailable',
       note:hardware?.cpu_model||'Processor model unavailable',detail:cpu?.logical_cores?cpu.logical_cores+' logical CPUs':'',value:observedPercent(cpu?.usage_percent,cpu?.status)},
-    {key:'memory',name:'Memory used',icon:'memory',tone:'violet',label:memory?percentage(memory.usage_percent,memory.status):'Unavailable',
-      note:memory?.status==='available'?sizeText(memory.used_bytes)+' / '+sizeText(memory.total_bytes):'Memory reading unavailable',
+    {key:'memory',name:'Memory',icon:'memory',tone:'violet',label:memory?.status==='available'?sizeText(memory.used_bytes)+' / '+sizeText(memory.total_bytes):'Unavailable',
+      note:memory?.status==='available'?percentage(memory.usage_percent,memory.status):'Memory reading unavailable',
       detail:memory?.status==='available'&&memory.swap_total_bytes!=null?'Swap '+sizeText(memory.swap_used_bytes)+' / '+sizeText(memory.swap_total_bytes):'',value:observedPercent(memory?.usage_percent,memory?.status)}
   ];
   if(graphics.length){
@@ -233,10 +235,7 @@ function HostSnapshot({ metrics, message, owner, onDownload }: { metrics: HostTe
       note:storage?.status==='available'?sizeText(storage.available_bytes)+' available on /':'Root filesystem only',detail:storage?.status==='available'?sizeText(storage.total_bytes)+' total':'',value:observedPercent(storage?.usage_percent,storage?.status)},
     {key:'uptime',name:'Uptime',icon:'clock',tone:'teal',label:uptime?.status==='available'?durationText(uptime.seconds):'Unavailable',note:'Since last OS boot',value:null}
   );
-  return <Tile className="telemetry-panel glass-host-panel"><div className="tile-title host-heading"><span><Icon name="server"/> Live host readings</span><span className="tag">{valid?'Linux · Latest sample':'No verified sample'}</span></div>
-    {message ? <div className="error-note" role="status"><Icon name="alert" size={16}/><span><span>{message}</span> Check <code>sudo nexus-doctor core-check</code> on the server.</span></div> : null}
-    <div className="host-identity"><div className="host-identity-icon"><Icon name="server" size={24}/></div><div className="host-identity-details"><strong>{machine||'Nexus host'}</strong><p>{valid ? `${metrics.system?.os || 'OS unavailable'}${metrics.system?.debian_version?' · Release '+metrics.system.debian_version:''} · Kernel ${metrics.system?.kernel || 'unavailable'} · ${metrics.system?.architecture || 'architecture unknown'}` : 'Operating system details unavailable'}</p></div>{team&&<span className={'host-team host-team-'+team.tone} title={'Processor vendor: '+team.vendor}><Icon name="cpu" size={17}/><span>{team.name} <small>{team.vendor}</small></span></span>}</div>
-    <div className="telemetry-grid host-card-grid" aria-label="Live host telemetry">{cards.map(card=>{
+  const renderCard=(card:ReadingCard)=>{
       const path=card.value!==null?trendPath(history,card.key):'';
       return <div className={'telemetry-tile host-metric host-'+card.tone} key={card.key}>
         <div className="host-metric-label"><Icon name={card.icon} size={17}/><span>{card.name}</span></div>
@@ -248,8 +247,23 @@ function HostSnapshot({ metrics, message, owner, onDownload }: { metrics: HostTe
         {card.value!==null&&<svg className="host-meter" viewBox="0 0 100 5" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="5" rx="2" className="host-meter-track"/><rect width={card.value} height="5" rx="2" className="host-meter-fill"/></svg>}
         {card.value!==null&&!path&&<small className="host-metric-detail">Collecting trend</small>}
       </div>;
-    })}</div>
-    <div className="telemetry-bottom"><div className="telemetry-sensors"><strong>Temperatures</strong>{valid && metrics.temperatures?.status === 'available' && metrics.temperatures.readings.length > 0
+  };
+  const netValid=networkAvailable(network);
+  const netState=netValid ? network!.physical_totals.status : 'unavailable';
+  return <section className="telemetry-panel glass-host-panel" aria-label="Live host readings">
+    {message ? <div className="error-note" role="status"><Icon name="alert" size={16}/><span><span>{message}</span> Check <code>sudo nexus-doctor core-check</code> on the server.</span></div> : null}
+    <div className="telemetry-grid host-card-grid" aria-label="Live host telemetry">{cards.slice(0,2).map(renderCard)}
+      <div className="telemetry-tile host-metric host-teal live-network-card"><div className="host-metric-label"><Icon name="network" size={17}/> Live network traffic</div>
+        <div className="overview-live-rates"><div><strong><span aria-hidden="true">↓ </span><span>{mbps(netValid?network?.physical_totals.rx_mbps:null,netState)}</span></strong><small>Received</small></div><div><strong><span aria-hidden="true">↑ </span><span>{mbps(netValid?network?.physical_totals.tx_mbps:null,netState)}</span></strong><small>Sent</small></div></div><small className="host-metric-detail">Physical host interfaces only</small>{networkError&&<div className="metric-error" role="status">{networkError}</div>}
+      </div>
+      <div className="telemetry-tile host-metric host-teal"><div className="host-metric-label"><Icon name="backup" size={17}/> Protected computers</div><div className="host-metric-reading"><strong className="telemetry-value host-unavailable">Unavailable</strong></div><div className="host-metric-note">Individual backup status not connected</div><Status cap={modules?.find(cap=>cap.id==='backup')}/></div>
+      <div className="telemetry-tile host-metric host-blue"><div className="host-metric-label"><Icon name="app" size={17}/> Applications</div><div className="host-metric-reading"><strong className="telemetry-value host-unavailable">Unavailable</strong></div><div className="host-metric-note">Running apps are not reported</div><Status cap={modules?.find(cap=>cap.id==='applications')}/></div>
+    </div>
+    {children}
+    <div className="host-extra tile">
+    <div className="host-identity"><div className="host-identity-icon"><Icon name="server" size={22}/></div><div className="host-identity-details"><span className="host-kicker">LIVE HOST READINGS</span><strong>{machine||'Nexus host'}</strong><p>{valid ? `${metrics.system?.os || 'OS unavailable'}${metrics.system?.debian_version?' · Release '+metrics.system.debian_version:''} · Kernel ${metrics.system?.kernel || 'unavailable'} · ${metrics.system?.architecture || 'architecture unknown'}` : 'Operating system details unavailable'}</p></div>{team&&<span className={'host-team host-team-'+team.tone} title={'Processor vendor: '+team.vendor}><Icon name="cpu" size={17}/><span>{team.name} <small>{team.vendor}</small></span></span>}<span className="tag host-sample-tag">{valid?'Latest sample':'No verified sample'}</span></div>
+      <div className="host-other-grid" aria-label="Additional host readings">{cards.slice(2).map(renderCard)}</div>
+      <div className="telemetry-bottom"><div className="telemetry-sensors"><strong>Temperatures</strong>{valid && metrics.temperatures?.status === 'available' && metrics.temperatures.readings.length > 0
       ? <div className="telemetry-readings host-sensor-readings">{metrics.temperatures.readings.slice(0,8).map((sensor,i)=><span key={`${sensor.label}-${i}`}>{sensor.label}: <strong>{Number.isFinite(sensor.celsius) ? sensor.celsius.toFixed(1) + '°C' : 'Unavailable'}</strong></span>)}</div>
       : <p className="small-muted">No accessible temperature sensors. This does not imply a cool or healthy system.</p>}</div>
       <div className="telemetry-services"><strong>Nexus services</strong>{valid ? <div className="telemetry-readings host-service-readings">{Object.entries(metrics.services || {}).map(([name,state])=><span key={name}><i className={'host-service-dot host-service-'+(state==='active'?'active':state==='failed'?'failed':'other')}/>{name}: <strong>{state === 'active' ? 'Running' : state === 'inactive' ? 'Inactive' : state === 'failed' ? 'Failed' : state === 'not_installed' ? 'Not installed' : state === 'activating' ? 'Starting' : state === 'deactivating' ? 'Stopping' : state === 'reloading' ? 'Reloading' : state === 'maintenance' ? 'Maintenance' : 'Unknown'}</strong></span>)}</div>
@@ -257,8 +271,8 @@ function HostSnapshot({ metrics, message, owner, onDownload }: { metrics: HostTe
     <HostDetails metrics={valid ? metrics : null}/>
     <div className="telemetry-foot"><span>{valid ? `Host-only sample · ${metrics.sampled_at}` : 'No verified host readings'} · Refresh ~5s · Trends from this browser session only</span>
       {owner && <button type="button" className="btn btn-subtle btn-small" onClick={onDownload}>Download redacted support report</button>}
-    </div>
-  </Tile>;
+    </div></div>
+  </section>;
 }
 function mbps(rate: number | null | undefined, state?: string): string {
   if (state === 'warming_up') return 'Sampling…';
@@ -295,6 +309,7 @@ function HistoryBars({history}: {history:NetworkHistory|null}) {
   const grouped = new Map<number,{rx:number;tx:number;covered:number}>();
   for (const p of history.points) {
     if (!Number.isFinite(p.start_epoch) || !Number.isFinite(p.rx_bytes) || !Number.isFinite(p.tx_bytes) ||
+        !Number.isFinite(p.observed_seconds) || p.observed_seconds<=0 ||
         p.rx_bytes < 0 || p.tx_bytes < 0 || p.start_epoch > lastBucket + bucket) continue;
     const time = Math.floor(p.start_epoch/bucket)*bucket;
     const r=grouped.get(time)||{rx:0,tx:0,covered:0};
@@ -304,13 +319,25 @@ function HistoryBars({history}: {history:NetworkHistory|null}) {
     const t=lastBucket-(count-1-i)*bucket;
     return {t,volume:grouped.get(t)};
   });
+  if(!rows.some(row=>row.volume)) return <div className="net-empty" role="status">No observed network data in this period.</div>;
   const max=Math.max(1,...rows.flatMap(x=>[x.volume?.rx||0,x.volume?.tx||0]));
   const sum=rows.reduce((x,v)=>({rx:x.rx+(v.volume?.rx||0),tx:x.tx+(v.volume?.tx||0)}),{rx:0,tx:0});
+  const x=(index:number)=>5+470*index/(count-1);
+  const y=(value:number)=>145-130*value/max;
+  function path(direction:'rx'|'tx') {
+    let connected=false;
+    return rows.map((row,index)=>{
+      if(!row.volume){connected=false;return '';}
+      const point=`${x(index).toFixed(1)} ${y(row.volume[direction]).toFixed(1)}`;
+      const result=(connected?'L':'M')+point;connected=true;return result;
+    }).filter(Boolean).join(' ');
+  }
   return <><div className="net-history-totals"><span>Received <strong>{trafficVolume(sum.rx)}</strong></span><span>Sent <strong>{trafficVolume(sum.tx)}</strong></span></div>
-    <div className="net-chart" role="img" aria-label={`${history.period} host physical network traffic, received ${trafficVolume(sum.rx)}, sent ${trafficVolume(sum.tx)}`}>
-      {rows.map(({t,volume})=><div className="net-bar-group" key={t} title={`${new Date(t*1000).toLocaleString('en-GB')}: ${volume ? trafficVolume(volume.rx)+' received, '+trafficVolume(volume.tx)+' sent' : 'No measured data'}`}>
-        <span className="net-bar net-bar-rx" style={{height:volume ? `${Math.max(1,volume.rx/max*100)}%`:'0%'}}/><span className="net-bar net-bar-tx" style={{height:volume ? `${Math.max(1,volume.tx/max*100)}%`:'0%'}}/>
-      </div>)}</div>
+    <svg className="net-chart net-line-chart" viewBox="0 0 480 150" preserveAspectRatio="none" role="img" aria-label={`${history.period} host physical network traffic, received ${trafficVolume(sum.rx)}, sent ${trafficVolume(sum.tx)}`}>
+      <path className="net-line-grid" d="M5 15H475 M5 58H475 M5 102H475 M5 145H475"/>
+      <path className="net-line-rx" d={path('rx')}/><path className="net-line-tx" d={path('tx')}/>
+      {rows.map(({t,volume},index)=>volume&&<g key={t}><title>{`${new Date(t*1000).toLocaleString('en-GB')}: ${trafficVolume(volume.rx)} received, ${trafficVolume(volume.tx)} sent`}</title><circle className="net-point-rx" cx={x(index)} cy={y(volume.rx)} r="2"/><circle className="net-point-tx" cx={x(index)} cy={y(volume.tx)} r="2"/></g>)}
+    </svg>
     <div className="net-chart-scale"><span>{history.period === '24h' ? '24 hours ago' : '7 days ago'}</span><span>Now</span></div>
     <div className="net-legend"><span className="net-legend-rx"/> Received <span className="net-legend-tx"/> Sent <span>· Measured bytes per display interval, not destination traffic</span></div>
   </>;
@@ -322,7 +349,7 @@ function NetworkPage({live,history,period,onPeriod,error,checked}:{live:NetworkL
     <Tile><div className="tile-title"><span><Icon name="clock"/> Historic host traffic</span><div className="net-periods" role="group" aria-label="History timeframe">
       <button type="button" aria-pressed={period==='24h'} onClick={()=>onPeriod('24h')}>24 hours</button><button type="button" aria-pressed={period==='7d'} onClick={()=>onPeriod('7d')}>7 days</button></div></div>
       <HistoryBars history={history?.period===period?history:null}/>
-      <p className="small-muted">Persistent on-device SQLite history; 5-minute samples for 24h and hourly samples for 7d. Display bars aggregate measured volumes into 30-minute / six-hour intervals. Gaps mean not measured, not zero traffic.</p>
+      <p className="small-muted">Persistent on-device SQLite history; 5-minute samples for 24h and hourly samples for 7d. The chart aggregates measured volumes into 30-minute / six-hour intervals. Gaps mean not measured, not zero traffic.</p>
     </Tile>
     <Tile><div className="tile-title"><span><Icon name="network"/> Network interfaces</span><span className="tag">Read-only, live sample</span></div>
       <div className="net-interface-table"><div className="net-interface-head"><span>Interface</span><span>Received</span><span>Sent</span><span>Accounting</span></div>
@@ -336,6 +363,30 @@ function NetworkPage({live,history,period,onPeriod,error,checked}:{live:NetworkL
   </div>;
 }
 
+function diskRate(value:number|null|undefined):string {
+  if(typeof value!=='number'||!Number.isFinite(value)||value<0)return 'Unavailable';
+  if(value<1024)return `${value.toFixed(0)} B/s`;
+  if(value<1024**2)return `${(value/1024).toFixed(1)} KiB/s`;
+  if(value<1024**3)return `${(value/1024**2).toFixed(1)} MiB/s`;
+  return `${(value/1024**3).toFixed(1)} GiB/s`;
+}
+function DiskActivity({activity,name}:{activity:DiskInventory['disks'][number]['io_activity'];name:string}) {
+  const ready=activity?.status==='available';
+  const reading=(value:number|null|undefined)=>ready?diskRate(value):activity?.status==='warming_up'?'Sampling…':'Unavailable';
+  const explanations:Record<string,string>={identity_unavailable:'A non-conflicting reported identity is required.',
+    accounting_disabled:'Linux I/O accounting is disabled for this device.',accounting_unavailable:'Linux I/O accounting state is unavailable.',
+    counter_unavailable:'Kernel I/O counters are unavailable.',device_changed:'The device changed while sampling.',device_unavailable:'The device is unavailable.',
+    collector_error:'I/O collection is unavailable.'};
+  const interval=activity?.interval_seconds;
+  const hint=ready&&typeof interval==='number'&&Number.isFinite(interval)&&interval>=1&&interval<=120
+    ? `Average over ${interval.toFixed(1)} seconds` : activity?.status==='warming_up'?'Collecting consecutive samples.':
+      activity ? explanations[activity.reason]||'I/O activity is unavailable.' : 'I/O activity is not provided by Core.';
+  return <div className="disk-activity" aria-label={`Block activity ${name}`}>
+    <div><small>Read activity</small><strong>{reading(activity?.read_bytes_per_second)}</strong></div>
+    <div><small>Write activity</small><strong>{reading(activity?.write_bytes_per_second)}</strong></div>
+    <p>{hint}</p>
+  </div>;
+}
 function DiskInventoryPage({report,error,targets,targetError,smb,smbError}:{report:DiskInventory|null;error:string|null;targets:BackupTargets|null;targetError:string|null;smb:SmbServiceStatus|null;smbError:string|null}) {
   const [selectedMount,setSelectedMount] = useState('');
   const [minimumFreeGiB,setMinimumFreeGiB] = useState('100');
@@ -363,6 +414,7 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError}:{repo
       <p className="small-muted">Linux sysfs and udev metadata. SMART probe: <strong>{report?.smart_monitoring==='enabled'?'Recent observations':report?.smart_monitoring==='stale'?'Stale · not trusted':'Not available'}</strong>. Mount locations are only those visible inside the Nexus Core service namespace.</p>
       {report?.status==='unavailable' && <p className="small-muted">The kernel block inventory is unavailable. No disks are being inferred.</p>}
       {report?.inventory_truncated && <div className="notice inventory-warning" role="status"><Icon name="alert" size={18}/><span>Disk inventory is incomplete. Identity uniqueness and SMART association cannot be verified for the displayed disks.</span></div>}
+      {report?.io_activity_status==='omitted_large_inventory' && <p className="small-muted">Disk activity is unavailable because this inventory exceeds the response size limit.</p>}
       {observed && <div className="inventory-summary" aria-label="Summary of displayed disks">
         <div><small>Displayed disks</small><strong>{observed.length}</strong></div>
         <div><small>Identity conflicts</small><strong>{identityConflicts}</strong></div>
@@ -380,6 +432,7 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError}:{repo
             <div><small>Disk identity</small><strong>{d.identity_status==='unique_reported'?'Reported · verify':d.identity_status==='duplicate_reported_id'?'Duplicate ID':d.identity_status==='inventory_incomplete'?'Inventory incomplete':'ID unavailable'}</strong></div>
             <div><small>Storage use</small><strong>{role(d.assignment)}</strong></div>
           </div>
+          <DiskActivity activity={d.io_activity} name={d.name}/>
           {d.identity_status==='duplicate_reported_id' && <p className="disk-identity-warning"><Icon name="alert" size={16}/> Duplicate {d.identity_conflicts?.length ? d.identity_conflicts.map(x=>x==='wwid'?'WWID':'serial').join(' and ') : 'hardware identifier'} reported. SMART association is withheld until the conflict is resolved.</p>}
           <details className="disk-details"><summary>Disk and filesystem details</summary>
             <div className="disk-detail-content">
@@ -397,7 +450,7 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError}:{repo
         </article>)}
       </div>
       {report?.status==='available' && report.disks.length===0 && <p className="small-muted">No supported physical-looking block disks were reported by the host.</p>}
-      <p className="small-muted">A reported WWID or UUID can be missing, duplicated or stale. Possible unused drives are never automatically approved for Drive Extender or formatting. The optional SMART probe runs outside Core and does not perform self-tests.</p>
+      <p className="small-muted">Read and write rates are averages of completed host block-device I/O between observations, refreshed about every 30 seconds. They do not measure filesystem cache activity. A reported WWID or UUID can be missing, duplicated or stale. Possible unused drives are never automatically approved for Drive Extender or formatting. The optional SMART probe runs outside Core and does not perform self-tests.</p>
     </Tile>
     <Tile>
       <div className="tile-title"><span><Icon name="backup"/> Backup destination preflight</span><span className="tag">B011 · Read-only</span></div>
@@ -470,24 +523,50 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError}:{repo
   </div>;
 }
 
-function Overview({ modules, checked, error, telemetry, telemetryError, network, networkError, owner, onDownload, onNavigate }:
+function SharedFoldersPage({smb,error,onOpenStorage}:{smb:SmbServiceStatus|null;error:string|null;onOpenStorage:()=>void}) {
+  return <div className="content-stack"><Tile className="module-hero"><div className="tile-title"><span><Icon name="storage"/> Private SMB sharing</span><span className="tag">Experimental</span></div>
+    <p><strong>Service state:</strong> {smb?.status==='active'?'Running — access not independently verified':smb?.status==='inactive'?'Inactive':'Unavailable / unverified'}</p>
+    <ErrorMessage message={error}/><p className="small-muted">Shared folder management is not connected in this build. The SMB service check does not verify configured shares, firewall rules or client access.</p>
+    <button type="button" className="btn btn-primary" onClick={onOpenStorage}>Review SMB setup in Drive Extender <Icon name="arrow" size={16}/></button></Tile>
+    <Tile><div className="tile-title"><span><Icon name="sparkles"/> Planned capabilities</span><span className="tag">Planned</span></div><div className="feature-list">{['Folder management','User access controls','Protection policy integration'].map(item=><div key={item}><span className="empty-circle"/>{item}<span className="feature-qualifier">Planned</span></div>)}</div></Tile>
+  </div>;
+}
+
+function OverviewStorage({report,error,onOpen}:{report:DiskInventory|null;error:string|null;onOpen:()=>void}) {
+  const available=report?.source==='linux_sysfs_read_only' && report.scope==='nexus_host_block_devices_only' &&
+    report.data_simulated===false && report.status==='available' && Array.isArray(report.disks);
+  const disks=available ? report.disks : [];
+  return <Tile className="overview-storage"><div className="tile-title"><span><Icon name="storage"/> Server storage</span><button type="button" className="overview-link" onClick={onOpen}>View drives <Icon name="arrow" size={14}/></button></div>
+    {!available ? <p className="small-muted">{error || 'Disk inventory is unavailable.'}</p> : disks.length===0 ? <p className="small-muted">No supported disks observed.</p> : <>
+      <div className="overview-storage-count"><strong>{disks.length}{report.inventory_truncated?'+':''}</strong><span>disks displayed</span></div>
+      <div className="overview-drive-list">{disks.slice(0,4).map(d=><div className="overview-drive-row" key={d.name}><div><strong>{d.model || d.name}</strong><small>{d.name} · {sizeText(d.capacity_bytes)}</small></div><span>{d.smart.status==='standby'?'Sleeping':d.smart.status!=='available'?'SMART unavailable':d.smart.health==='passed'?'SMART passed':d.smart.health==='failed'?'SMART failed':'SMART unverified'}</span></div>)}</div>
+      {disks.length>4 && <p className="small-muted">{disks.length-4} more displayed in Drive Extender.</p>}
+      {report.inventory_truncated && <p className="small-muted">Inventory is incomplete.</p>}
+    </>}
+  </Tile>;
+}
+function Overview({ modules, checked, error, telemetry, telemetryError, network, networkError, history, period, onPeriod, disks, diskError, owner, onDownload, onNavigate }:
  { modules: Capability[] | null; checked: Date | null; error: string | null; telemetry: HostTelemetry | null;
-   telemetryError: string | null; network:NetworkLive|null; networkError:string|null;
+   telemetryError: string | null; network:NetworkLive|null; networkError:string|null; history:NetworkHistory|null;
+   period:'24h'|'7d'; onPeriod:(p:'24h'|'7d')=>void; disks:DiskInventory|null; diskError:string|null;
    owner: boolean; onDownload: () => void; onNavigate: (p: Page)=>void }) {
   const get = (id: string) => modules?.find(x=>x.id===id);
-  const highlights: { id: string; icon: IconName; title: string; desc: string; page: Page }[] = [
-    { id: 'core', icon: 'server', title: 'Nexus Core', desc: 'Local configuration & capability service', page: 'overview' },
-    { id: 'recovery', icon: 'recovery', title: 'Recovery', desc: 'Local rescue service detection', page: 'recovery' },
-    { id: 'backup', icon: 'backup', title: 'Computer backups', desc: 'UrBackup integration', page: 'backups' },
-    { id: 'storage', icon: 'storage', title: 'Drive Extender', desc: 'Mixed-disk storage and Guardian', page: 'storage' }
+  const highlights: { id: string; icon: IconName; title: string; page: Page }[] = [
+    { id: 'storage', icon: 'storage', title: 'Server storage', page: 'storage' },
+    { id: 'backup', icon: 'backup', title: 'Computer backups', page: 'backups' },
+    { id: 'recovery', icon: 'recovery', title: 'Recovery', page: 'recovery' },
+    { id: 'core', icon: 'server', title: 'Nexus Core', page: 'overview' }
   ];
-  return <div className="content-stack"><div className="overview-banner"><div><span className="eyebrow bright">NEXUS GENESIS · PRE-ALPHA</span><h2>Your server, clearly.</h2><p>One home for your backups, storage and recovery—with honest status from the services actually connected.</p><div className="banner-sub"><Icon name="shield" size={16}/> Local and private-network management</div></div><div className="banner-motif" aria-hidden="true"><Icon name="sparkles" size={94}/></div></div>
-    <ErrorMessage message={error}/>
-    <HostSnapshot metrics={telemetry} message={telemetryError} owner={owner} onDownload={onDownload}/>
-    <div className="section-top"><div><span className="eyebrow">SERVER SNAPSHOT</span><h3>Platform health</h3></div><span className="last-checked"><Icon name="clock" size={16}/> Last checked {timeLabel(checked)}</span></div>
-    <div className="stat-grid">{highlights.map(item => <button type="button" className="stat-card tile" key={item.id} onClick={()=>onNavigate(item.page)}><div className="stat-icon"><Icon name={item.icon} size={22}/></div><div className="stat-name">{item.title}</div><div className="stat-desc">{item.desc}</div><div className="stat-bottom"><Status cap={get(item.id)}/><Icon name="arrow" size={17}/></div></button>)}</div>
-    <div className="lower-grid"><TrafficSummary live={network} error={networkError} compact onOpen={()=>onNavigate('network')}/>
-      <Tile><div className="tile-title"><span><Icon name="shield"/> Guardian protection</span><span className="tag">B026–B029</span></div><div className="guardian-bubble"><Icon name="shield" size={28}/><div><strong>Folder protection not verified</strong><small>Guardian's policy planner exists, but no replica-worker data is connected.</small></div></div><div className="divider-line"/><p className="small-muted">Requested 2× / 3× copies are never labelled protected until independent replicas are actually checked.</p><button className="text-action" onClick={()=>onNavigate('storage')}>View storage roadmap <Icon name="arrow" size={16}/></button></Tile></div>
+  return <div className="content-stack overview-content"><ErrorMessage message={error}/>
+    <HostSnapshot metrics={telemetry} message={telemetryError} network={network} networkError={networkError} modules={modules} owner={owner} onDownload={onDownload}>
+    <div className="overview-dashboard-grid"><div className="overview-column"><OverviewStorage report={disks} error={diskError} onOpen={()=>onNavigate('storage')}/>
+      <Tile className="overview-backups"><div className="tile-title"><span><Icon name="backup"/> Computers &amp; backup</span><button type="button" className="overview-link" onClick={()=>onNavigate('backups')}>View all computers <Icon name="arrow" size={14}/></button></div><div className="overview-table-head"><span>Computer</span><span>Last backup</span><span>Protection</span></div><div className="overview-placeholder">Individual computer backup data is not connected.</div><Status cap={get('backup')}/></Tile>
+    </div><div className="overview-column overview-main-column"><Tile className="overview-history"><div className="tile-title"><span><Icon name="network"/> Historic network traffic</span><div className="net-periods" role="group" aria-label="History timeframe"><button type="button" aria-pressed={period==='24h'} onClick={()=>onPeriod('24h')}>24 hours</button><button type="button" aria-pressed={period==='7d'} onClick={()=>onPeriod('7d')}>7 days</button></div></div><HistoryBars history={history?.period===period?history:null}/><p className="small-muted">Physical host interfaces only. Gaps mean not measured.</p></Tile>
+      <Tile className="overview-breakdown"><div className="tile-title"><span><Icon name="network"/> Web traffic breakdown</span><button type="button" className="overview-link" onClick={()=>onNavigate('network')}>Collection scope <Icon name="arrow" size={14}/></button></div><div className="overview-breakdown-grid"><div><strong>Top sources</strong><p>Not connected</p></div><div><strong>Top destinations</strong><p>Not connected</p></div></div><p className="small-muted">No client attribution or destination URLs are available from host counters.</p></Tile>
+    </div><div className="overview-column"><Tile className="overview-platform"><div className="tile-title"><span><Icon name="shield"/> Network health</span><button type="button" className="overview-link" onClick={()=>onNavigate('network')}>View network <Icon name="arrow" size={14}/></button></div><div className="overview-health-summary"><Icon name="network" size={25}/><div><strong>{networkAvailable(network)?'Host network counters':'Network counters unavailable'}</strong><small>{networkAvailable(network)?'Host interfaces observed; connection health is not verified.':'No verified host network sample.'}</small></div></div><div className="overview-status-list">{highlights.map(item=><button type="button" key={item.id} className="overview-status-row" onClick={()=>onNavigate(item.page)}><span><Icon name={item.icon} size={15}/>{item.title}</span><Status cap={get(item.id)}/></button>)}</div><p className="small-muted">Last checked {timeLabel(checked)}</p></Tile>
+      <Tile><div className="tile-title"><span><Icon name="app"/> Applications</span><button type="button" className="overview-link" onClick={()=>onNavigate('apps')}>Open app centre <Icon name="arrow" size={14}/></button></div><p className="small-muted">Application inventory is not connected in this build.</p><Status cap={get('applications')}/></Tile>
+      <Tile><div className="tile-title"><span><Icon name="clock"/> Recent activity</span></div><p className="small-muted">No server activity feed is connected on this page.</p></Tile></div></div>
+    </HostSnapshot>
     <Tile><div className="tile-title"><span><Icon name="grid"/> All Nexus capabilities</span><span className="tag">From Core API</span></div><div className="capability-rows">{modules?.length ? modules.map(cap=><div className="capability-row" key={cap.id}><div><strong>{cap.name}</strong><small>{cap.description}</small></div><Status cap={cap}/></div>) : <div className="empty-state">No verified Core capabilities available. Check the local service and refresh.</div>}</div></Tile>
   </div>;
 }
@@ -664,18 +743,31 @@ export default function App(){
   if(phase==='login'||!session)return <Login onLogin={login}/>;
   const cap=modules?.find(x=>x.id===CAPABILITY_BY_PAGE[page]);
   const current=PAGES.find(x=>x.id===page) ?? PAGES[0];
-  let lastGroup='';
+  const transport=window.location.protocol==='https:'?'HTTPS':'HTTP';
   return <div className={`shell ${dark?'theme-dark':''}`}>
     <a className="skip-link" href="#main-content">Skip to main content</a>
-    <aside className="sidebar"><div className="brand"><span className="brand-mark"><Icon name="sparkles" size={24}/></span><span>NEXUS<span className="brand-separator">/</span><small>CONSOLE</small></span></div>
-      <div className="sidebar-tag"><span>GENESIS PRE-ALPHA</span><strong className="installed-build" aria-label="Installed Nexus build">{buildLabel(installedBuild)}</strong><small>Installed package · dpkg</small></div>
-      <nav aria-label="Main navigation">{PAGES.filter(item=>item.id!=='server-setup'||session.role==='owner').map(item=>{const header=lastGroup!==item.group;lastGroup=item.group;return <div key={item.id}>{header&&<div className="nav-group">{item.group}</div>}<button type="button" className={`nav-button ${page===item.id?'selected':''}`} aria-current={page===item.id?'page':undefined} onClick={()=>setPage(item.id)}><Icon name={item.icon} size={18}/><span>{item.name}</span>{page===item.id&&<span className="nav-active-dot"/>}</button></div>;})}</nav>
-      <div className="sidebar-foot"><span className="mini-avatar">{session.username.charAt(0).toUpperCase()}</span><div><strong>{session.username}</strong><small>{session.role} account</small></div><button className="icon-button" onClick={()=>void logout()} aria-label="Sign out" title="Sign out"><Icon name="logout"/></button></div>
-    </aside>
-    <div className="workspace"><header className="topbar"><div className="topbar-text"><span className="eyebrow">NEXUS / {current.group}</span><h1>{current.name}</h1><span className="mobile-build">Installed: {buildLabel(installedBuild)}</span></div><div className="topbar-actions"><span className="secure-indicator"><Icon name="lock" size={15}/> SECURE HTTPS</span><button className="icon-button" onClick={()=>setDark(x=>!x)} aria-label={dark?'Switch to light theme':'Switch to dark theme'}><Icon name={dark?'sun':'moon'}/></button><button className="btn btn-light" disabled={refreshing} onClick={()=>{void refresh();liveRefresh.current();buildRefresh.current();}}><Icon name="refresh" size={17}/><span>{refreshing?'Checking…':'Refresh'}</span></button></div></header>
-      <main id="main-content" tabIndex={-1} className="main-content">
-        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='server-setup'?<ServerSetup me={session} targets={backupTargets} onDashboard={()=>setPage('overview')}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap}/></>}
-      </main><footer className="footer"><span><Icon name="shield" size={15}/> Project Nexus · Local console · No sample data presented as live</span><span>Connection {checked?'checked':'unverified'}</span></footer>
+    <header className="console-header"><div className="console-header-row">
+      <div className="console-brand"><GlassIcon name="brand"/><span className="console-brand-text"><strong>Nexus <span>NX</span></strong><small>HOME SERVER CONSOLE</small></span></div>
+      <div className="header-build"><span>GENESIS · PRE-ALPHA</span><strong aria-label="Installed Nexus build">{buildLabel(installedBuild)}</strong></div>
+      <div className="header-actions"><span className="header-transport" title="Check your browser's certificate indicator">{transport}</span>
+        {session.role==='owner'&&<button className="header-link" onClick={()=>setPage('server-setup')}><Icon name="server" size={15}/> Server setup</button>}
+        <button className="header-link" onClick={()=>setPage('settings')}><Icon name="settings" size={15}/> My account</button>
+        <button className="icon-button header-icon" onClick={()=>setDark(x=>!x)} aria-label={dark?'Switch to light theme':'Switch to dark theme'} title={dark?'Switch to light theme':'Switch to dark theme'}><Icon name={dark?'sun':'moon'}/></button>
+        <span className="header-account"><span className="mini-avatar">{session.username.charAt(0).toUpperCase()}</span><span><strong>{session.username}</strong><small>{session.role} account</small></span></span>
+        <button className="icon-button header-icon" onClick={()=>void logout()} aria-label="Sign out" title="Sign out"><Icon name="logout"/></button>
+      </div>
+    </div><nav className="top-nav" aria-label="Main navigation">{([
+      ['overview','Overview','overview'], ['backups','Computers & Backup','backups'], ['recovery','Recovery','recovery'],
+      ['users','User Accounts','users'], ['shares','Shared Folders','shares'], ['storage','Server Storage','storage'],
+      ['apps','Applications','docker'], ['virtualisation','Virtual Machines','vms'], ['network','Network Health','health']
+    ] as [Page,string,string][]).map(([id,label,art])=>{
+      const item=PAGES.find(entry=>entry.id===id)!;
+      return <button type="button" key={id} className={`top-nav-button ${page===id?'selected':''}`} aria-label={label===item.name?label:`${label} (${item.name})`} aria-current={page===id?'page':undefined} onClick={()=>setPage(id)}><GlassIcon name={art}/><span>{label}</span></button>;
+    })}</nav></header>
+    <div className="workspace"><div className="console-toolbar"><button className="btn btn-light btn-small" disabled={refreshing} onClick={()=>{void refresh();liveRefresh.current();buildRefresh.current();}}><Icon name="refresh" size={15}/><span>{refreshing?'Checking…':'Refresh'}</span></button><span><Icon name="lock" size={13}/> Nexus console</span></div>
+      <main id="main-content" tabIndex={-1} className="main-content"><header className="topbar"><div className="topbar-text"><span className="eyebrow">NEXUS CONSOLE / {page==='overview'?'DASHBOARD':current.group}</span><h1>{current.name}</h1>{page==='overview'&&<p>Everything at home. All in one place.</p>}</div><span className="last-checked"><Icon name="clock" size={14}/> Last checked {timeLabel(checked)}</span></header>
+        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} disks={disks} diskError={disksError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError}/>:page==='shares'?<SharedFoldersPage smb={smbStatus} error={smbStatusError} onOpenStorage={()=>setPage('storage')}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='server-setup'?<ServerSetup me={session} targets={backupTargets} onDashboard={()=>setPage('overview')}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap}/></>}
+      </main><footer className="footer"><span><Icon name="shield" size={15}/> Project Nexus · Local console · No sample data presented as live</span><span>Installed {buildLabel(installedBuild)} · Connection {checked?'checked':'unverified'}</span></footer>
     </div>
   </div>;
 }
