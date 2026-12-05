@@ -172,7 +172,7 @@ class ClientAdapterTests(unittest.TestCase):
 
 
 class FullFileStartTests(unittest.TestCase):
-    def fake(self, online=True):
+    def fake(self, online=True, name="WindowsTest"):
         calls = []
         def api(action, values, method="GET"):
             calls.append((action, method))
@@ -181,7 +181,7 @@ class FullFileStartTests(unittest.TestCase):
             if action == "login":
                 return {"success": True}
             if action == "status":
-                return {"status": [{"id": 17, "name": "WindowsTest",
+                return {"status": [{"id": 17, "name": name,
                                     "online": online, "lastbackup": 0}]}
             self.fail("Unexpected UrBackup action")
         return api, calls
@@ -205,6 +205,37 @@ class FullFileStartTests(unittest.TestCase):
         self.assertIs(reply["credentials_stored"], False)
         self.assertNotIn("private-pass", str(reply))
         self.assertNotIn("testses", str(reply))
+
+    def test_linux_client_requires_its_exact_confirmation_and_never_claims_completion(self):
+        api, calls = self.fake(name="DebianLab")
+        starts = []
+        def start(ses, cid):
+            starts.append((ses, cid))
+            return "accepted_unverified"
+        result = module.request_full_file_backup(
+            "backupoperator", "one-time-secret", 17, "DebianLab",
+            "START LINUX FILE BACKUP", api=api, start=start,
+            clock=lambda: 1796500000)
+        self.assertEqual(calls, [("salt", "GET"), ("login", "POST"),
+                                 ("status", "GET")])
+        self.assertEqual(starts, [("testses", 17)])
+        self.assertEqual(result["requested_type"], "full_file")
+        self.assertEqual(result["request_state"], "accepted_unverified")
+        self.assertIs(result["backup_completed"], False)
+        self.assertIs(result["restore_verified"], False)
+        self.assertNotIn("one-time-secret", str(result))
+        self.assertNotIn("testses", str(result))
+
+    def test_linux_image_or_ambiguous_confirmation_is_denied_before_network(self):
+        self.assertEqual(module.ALLOWED_START_CONFIRMATIONS, frozenset((
+            "START WINDOWS FILE BACKUP", "START LINUX FILE BACKUP")))
+        for phrase in ("START LINUX IMAGE BACKUP", "START FILE BACKUP",
+                       "start linux file backup", "START LINUX FILE BACKUP ",
+                       "", None, True):
+            with self.subTest(phrase=phrase), self.assertRaises(module.ClientStatusError):
+                module.request_full_file_backup(
+                    "operator", "secret", 17, "DebianLab", phrase,
+                    api=lambda *_a, **_k: self.fail("Unexpected network request"))
 
     def test_bad_id_or_confirmation_has_no_network_side_effect(self):
         for cid, name, confirmation in [
