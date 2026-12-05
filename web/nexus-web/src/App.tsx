@@ -523,12 +523,74 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError}:{repo
   </div>;
 }
 
-function SharedFoldersPage({smb,error,onOpenStorage}:{smb:SmbServiceStatus|null;error:string|null;onOpenStorage:()=>void}) {
-  return <div className="content-stack"><Tile className="module-hero"><div className="tile-title"><span><Icon name="storage"/> Private SMB sharing</span><span className="tag">Experimental</span></div>
-    <p><strong>Service state:</strong> {smb?.status==='active'?'Running — access not independently verified':smb?.status==='inactive'?'Inactive':'Unavailable / unverified'}</p>
-    <ErrorMessage message={error}/><p className="small-muted">Shared folder management is not connected in this build. The SMB service check does not verify configured shares, firewall rules or client access.</p>
-    <button type="button" className="btn btn-primary" onClick={onOpenStorage}>Review SMB setup in Drive Extender <Icon name="arrow" size={16}/></button></Tile>
-    <Tile><div className="tile-title"><span><Icon name="sparkles"/> Planned capabilities</span><span className="tag">Planned</span></div><div className="feature-list">{['Folder management','User access controls','Protection policy integration'].map(item=><div key={item}><span className="empty-circle"/>{item}<span className="feature-qualifier">Planned</span></div>)}</div></Tile>
+function shellQuote(value:string):string { return "'"+value.replaceAll("'","'\\''")+"'"; }
+function SharedFoldersPage({smb,error,targets,targetsError,onOpenStorage}:{smb:SmbServiceStatus|null;error:string|null;targets:BackupTargets|null;targetsError:string|null;onOpenStorage:()=>void}) {
+  const [selectedMount,setSelectedMount]=useState('');
+  const [share,setShare]=useState('PrivateBackups');
+  const [username,setUsername]=useState('backupuser');
+  const [minimumFreeGiB,setMinimumFreeGiB]=useState('100');
+  const [command,setCommand]=useState('');
+  const [copyMessage,setCopyMessage]=useState('');
+  const currentMount=targets?.mounts.some(m=>m.mountpoint===selectedMount)?selectedMount:'';
+  const review=reviewObservedTarget(targets,currentMount,minimumFreeGiB);
+  const reservedShares=new Set(['global','homes','printers','print$','ipc$','admin$']);
+  const reservedUsers=new Set(['root','nobody','guest','daemon','bin','sys','lp','www-data']);
+  const shareValid=/^[A-Za-z][A-Za-z0-9_-]{2,31}$/.test(share)&&!reservedShares.has(share.toLowerCase());
+  const userValid=/^[a-z][a-z0-9_-]{2,31}$/.test(username)&&!reservedUsers.has(username);
+  const commandReady=review.status==='review_required'&&shareValid&&userValid&&review.minimumFreeGiB!==null;
+  function createCommand(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if(!commandReady)return;
+    setCommand(`nexus-smb-plan --target ${shellQuote(currentMount)} --share ${shellQuote(share)} --user ${shellQuote(username)} --minimum-free-gib ${review.minimumFreeGiB} --json`);
+    setCopyMessage('');
+  }
+  async function copyCommand(){
+    if(!command)return;
+    try { await navigator.clipboard.writeText(command);setCopyMessage('Command copied. It has not been run.'); }
+    catch { setCopyMessage('Clipboard access is unavailable. Select and copy the command below.'); }
+  }
+  const serviceLabel=smb?.status==='active'?'Running':smb?.status==='inactive'?'Inactive':'Unavailable';
+  return <div className="content-stack smb-page">
+    <div className="section-top"><div><span className="eyebrow">STORAGE / B011</span><h2>Shared folders</h2><p className="small-muted">Review an observed mount and prepare a read-only SMB plan.</p></div><span className="tag">Experimental · operator controlled</span></div>
+    <ErrorMessage message={error}/>
+    <div className="smb-summary-grid">
+      <Tile className="smb-service-card"><div className="tile-title"><span><Icon name="network"/> Nexus SMB service</span><span className="tag">Read-only status</span></div>
+        <div className="smb-service-state"><span className={'smb-state-mark '+(smb?.status==='active'?'active':smb?.status==='inactive'?'inactive':'unknown')}/><strong>{serviceLabel}</strong></div>
+        <div className="smb-facts"><div><small>Enabled at boot</small><strong>{smb?.enabled===true?'Yes':smb?.enabled===false?'No':'Unavailable'}</strong></div><div><small>Shares</small><strong>Unverified</strong></div><div><small>Client access</small><strong>Not tested</strong></div><div><small>Firewall</small><strong>Not verified</strong></div></div>
+        <p className="small-muted">Service state does not confirm share configuration or safe access. The console cannot create accounts, change permissions, or start or stop Samba.</p>
+      </Tile>
+      <Tile className="smb-storage-card"><div className="tile-title"><span><Icon name="storage"/> Observed storage targets</span><button type="button" className="overview-link" onClick={onOpenStorage}>Drive Extender <Icon name="arrow" size={14}/></button></div>
+        {targetsError&&<ErrorMessage message={targetsError}/>}
+        {targets?.status==='incomplete'&&<p className="small-muted">Mount observations are incomplete because the OS root mount could not be identified.</p>}
+        {targets?.status==='available'&&targets.mounts.length===0&&<p className="small-muted">No existing mount under <code>/mnt</code>, <code>/media</code>, or <code>/srv</code> is available to review.</p>}
+        {targets?.mounts.length ? <div className="smb-target-list">{targets.mounts.map((mount,index)=><button type="button" key={mount.mountpoint+'-'+index} className={'smb-target '+(currentMount===mount.mountpoint?'selected':'')} onClick={()=>{setSelectedMount(mount.mountpoint);setCommand('');setCopyMessage('');}}><span><strong>{mount.mountpoint}</strong><small>{mount.filesystem.toUpperCase()} · {mount.available_bytes===null?'Free space unavailable':`${(mount.available_bytes/1e9).toFixed(1)} GB free`}</small></span><span className="tag">{mount.status==='candidate_unverified'?'Review required':'Not recommended'}</span></button>)}</div> : !targets && !targetsError ? <p className="small-muted">Waiting for a live mount observation.</p> : null}
+        <p className="small-muted">These are candidates from the Nexus Core process namespace. A mount, device name, capacity reading, or reported identifier does not prove a separate physical backup disk.</p>
+      </Tile>
+    </div>
+    <Tile className="smb-plan-card"><div className="tile-title"><span><Icon name="sparkles"/> Build a dry-run plan</span><span className="tag">No changes made</span></div>
+      <p className="small-muted">This form uses the live, read-only mount inventory. It creates a command for <code>nexus-smb-plan</code>, which performs its own current host checks and prints a proposal. The planner is read-only and proposes named-user access with guests disabled.</p>
+      <form className="smb-plan-form" onSubmit={createCommand}>
+        <label htmlFor="smb-mount">Observed mount<select id="smb-mount" value={currentMount} onChange={event=>{setSelectedMount(event.target.value);setCommand('');setCopyMessage('');}} disabled={!targets?.mounts.length}><option value="">Choose a mounted location</option>{targets?.mounts.map((mount,index)=><option key={mount.mountpoint+'-'+index} value={mount.mountpoint}>{mount.mountpoint} · {mount.filesystem}</option>)}</select></label>
+        <label htmlFor="smb-share">Proposed share name<input id="smb-share" value={share} maxLength={32} autoComplete="off" onChange={event=>{setShare(event.target.value);setCommand('');setCopyMessage('');}} aria-invalid={!shareValid}/><small>{shareValid?'3–32 ASCII letters, numbers, underscore or hyphen.':'Use 3–32 safe characters; reserved Samba names are unavailable.'}</small></label>
+        <label htmlFor="smb-user">Dedicated Samba user<input id="smb-user" value={username} maxLength={32} autoComplete="off" onChange={event=>{setUsername(event.target.value);setCommand('');setCopyMessage('');}} aria-invalid={!userValid}/><small>{userValid?'Lowercase letters, numbers, underscore or hyphen.':'Use 3–32 lowercase safe characters; reserved names are unavailable.'}</small></label>
+        <label htmlFor="smb-minimum">Minimum free space (GiB)<input id="smb-minimum" type="number" min="1" max="100000" step="1" value={minimumFreeGiB} inputMode="numeric" onChange={event=>{setMinimumFreeGiB(event.target.value);setCommand('');setCopyMessage('');}}/></label>
+        <button type="submit" className="btn btn-primary" disabled={!commandReady}>Generate read-only plan command <Icon name="arrow" size={16}/></button>
+      </form>
+      <div className="smb-plan-result" aria-live="polite"><strong>{!currentMount?'Choose a mount to review':review.status==='review_required'?'Manual review still required': 'This target is not recommended for planning'}</strong>
+        {currentMount&&<><p className="small-muted">{review.observedAvailableBytes===null?'Free capacity is unavailable':`${(review.observedAvailableBytes/1e9).toFixed(1)} GB observed free`} · {review.minimumFreeGiB===null?'Set a valid minimum':`${review.minimumFreeGiB} GiB required`}</p>{review.warnings.length>0&&<ul>{review.warnings.map(reason=><li key={reason}>{reason.replaceAll('_',' ')}</li>)}</ul>}</>}
+        <p className="small-muted">This browser review is advisory. The server CLI repeats the checks. It does not verify independent disk identity, approve backup use, stage a share, create a user, grant ACLs, or change Samba.</p>
+      </div>
+      {command&&commandReady&&<div className="smb-command"><div><strong>Read-only command</strong><button type="button" className="btn btn-subtle btn-small" onClick={()=>void copyCommand()}>Copy command</button></div><pre><code>{command}</code></pre><p role="status" className="small-muted">{copyMessage||'This command has not been run.'}</p></div>}
+    </Tile>
+    <Tile><div className="tile-title"><span><Icon name="backup"/> Operator steps after planning</span><span className="tag">Requires local administrator</span></div><div className="smb-steps"><div><b>1</b><span><strong>Verify the disk and mount</strong><small>Confirm independent physical storage and ownership outside Nexus.</small></span></div><div><b>2</b><span><strong>Stage and prepare offline</strong><small>Use the CLI to stage the proposal, then validate an isolated SMB3 configuration.</small></span></div><div><b>3</b><span><strong>Review access and network rules</strong><small>Create a dedicated account and scoped ACL; check LAN-only firewall rules manually.</small></span></div><div><b>4</b><span><strong>Activate only after review</strong><small>Activation and rollback require explicit local commands. No action is available in the browser.</small></span></div><div><b>5</b><span><strong>Test from real clients</strong><small>Verify guest denial, read/write permissions, reboot and disk removal before using backups.</small></span></div></div>
+      <details className="disk-details"><summary>Operator setup and recovery commands</summary><div className="disk-detail-content">
+        <p>Plan: <code>nexus-smb-plan --target /srv/backup-drive --share PrivateBackups --user backupuser --minimum-free-gib 100 --json</code></p>
+        <p>Stage: <code>sudo nexus-smb-stage stage --target /srv/backup-drive --share PrivateBackups --user backupuser --confirm 'STAGE PrivateBackups OFFLINE'</code></p>
+        <p>Prepare an inactive configuration: <code>sudo nexus-smbctl prepare --share PrivateBackups --interface enp1s0 --bind 192.168.100.25 --access read-only --confirm 'PREPARE PrivateBackups RO'</code></p>
+        <p>To stop access: <code>sudo nexus-smbctl disable --confirm 'DISABLE NEXUS SMB'</code></p>
+        <p>Review the full <a href="https://github.com/edworthy/nexus/blob/main/docs/B011_SMB_MANAGEMENT.md">SMB operator guide</a> and perform the real-client acceptance checks before using the share for backups.</p>
+      </div></details>
+    </Tile>
   </div>;
 }
 
@@ -597,6 +659,26 @@ function Account({ me, onSignedOut }: { me:Me;onSignedOut:()=>void }) {
   return <div className="content-stack"><Tile><div className="tile-title"><span><Icon name="shield"/> Your local account</span><Status cap={{id:'local',name:'Local account',state:'ready_local_api',description:'Authenticated account',actions_enabled:false,data_verified:true}}/></div><div className="settings-grid"><div><small>Signed in as</small><strong>{me.username}</strong></div><div><small>Role</small><strong>{me.role}</strong></div><div><small>Session expires</small><strong>{new Date(me.expires*1000).toLocaleString('en-GB')}</strong></div></div></Tile><Tile><div className="tile-title"><span><Icon name="lock"/> Change password</span></div><form className="field-form narrow-form" onSubmit={submit}><label htmlFor="current-password">Current password</label><input id="current-password" type="password" autoComplete="current-password" required value={current} onChange={e=>setCurrent(e.target.value)}/><label htmlFor="next-password">New password · 14 characters minimum</label><input id="next-password" type="password" minLength={14} autoComplete="new-password" required value={next} onChange={e=>setNext(e.target.value)}/><ErrorMessage message={message}/><button className="btn btn-primary" disabled={working}>Update password & sign out</button></form></Tile><Tile><div className="tile-title"><span><Icon name="lock"/> Local security boundaries</span></div><p className="small-muted">This pre-alpha uses a self-signed certificate and operates on your server's loopback interface. Only the owner-authorised Server setup page exposes narrowly scoped configuration actions. The first-run launcher defaults to private LAN HTTPS; multi-factor authentication is not enabled.</p></Tile>{me.role==='owner'&&<Tile><div className="tile-title"><span><Icon name="vm"/> Remote access</span></div><RemoteDesktopGuide/></Tile>}</div>;
 }
 
+function validBackupTargets(report:BackupTargets):boolean {
+  if(report?.api_version!=='v1'||report.source!=='linux_mountinfo_statvfs_read_only'||
+     report.scope!=='nexus_host_local_mounts'||report.data_simulated!==false||
+     report.privileged_actions!==false||report.repository_status!=='not_configured'||
+     report.smb_status!=='not_configured'||!['available','incomplete'].includes(report.status)||
+     !Array.isArray(report.mounts)||report.mounts.length>128||!Number.isSafeInteger(report.candidate_count)||
+     report.candidate_count<0||typeof report.note!=='string')return false;
+  return report.mounts.every(mount=>{
+    const bytes=(value:number|null)=>value===null||(Number.isSafeInteger(value)&&value>=0);
+    return !!mount&&typeof mount.mountpoint==='string'&&mount.mountpoint.length<=255&&
+      typeof mount.filesystem==='string'&&typeof mount.device==='string'&&
+      bytes(mount.capacity_bytes)&&bytes(mount.available_bytes)&&
+      (mount.capacity_bytes===null||mount.available_bytes===null||mount.available_bytes<=mount.capacity_bytes)&&
+      (mount.status==='candidate_unverified'||mount.status==='not_recommended')&&
+      Array.isArray(mount.reasons)&&mount.reasons.every(reason=>typeof reason==='string')&&
+      mount.mount_scope==='nexus_core_process_namespace'&&
+      mount.eligible_for_automated_backup===false&&mount.operator_must_verify_independent_disk===true;
+  });
+}
+
 export default function App(){
   const [phase,setPhase]=useState<'loading'|'setup'|'login'|'ready'|'offline'>('loading');
   const [startupError,setStartupError]=useState('The local authentication gateway cannot be reached.');
@@ -657,8 +739,7 @@ export default function App(){
       if (diskResult.status === 'fulfilled' && diskResult.value.source === 'linux_sysfs_read_only' && diskResult.value.data_simulated === false && Array.isArray(diskResult.value.disks)) {
         setDisks(diskResult.value);setDisksError(null);
       } else {setDisks(null);setDisksError('Disk inventory is unavailable; no device information is being inferred.');}
-      if (targetResult.status === 'fulfilled' && targetResult.value.source === 'linux_mountinfo_statvfs_read_only' &&
-          targetResult.value.data_simulated === false && targetResult.value.privileged_actions === false && Array.isArray(targetResult.value.mounts)) {
+      if (targetResult.status === 'fulfilled' && validBackupTargets(targetResult.value)) {
         setBackupTargets(targetResult.value);setBackupTargetsError(null);
       } else {setBackupTargets(null);setBackupTargetsError('Backup destination preflight unavailable; no targets are being inferred.');}
       if (smbResult.status==='fulfilled' && smbResult.value?.source==='systemd_read_only' &&
@@ -766,7 +847,7 @@ export default function App(){
     })}</nav></header>
     <div className="workspace"><div className="console-toolbar"><button className="btn btn-light btn-small" disabled={refreshing} onClick={()=>{void refresh();liveRefresh.current();buildRefresh.current();}}><Icon name="refresh" size={15}/><span>{refreshing?'Checking…':'Refresh'}</span></button><span><Icon name="lock" size={13}/> Nexus console</span></div>
       <main id="main-content" tabIndex={-1} className="main-content"><header className="topbar"><div className="topbar-text"><span className="eyebrow">NEXUS CONSOLE / {page==='overview'?'DASHBOARD':current.group}</span><h1>{current.name}</h1>{page==='overview'&&<p>Everything at home. All in one place.</p>}</div><span className="last-checked"><Icon name="clock" size={14}/> Last checked {timeLabel(checked)}</span></header>
-        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} disks={disks} diskError={disksError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError}/>:page==='shares'?<SharedFoldersPage smb={smbStatus} error={smbStatusError} onOpenStorage={()=>setPage('storage')}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='server-setup'?<ServerSetup me={session} targets={backupTargets} onDashboard={()=>setPage('overview')}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap}/></>}
+        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} disks={disks} diskError={disksError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError}/>:page==='shares'?<SharedFoldersPage smb={smbStatus} error={smbStatusError} targets={backupTargets} targetsError={backupTargetsError} onOpenStorage={()=>setPage('storage')}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='server-setup'?<ServerSetup me={session} targets={backupTargets} onDashboard={()=>setPage('overview')}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap}/></>}
       </main><footer className="footer"><span><Icon name="shield" size={15}/> Project Nexus · Local console · No sample data presented as live</span><span>Installed {buildLabel(installedBuild)} · Connection {checked?'checked':'unverified'}</span></footer>
     </div>
   </div>;
