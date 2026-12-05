@@ -14,6 +14,32 @@ SPEC.loader.exec_module(live)
 
 
 class SMBRuntimeTests(unittest.TestCase):
+
+    def test_readiness_missing_samba_is_not_approval(self):
+        with patch.object(live.os.path, "isfile", return_value=False), \
+             patch.object(live, "status", return_value={
+                 "status": "inactive", "configured": False,
+                 "active": False, "shares": []}):
+            report = live.readiness()
+        self.assertEqual(report["status"], "missing_dependencies")
+        self.assertFalse(report["ready_to_activate"])
+        self.assertFalse(report["changes_performed"])
+        self.assertEqual(report["share_names"], [])
+        self.assertIn({"id": "binary_smbd", "state": "missing"}, report["checks"])
+
+    def test_readiness_available_does_not_claim_verified_clients(self):
+        with patch.object(live.os.path, "isfile", return_value=True), \
+             patch.object(live.os, "access", return_value=True), \
+             patch.object(live, "status", return_value={
+                 "status": "active", "configured": True,
+                 "active": True, "shares": ["PrivateBackups"]}):
+            report = live.readiness()
+        self.assertEqual(report["status"], "prerequisites_observed")
+        self.assertEqual(report["share_names"], ["PrivateBackups"])
+        self.assertFalse(report["ready_to_activate"])
+        self.assertFalse(report["filesystem_access_verified"])
+        self.assertFalse(report["client_read_write_verified"])
+
     def test_lan_binding_accepts_only_interface_assigned_rfc1918(self):
         observed = [{"ifname": "eth0", "addr_info": [{"family": "inet",
                      "local": "192.168.101.10"}]}]
