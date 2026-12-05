@@ -4,8 +4,9 @@ import {
   type ActivityRecord, type Capability, type Me, type UserRecord, type HostTelemetry, type NetworkLive, type NetworkHistory, type DiskInventory, type BackupTargets, type SmbServiceStatus
 } from './api';
 import { reviewObservedTarget } from './backupReview';
+import ServerSetup from './ServerSetup';
 
-type Page = 'overview' | 'backups' | 'recovery' | 'storage' | 'network' | 'apps' | 'virtualisation' | 'users' | 'settings';
+type Page = 'overview' | 'backups' | 'recovery' | 'storage' | 'network' | 'apps' | 'virtualisation' | 'users' | 'settings' | 'server-setup';
 type IconName = 'grid' | 'backup' | 'recovery' | 'storage' | 'network' | 'app' | 'vm' | 'users' | 'settings' | 'shield' | 'logout' | 'refresh' | 'lock' | 'moon' | 'sun' | 'alert' | 'check' | 'clock' | 'arrow' | 'server' | 'sparkles';
 const PAGES: { id: Page; name: string; icon: IconName; group: string }[] = [
   { id: 'overview', name: 'Server overview', icon: 'grid', group: 'CONSOLE' },
@@ -16,6 +17,7 @@ const PAGES: { id: Page; name: string; icon: IconName; group: string }[] = [
   { id: 'apps', name: 'Applications', icon: 'app', group: 'SERVER' },
   { id: 'virtualisation', name: 'Virtual machines', icon: 'vm', group: 'SERVER' },
   { id: 'users', name: 'User accounts', icon: 'users', group: 'SETTINGS' },
+  { id: 'server-setup', name: 'Server setup', icon: 'server', group: 'SETTINGS' },
   { id: 'settings', name: 'My account', icon: 'settings', group: 'SETTINGS' }
 ];
 const CAPABILITY_BY_PAGE: Partial<Record<Page, string>> = {
@@ -132,7 +134,7 @@ function Setup({ onComplete }: { onComplete: () => void }) {
     <span className="eyebrow">FIRST-RUN CONFIGURATION · STEP {step} OF 3</span>
     <h1>Set up your Nexus.</h1>
     {step===1?<><h2>Connect securely</h2><p>Run <code>sudo nexus-suite-setup</code> on the server or click Nexus Setup on its desktop. Verify the HTTPS fingerprint displayed in that terminal before continuing.</p>
-      <p className="small-muted">For a headless server use the printed SSH tunnel command on your computer. Nexus HTTPS stays on loopback; no public management port is opened.</p>
+      <p className="small-muted">For a headless server use the printed SSH tunnel command on your computer. If you approved a private LAN address, use the verified direct LAN URL instead. No public management port is opened by default.</p>
       <button className="btn btn-primary" onClick={()=>setStep(2)}>Continue to owner setup <Icon name="arrow"/></button>
       <p><button className="text-action" onClick={()=>window.location.reload()}>Check setup status</button></p></>
     :step===2?<><h2>Create your owner account</h2><form className="field-form" onSubmit={enroll}>
@@ -143,7 +145,7 @@ function Setup({ onComplete }: { onComplete: () => void }) {
       <ErrorMessage message={error}/><button className="btn btn-primary" type="submit" disabled={working}>{working?'Creating owner…':'Create owner'}</button>
       <button type="button" className="text-action" disabled={working} onClick={()=>{setBootstrap('');setPassword('');setRepeat('');setError(null);setStep(1);}}>Back</button>
       </form></>
-    :<><h2>Owner created</h2><p>Your secure management account is ready. No storage or remote desktop has been enabled.</p><RemoteDesktopGuide/><p className="small-muted">You can review storage and network observations in Glass next; disks and SMB still require separate explicit approval.</p>
+    :<><h2>Owner created</h2><p>Your secure management account is ready. Continue to server configuration in Glass. No storage or remote desktop has been enabled.</p><RemoteDesktopGuide/><p className="small-muted">You can review storage and network observations in Glass next; disks and SMB still require separate explicit approval.</p>
       <button className="btn btn-primary" onClick={onComplete}>Finish setup · Open Glass <Icon name="arrow"/></button></>}
   </div></main>;
 }
@@ -438,7 +440,7 @@ function UserAdmin({ me }: { me: Me }) {
 function Account({ me, onSignedOut }: { me:Me;onSignedOut:()=>void }) {
   const [current,setCurrent]=useState('');const [next,setNext]=useState('');const [working,setWorking]=useState(false);const [message,setMessage]=useState<string|null>(null);
   async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();setWorking(true);setMessage(null);try{await api.password(me.csrf,current,next);setCurrent('');setNext('');onSignedOut();}catch{setMessage('Password update denied. Verify your current password and the minimum length.');}finally{setWorking(false);}}
-  return <div className="content-stack"><Tile><div className="tile-title"><span><Icon name="shield"/> Your local account</span><Status cap={{id:'local',name:'Local account',state:'ready_local_api',description:'Authenticated account',actions_enabled:false,data_verified:true}}/></div><div className="settings-grid"><div><small>Signed in as</small><strong>{me.username}</strong></div><div><small>Role</small><strong>{me.role}</strong></div><div><small>Session expires</small><strong>{new Date(me.expires*1000).toLocaleString('en-GB')}</strong></div></div></Tile><Tile><div className="tile-title"><span><Icon name="lock"/> Change password</span></div><form className="field-form narrow-form" onSubmit={submit}><label htmlFor="current-password">Current password</label><input id="current-password" type="password" autoComplete="current-password" required value={current} onChange={e=>setCurrent(e.target.value)}/><label htmlFor="next-password">New password · 14 characters minimum</label><input id="next-password" type="password" minLength={14} autoComplete="new-password" required value={next} onChange={e=>setNext(e.target.value)}/><ErrorMessage message={message}/><button className="btn btn-primary" disabled={working}>Update password & sign out</button></form></Tile><Tile><div className="tile-title"><span><Icon name="lock"/> Local security boundaries</span></div><p className="small-muted">This pre-alpha uses a self-signed certificate and operates on your server's loopback interface. Root-only privileged operations remain disconnected from the browser. Direct network management and multi-factor authentication are not enabled.</p></Tile>{me.role==='owner'&&<Tile><div className="tile-title"><span><Icon name="vm"/> Remote access</span></div><RemoteDesktopGuide/></Tile>}</div>;
+  return <div className="content-stack"><Tile><div className="tile-title"><span><Icon name="shield"/> Your local account</span><Status cap={{id:'local',name:'Local account',state:'ready_local_api',description:'Authenticated account',actions_enabled:false,data_verified:true}}/></div><div className="settings-grid"><div><small>Signed in as</small><strong>{me.username}</strong></div><div><small>Role</small><strong>{me.role}</strong></div><div><small>Session expires</small><strong>{new Date(me.expires*1000).toLocaleString('en-GB')}</strong></div></div></Tile><Tile><div className="tile-title"><span><Icon name="lock"/> Change password</span></div><form className="field-form narrow-form" onSubmit={submit}><label htmlFor="current-password">Current password</label><input id="current-password" type="password" autoComplete="current-password" required value={current} onChange={e=>setCurrent(e.target.value)}/><label htmlFor="next-password">New password · 14 characters minimum</label><input id="next-password" type="password" minLength={14} autoComplete="new-password" required value={next} onChange={e=>setNext(e.target.value)}/><ErrorMessage message={message}/><button className="btn btn-primary" disabled={working}>Update password & sign out</button></form></Tile><Tile><div className="tile-title"><span><Icon name="lock"/> Local security boundaries</span></div><p className="small-muted">This pre-alpha uses a self-signed certificate and operates on your server's loopback interface. Only the owner-authorised Server setup page exposes narrowly scoped configuration actions. Direct LAN HTTPS requires explicit local approval; multi-factor authentication is not enabled.</p></Tile>{me.role==='owner'&&<Tile><div className="tile-title"><span><Icon name="vm"/> Remote access</span></div><RemoteDesktopGuide/></Tile>}</div>;
 }
 
 export default function App(){
@@ -468,6 +470,17 @@ export default function App(){
     catch {setStartupError('The local HTTPS gateway is unavailable or its account database is not ready.');setPhase('offline');}
   },[]);
   useEffect(()=>{void initialize();},[initialize]);
+  // Resume an unfinished checklist after a fresh login/reload. A missing
+  // optional controller never blocks access to the existing dashboard.
+  useEffect(()=>{
+    if(phase!=='ready'||session?.role!=='owner')return;
+    let cancelled=false;
+    void api.setupStatus().then(report=>{
+      if(!cancelled&&report.ok===true&&report.progress?.version===1&&report.progress.finished===false)
+        setPage(current=>current==='overview'?'server-setup':current);
+    }).catch(()=>{});
+    return()=>{cancelled=true;};
+  },[phase,session?.username,session?.role]);
   const refresh=useCallback(async()=>{
     setRefreshing(true);
     try {
@@ -532,7 +545,7 @@ export default function App(){
   }
   async function logout(){if(session){try{await api.logout(session.csrf);}catch{/* Local session still cleared in UI; server cookie expires independently. */}}setSession(null);setModules(null);setTelemetry(null);setNetwork(null);setDisks(null);setBackupTargets(null);setHistory(null);setChecked(null);setPhase('login');}
   if(phase==='loading')return <Loading/>;
-  if(phase==='setup')return <Setup onComplete={()=>{void api.me().then(me=>{setSession(me);setPage('overview');setPhase('ready');}).catch(()=>setPhase('login'));}}/>;
+  if(phase==='setup')return <Setup onComplete={()=>{void api.me().then(me=>{setSession(me);setPage('server-setup');setPhase('ready');}).catch(()=>setPhase('login'));}}/>;
   if(phase==='offline')return <Offline message={startupError}/>;
   if(phase==='login'||!session)return <Login onLogin={login}/>;
   const cap=modules?.find(x=>x.id===CAPABILITY_BY_PAGE[page]);
@@ -542,12 +555,12 @@ export default function App(){
     <a className="skip-link" href="#main-content">Skip to main content</a>
     <aside className="sidebar"><div className="brand"><span className="brand-mark"><Icon name="sparkles" size={24}/></span><span>NEXUS<span className="brand-separator">/</span><small>CONSOLE</small></span></div>
       <div className="sidebar-tag"><span className="signal"/> GENESIS PRE-ALPHA</div>
-      <nav aria-label="Main navigation">{PAGES.map(item=>{const header=lastGroup!==item.group;lastGroup=item.group;return <div key={item.id}>{header&&<div className="nav-group">{item.group}</div>}<button type="button" className={`nav-button ${page===item.id?'selected':''}`} aria-current={page===item.id?'page':undefined} onClick={()=>setPage(item.id)}><Icon name={item.icon} size={18}/><span>{item.name}</span>{page===item.id&&<span className="nav-active-dot"/>}</button></div>;})}</nav>
+      <nav aria-label="Main navigation">{PAGES.filter(item=>item.id!=='server-setup'||session.role==='owner').map(item=>{const header=lastGroup!==item.group;lastGroup=item.group;return <div key={item.id}>{header&&<div className="nav-group">{item.group}</div>}<button type="button" className={`nav-button ${page===item.id?'selected':''}`} aria-current={page===item.id?'page':undefined} onClick={()=>setPage(item.id)}><Icon name={item.icon} size={18}/><span>{item.name}</span>{page===item.id&&<span className="nav-active-dot"/>}</button></div>;})}</nav>
       <div className="sidebar-foot"><span className="mini-avatar">{session.username.charAt(0).toUpperCase()}</span><div><strong>{session.username}</strong><small>{session.role} account</small></div><button className="icon-button" onClick={()=>void logout()} aria-label="Sign out" title="Sign out"><Icon name="logout"/></button></div>
     </aside>
     <div className="workspace"><header className="topbar"><div className="topbar-text"><span className="eyebrow">NEXUS / {current.group}</span><h1>{current.name}</h1></div><div className="topbar-actions"><span className="secure-indicator"><Icon name="lock" size={15}/> LOCAL HTTPS</span><button className="icon-button" onClick={()=>setDark(x=>!x)} aria-label={dark?'Switch to light theme':'Switch to dark theme'}><Icon name={dark?'sun':'moon'}/></button><button className="btn btn-light" disabled={refreshing} onClick={()=>void refresh()}><Icon name="refresh" size={17}/><span>{refreshing?'Checking…':'Refresh'}</span></button></div></header>
       <main id="main-content" tabIndex={-1} className="main-content">
-        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap}/></>}
+        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='server-setup'?<ServerSetup me={session} targets={backupTargets} onDashboard={()=>setPage('overview')}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap}/></>}
       </main><footer className="footer"><span><Icon name="shield" size={15}/> Project Nexus · Local console · No sample data presented as live</span><span>Build B011 preflight · Connection {checked?'checked':'unverified'}</span></footer>
     </div>
   </div>;
