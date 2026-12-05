@@ -880,6 +880,12 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
                         not all(isinstance(payload[key], str)
                                 for key in ('username', 'password'))):
                     return self.respond(400, {'error': 'invalid_fields'})
+                observed = core_urbackup_status()
+                if (not isinstance(observed, dict) or
+                        observed.get('package_status') != 'installed' or
+                        observed.get('service_status') != 'active' or
+                        observed.get('local_web_port', {}).get('status') != 'reachable_unverified'):
+                    return self.respond(503, {'error': 'urbackup_local_service_unverified'})
                 if not _urbackup_lookup_slots.acquire(blocking=False):
                     return self.respond(429, {'error': 'urbackup_lookup_busy'})
                 try:
