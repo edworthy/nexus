@@ -6,7 +6,7 @@ The first real React 19 + TypeScript version of the WHS-inspired Nexus Glass Con
 
 - Interactive responsive Classic Glass layout with narrow/mobile navigation, light/dark theme, keyboard focus and skip-to-content link.
 - HTTPS login over the same origin as the B006 Auth service; no JavaScript access to its HttpOnly session cookie, and login failure/throttle states.
-- First-run page instructing a local console operator to run `sudo nexus-auth-setup` — never collects or exposes the one-time root bootstrap token in a browser.
+- Guided three-step first-run browser wizard using the existing HTTPS enrollment API and a private, root-issued, short-lived code. No token in URL, local storage or public API; owner account password and confirmation; optional RDP guide; no browser root actions.
 - Shows actual module capability reports: Core ready-local-API, Recovery *detected but unverified*, backup/storage/apps/VM/flow adapters *not integrated* (unless a real backend says otherwise).
 - Owner-only viewer account creation, revocation with confirmation, locally recorded account activity and password changes with CSRF tokens. Viewers can inspect status, but cannot manage other accounts.
 - 30-second revalidation, explicit unknown/unavailable fallback, data age and safe sign-out.
@@ -66,3 +66,6 @@ Owners can download a redacted JSON support report from the fixed `private/diagn
 `nexus-web_0.1.0-3_all.deb` adds actual host RX/TX rates to the server overview and a `Network insights` page with 24h/7d history charts and per-interface physical/bridge/VLAN/virtual rates. It uses only authenticated same-origin `nexus-auth` GET routes, and never loads fabricated traffic fixtures in production.
 
 Physical totals count only physical/wireless NICs; virtual overlay interfaces remain independently shown. Graphs reflect observed bytes; an unobserved interval is blank and an unavailable Core API does not show zero Mb/s. **Web traffic, per-client sources/destinations and URL analysis are not supported by host counters**; B036 will consider an opt-in, privacy-aware router flow exporter. [QA](../../docs/B009_QA.md).
+
+
+Alpha3-16: run sudo nexus-suite-setup on the server or click Nexus Setup on the desktop. Verify the printed TLS fingerprint, open the local HTTPS console (SSH tunnel for headless), create the owner using the setup code, and finish into Glass. Remote Desktop guidance is optional and also available to owners in My account. RDP installation and enablement require explicit local root commands; no browser service-control endpoint exists.
