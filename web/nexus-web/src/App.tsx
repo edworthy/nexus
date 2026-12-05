@@ -210,7 +210,7 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
     report?.service_status==='not_found'?'Not found':
     report?.service_status==='failed'?'Failed':'Unavailable or not verified';
   return <Tile><div className="tile-title"><span><Icon name="backup"/> UrBackup server detection</span><span className="tag">B012 · Read-only</span></div>
-    <p className="small-muted">Local Debian package and systemd observations only. No backup configuration, clients or completed restores have been verified.</p>
+    <p className="small-muted">Local Debian package and systemd observations only. No backups or restores have been independently verified.</p>
     {error?<ErrorMessage message="UrBackup status unavailable; no installed or running service is inferred."/>:
       !report?<p>Checking local UrBackup service…</p>:
       <div className="settings-grid">
