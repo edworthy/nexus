@@ -3,10 +3,11 @@ import { api, ApiError, type UrBackupClientsReply, type UrBackupStartFileReply, 
 import { assessFirstFileBackup } from './windowsFirstBackup';
 import BackupProgressAndRestore from './BackupProgressAndRestore';
 
-type Props = { clients: UrBackupClientsReply | null; server: UrBackupStatus | null; csrf: string };
+type Props = { clients: UrBackupClientsReply | null; server: UrBackupStatus | null;
+  csrf: string; selectedClientId: string; onSelectClient: (id:string)=>void };
 
-export default function WindowsFirstBackup({ clients, server, csrf }: Props) {
-  const [selectedId, setSelectedId] = useState('');
+export default function WindowsFirstBackup({ clients, server, csrf, selectedClientId, onSelectClient }: Props) {
+  const selectedId = selectedClientId;
   const [startUsername, setStartUsername] = useState('');
   const [startPassword, setStartPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -17,7 +18,10 @@ export default function WindowsFirstBackup({ clients, server, csrf }: Props) {
 
   // A new one-time login/status snapshot requires the operator to reselect
   // the computer, preventing a stale selection from silently carrying over.
-  useEffect(() => { setSelectedId(''); setAttempted(false); setStartResult(null); setStartError(null); }, [clients]);
+  useEffect(() => {
+    setStartPassword(''); setConfirmation(''); setAttempted(false);
+    setStartResult(null); setStartError(null);
+  }, [clients, selectedId]);
 
   const chosen = clients?.clients.find(client => String(client.id) === selectedId) ?? null;
   const observedEpoch = clients?.observed_epoch ?? null;
@@ -82,7 +86,7 @@ export default function WindowsFirstBackup({ clients, server, csrf }: Props) {
       : 'Local UrBackup availability is not confirmed. Inspect its service, admin login and destination before testing.'}</p>
     <label htmlFor="windows-first-client">Choose your Windows test computer (operator selected)</label>
     <select id="windows-first-client" value={selectedId}
-      onChange={event => setSelectedId(event.target.value)}
+      onChange={event => onSelectClient(event.target.value)}
       disabled={!clients?.clients.length}>
       <option value="">Select a client from the latest UrBackup status</option>
       {clients?.clients.map(client => <option key={client.id} value={String(client.id)}>{client.name}</option>)}
