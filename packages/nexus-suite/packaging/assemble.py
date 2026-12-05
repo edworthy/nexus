@@ -151,7 +151,7 @@ if command -v deb-systemd-helper >/dev/null 2>&1; then
     deb-systemd-helper mask nexus-core.service nexus-recovery.service >/dev/null || true
   fi
   if [ "$1" = purge ]; then
-    for unit in nexus-setup.socket nexus-setup.service nexus-smb-guard.timer nexus-smb-guard.service \
+    for unit in nexus-rdp-lan.service nexus-setup.socket nexus-setup.service nexus-smb-guard.timer nexus-smb-guard.service \
       nexus-smb.service \
       nexus-disk-probe.timer nexus-disk-probe.service \
       nexus-helper.service nexus-auth.service nexus-core.service \
@@ -237,6 +237,8 @@ def assemble(components: Path, staging: Path, repo: Path, versions: dict[str, st
             (assets / "assets/nexus-console.desktop").read_bytes())
     for source, target in (
         ("nexus_setup_broker.py", "usr/lib/nexus-suite/nexus_setup_broker.py"),
+        ("nexus_rdp_lan.py", "usr/lib/nexus-suite/nexus_rdp_lan.py"),
+        ("nexus-rdp-lan.service", "lib/systemd/system/nexus-rdp-lan.service"),
         ("nexus-setup.socket", "lib/systemd/system/nexus-setup.socket"),
         ("nexus-setup.service", "lib/systemd/system/nexus-setup.service"),
         ("nexus-auth-setup-client.conf", "lib/systemd/system/nexus-auth.service.d/90-nexus-setup-client.conf"),
