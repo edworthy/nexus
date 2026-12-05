@@ -177,7 +177,9 @@ function UrBackupDiscoveryPanel() {
         <div><small>Server package</small><strong>{packageLabel}</strong></div>
         <div><small>Service</small><strong>{serviceLabel}</strong></div>
         <div><small>Unit</small><strong>{report.service_unit||'Not verified'}</strong></div>
+        <div><small>Local web port 55414</small><strong>{report.local_web_port?.status==='reachable_unverified'?'Reachable (identity unverified)':report.local_web_port?.status==='not_reachable'?'Not reachable':'Not checked'}</strong></div>
       </div>}
+    <p className="small-muted">Port 55414 is probed only on the Nexus server itself. Another process could own that port, and this check does not identify UrBackup or read client data.</p>
     <p className="small-muted">Even if a service is running, it does not establish a usable backup repository, client backups, access control or restore capability. Nexus has not modified or started UrBackup.</p>
   </Tile>;
 }
