@@ -24,7 +24,7 @@ MAX_REPLY = 131072
 MAX_CLIENTS = 128
 USERNAME = re.compile(r"[A-Za-z0-9_.@-]{1,64}\Z", re.ASCII)
 SESSION = re.compile(r"[A-Za-z0-9_-]{1,128}\Z", re.ASCII)
-ALLOWED_ACTIONS = {"salt", "login", "status", "progress"}
+ALLOWED_ACTIONS = {"salt", "login", "status", "progress", "lastacts"}
 
 
 class ClientStatusError(ValueError):
@@ -46,6 +46,10 @@ def _api(action: str, values: dict[str, str], *, method: str = "GET",
     # session token is ever allowed for this read-only request.
     if action == "progress" and (method != "GET" or set(values) != {"ses"}):
         raise ClientStatusError("Only read-only progress queries are permitted")
+    # A lastacts request with any extra parameters must be refused. In
+    # particular, never allow browse/download/delete or arbitrary filters.
+    if action == "lastacts" and (method != "GET" or set(values) != {"ses"}):
+        raise ClientStatusError("Only read-only recent-activities queries are permitted")
     query = urlencode({"a": action, **(values if method == "GET" else
                                      {"ses": values["ses"]})})
     body = (urlencode({k: v for k, v in values.items() if k != "ses"}).encode("ascii")
@@ -251,6 +255,128 @@ def fetch_file_progress(username: str, password: str, client_id: int,
         "restore_verified": False,
         "credentials_stored": False,
         "note": "Instantaneous UrBackup progress; a missing action or 100% is not proof of completion.",
+    }
+
+
+def _recent_file_history(payload: object, client_id: int,
+                         client_name: str) -> tuple[list[dict], int]:
+    """Allowlist metadata from UrBackup's small, server-wide recent-actions view.
+
+    The upstream response may contain other clients and file paths; neither
+    gets returned. Its time field is not safely an epoch across provider
+    configurations, so no activity timestamp is fabricated from it.
+    """
+    if not isinstance(payload, dict) or not isinstance(payload.get("lastacts"), list):
+        raise ClientStatusError("UrBackup recent activities unavailable or permission denied")
+    raw = payload["lastacts"]
+    if len(raw) > 64:
+        raise ClientStatusError("Oversized UrBackup activity response")
+    records, seen = [], set()
+    for entry in raw:
+        if not isinstance(entry, dict):
+            raise ClientStatusError("Invalid UrBackup history entry")
+        cid = entry.get("clientid")
+        if type(cid) is not int or cid <= 0:
+            raise ClientStatusError("Invalid UrBackup activity client identifier")
+        if cid != client_id:
+            continue
+        record_id = entry.get("id")
+        if type(record_id) is not int or record_id <= 0 or record_id in seen:
+            raise ClientStatusError("Invalid or repeated UrBackup activity identifier")
+        seen.add(record_id)
+        if entry.get("name") != client_name:
+            raise ClientStatusError("Mismatched UrBackup history client identity")
+        image = _flag(entry.get("image"))
+        deleted = _flag(entry.get("del"))
+        restore = _flag(entry.get("restore"))
+        if image is None or deleted is None or restore is None:
+            raise ClientStatusError("Invalid activity kind")
+        if image or deleted or restore:
+            continue
+        incremental = entry.get("incremental")
+        if type(incremental) is not int or incremental not in (0, 1):
+            raise ClientStatusError("Invalid file-backup type")
+        size = entry.get("size_bytes")
+        duration = entry.get("duration")
+        if type(size) is not int or not -1 <= size <= 9223372036854775807:
+            raise ClientStatusError("Invalid reported backup size")
+        if type(duration) is not int or not -1 <= duration <= 31536000:
+            raise ClientStatusError("Invalid reported backup duration")
+        records.append({
+            "record_id": record_id,
+            "kind": "incremental_file" if incremental else "full_file",
+            "size_bytes": size if size >= 0 else None,
+            "duration_seconds": duration if duration >= 0 else None,
+            "result": "provider_recorded",
+            "restore_verified": False,
+        })
+    # UrBackup lastacts is a server-wide recent-activity window, not complete
+    # historical pagination. These are only selected-client records within it.
+    return records[:20], len(raw)
+
+
+def fetch_file_history(username: str, password: str, client_id: int,
+                       client_name: str, *, api=_api, clock=time.time) -> dict:
+    """One-shot metadata-only history with current provider status warnings."""
+    if (type(client_id) is not int or not 0 < client_id <= 2147483647 or
+            not isinstance(client_name, str) or not 1 <= len(client_name) <= 100):
+        raise ClientStatusError("Invalid selected client")
+    ses = _login_session(username, password, api)
+    status_payload = api("status", {"ses": ses})
+    observed = int(clock())
+    clients = _clients(status_payload, observed)
+    matching = [c for c in clients
+                if c["id"] == client_id and c["name"] == client_name]
+    if len(matching) != 1:
+        raise ClientStatusError("Selected client is not visible to the account")
+    selected = matching[0]
+    raw_rows = status_payload.get("status") if isinstance(status_payload, dict) else status_payload
+    raw_selected = [row for row in raw_rows
+                    if row.get("id") == client_id and row.get("name") == client_name]
+    if len(raw_selected) != 1:
+        raise ClientStatusError("Selected client metadata unavailable")
+    issue_count = raw_selected[0].get("last_filebackup_issues")
+    if issue_count is not None and (type(issue_count) is not int or
+                                    not 0 <= issue_count <= 1000000):
+        raise ClientStatusError("Invalid file-backup issue count")
+    history, upstream_count = _recent_file_history(
+        api("lastacts", {"ses": ses}), client_id, client_name)
+    warning_codes = []
+    file_at = selected["last_file_backup_epoch"]
+    if selected["online"] is False:
+        warning_codes.append("client_offline")
+    if file_at is None:
+        warning_codes.append("no_file_backup_reported")
+    elif file_at < observed - 7 * 86400:
+        warning_codes.append("last_file_backup_old")
+    if selected["file_status"] == "reported_not_ok":
+        warning_codes.append("provider_file_warning")
+    elif selected["file_status"] == "unknown":
+        warning_codes.append("file_result_unknown")
+    if issue_count is not None and issue_count > 0:
+        warning_codes.append("provider_issues_nonzero")
+    if not history:
+        warning_codes.append("no_recent_file_activity_in_window")
+    return {
+        "api_version": "v1",
+        "source": "urbackup_status_and_lastacts",
+        "scope": "selected_client_recent_file_activity_only",
+        "data_simulated": False,
+        "client_id": client_id,
+        "client_name": client_name,
+        "observed_epoch": observed,
+        "client_online": selected["online"],
+        "last_file_backup_epoch": file_at,
+        "last_file_status": selected["file_status"],
+        "last_file_issue_count": issue_count,
+        "activity_window_limited": True,
+        "provider_activity_count": upstream_count,
+        "recent_file_records": history,
+        "warning_codes": warning_codes,
+        "backup_integrity_verified": False,
+        "restore_verified": False,
+        "credentials_stored": False,
+        "note": "UrBackup-reported metadata; recent activity is not a complete job log or independent recovery proof.",
     }
 
 
