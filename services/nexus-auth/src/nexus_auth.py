@@ -252,6 +252,10 @@ class Store:
 
     def _throttle(self, key, *, success):
         t = self.clock()
+        if len(self.failures) >= 4096:
+            self.failures = {k: v for k, v in self.failures.items() if t - v[1] < 300}
+            if key not in self.failures and len(self.failures) >= 4096:
+                raise AuthError('rate_limited')
         count, since = self.failures.get(key, (0, t))
         if t - since >= 300:
             count, since = 0, t
@@ -579,7 +583,7 @@ def broker_request(payload):
     if len(raw) > 8192:
         raise AuthError('setup_request_too_large')
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-        conn.settimeout(8)
+        conn.settimeout(20)
         conn.connect('/run/nexus-setup.sock')
         conn.sendall(raw)
         with conn.makefile('rb') as reply:
@@ -904,19 +908,33 @@ def make_server(config, store, *, tls_context, lan_policy=None):
 
     class SecureServer(ThreadingHTTPServer):
         daemon_threads = True
+        slots = threading.BoundedSemaphore(24)
+
+        def process_request(self, request, client_address):
+            if not self.slots.acquire(blocking=False):
+                self.shutdown_request(request)
+                return
+            try:
+                super().process_request(request, client_address)
+            except BaseException:
+                self.slots.release()
+                raise
 
         def verify_request(self, request, client_address):
             return (client_address[0] == '127.0.0.1' if lan_policy is None
                     else policy_module.peer_allowed(lan_policy, client_address[0]))
 
         def process_request_thread(self, request, client_address):
-            request.settimeout(10)
             try:
-                connection = tls_context.wrap_socket(request, server_side=True)
-            except (OSError, ssl.SSLError):
-                self.shutdown_request(request)
-                return
-            super().process_request_thread(connection, client_address)
+                request.settimeout(10)
+                try:
+                    connection = tls_context.wrap_socket(request, server_side=True)
+                except (OSError, ssl.SSLError):
+                    self.shutdown_request(request)
+                    return
+                super().process_request_thread(connection, client_address)
+            finally:
+                self.slots.release()
 
     return SecureServer((config['bind_host'], port), Handler)
 
