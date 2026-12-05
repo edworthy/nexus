@@ -52,6 +52,16 @@ Core and the web console cannot read their contents. The console reports names
 only, not target paths or usernames. Package setup may create or migrate this
 metadata directory but does not stage a share or activate Samba.
 
+To remove an inactive preview without changing its target data or any Samba
+configuration, use the local root-only discard command. The Shared Folders page
+can prepare and copy this command for a name it has observed:
+
+    sudo nexus-smb-stage discard --share PrivateBackups --confirm 'DISCARD PrivateBackups PREVIEW'
+
+The browser does not run this command. It only removes the corresponding
+inactive preview JSON file; it does not remove an active share or files on the
+target disk.
+
 ## 3. Prepare standalone private-LAN configuration
 
 Replace enp1s0 and 192.168.100.25 with the real assigned interface/IP:

@@ -2,7 +2,7 @@
 
 This single Debian package combines the current Nexus Core, Recovery, HTTPS Auth, Secure Helper, compiled Classic Glass Console and Welcome into a genuine dpkg-owned `.deb`, without installing nested packages or preconfigured credentials.
 
-**Current source revision (candidate; package build awaiting local validation):** `nexus-suite_0.1.0~alpha3-32_all.deb` — Guided first-run setup, optional Debian 13 RDP, the Classic Glass top-navigation dashboard, observed disk I/O, and experimental Shared Folders planning/staging status. Components: Core `0.1.0-22`, Auth `0.1.0-17`, Web `0.1.0-23`. The page uses live mount observations, displays safe staged-preview names without reading their contents, and prepares copy-only planning/staging commands. B011 remains experimental; this candidate does not verify Windows/Linux access, firewall rules, independent backup disks, or restores, and it does not integrate UrBackup jobs or Guardian replication.
+**Current source revision (candidate; package build awaiting local validation):** `nexus-suite_0.1.0~alpha3-33_all.deb` — Guided first-run setup, optional Debian 13 RDP, the Classic Glass top-navigation dashboard, observed disk I/O, and experimental Shared Folders planning/staging status. Components: Core `0.1.0-22`, Auth `0.1.0-17`, Web `0.1.0-24`. The page displays safe staged-preview names without reading their contents and offers copy-only planning, staging and inactive-preview cleanup commands. B011 remains experimental; this candidate does not verify Windows/Linux access, firewall rules, independent backup disks, or restores, and it does not integrate UrBackup jobs or Guardian replication.
 
 ## Build one DEB locally
 
@@ -12,7 +12,7 @@ On Ubuntu 26.04 or Debian 13 with Node.js 22, npm, Python 3 and `dpkg-deb` avail
 git clone https://github.com/edworthy/nexus.git
 cd nexus
 git fetch origin
-git switch --track origin/build/alpha3-32-staged-preview-status
+git switch --track origin/build/alpha3-33-smb-preview-cleanup
 bash build-next-deb.sh
 ```
 
@@ -21,9 +21,9 @@ The script tests the local Core/Auth/Recovery code, builds and tests the locked 
 Output after successful local testing:
 
 ```text
-out/nexus-suite/nexus-suite_0.1.0~alpha3-32_all.deb
-out/nexus-suite/nexus-suite_0.1.0~alpha3-32_all.deb.sha256
-out/nexus-suite/nexus-suite_0.1.0~alpha3-32_all.deb.qa.json
+out/nexus-suite/nexus-suite_0.1.0~alpha3-33_all.deb
+out/nexus-suite/nexus-suite_0.1.0~alpha3-33_all.deb.sha256
+out/nexus-suite/nexus-suite_0.1.0~alpha3-33_all.deb.qa.json
 ```
 
 The GitHub Suite CI workflow can be started **manually** if Actions is enabled on the repository. If Actions is disabled, no remote artifact is produced; build locally using the above command.
@@ -34,13 +34,13 @@ From the folder containing the built DEB, after separately backing up any existi
 
 ```bash
 sudo apt update
-sudo apt -s install ./nexus-suite_0.1.0~alpha3-32_all.deb
+sudo apt -s install ./nexus-suite_0.1.0~alpha3-33_all.deb
 ```
 
 Read the simulated APT transaction. The Suite `Conflicts/Replaces` existing modular `nexus-core`, `nexus-auth`, `nexus-web` and other split Nexus DEBs, so APT may propose removing them. **Stop if it would remove unrelated packages.** On an isolated clean test machine, proceed:
 
 ```bash
-sudo apt install ./nexus-suite_0.1.0~alpha3-32_all.deb
+sudo apt install ./nexus-suite_0.1.0~alpha3-33_all.deb
 sudo nexus-suite-setup
 # Open the printed HTTPS URL in your browser, or click Nexus Setup on the desktop.
 ```
@@ -63,9 +63,9 @@ The exact-target review checks whether an already-mounted path has at least the 
 
 The authenticated **Storage** page includes an existing-mount selector and a numeric minimum-free-space setting. The **Shared Folders** page also uses current Core mount observations to generate a read-only `nexus-smb-plan` command. Both pages use actual Core mount observations and show advisory warnings for insufficient capacity, unknown data and unsupported mounts. The selectors never contain unobserved user-supplied paths; the console performs **no API writes**. Even when no warnings are found the result is "Manual review required — never approved". The CLI remains authoritative for its independent validation and never grants write access.
 
-## Shared Folders planning and staged-preview status (alpha3-32)
+## Shared Folders planning, staged-preview status and cleanup (alpha3-33)
 
-The Shared Folders page displays the reported Samba service state, current mounted targets and safe names of staged inactive previews. Choose an observed mount, enter a proposed share name and dedicated user, then generate a read-only planner command. After reviewing the planner output on the server, the page can display a separate command for staging an inactive preview. Core can list the preview filenames through a dedicated system group; preview files remain root-only and their contents are not read by the API. The browser never executes either command or writes Samba, accounts, ACLs, shares or repositories. Running the staging command locally with sudo creates only a root-owned JSON preview; the CLI repeats the current host checks. Firewall and Windows/Linux access remain unverified.
+The Shared Folders page displays the reported Samba service state, current mounted targets and safe names of staged inactive previews. Choose an observed mount, enter a proposed share name and dedicated user, then generate a read-only planner command. After reviewing the planner output on the server, the page can display a separate command for staging an inactive preview. When a preview is present, it can also prepare a copy-only local command to discard that preview. Core can list the preview filenames through a dedicated system group; preview files remain root-only and their contents are not read by the API. The browser never executes commands or writes Samba, accounts, ACLs, shares, repositories or target data. Firewall and Windows/Linux access remain unverified.
 
 ## B011 read-only backup target preflight
 

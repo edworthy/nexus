@@ -533,6 +533,8 @@ function SharedFoldersPage({smb,error,targets,targetsError,onOpenStorage}:{smb:S
   const [copyMessage,setCopyMessage]=useState('');
   const [stageCommand,setStageCommand]=useState('');
   const [stageCopyMessage,setStageCopyMessage]=useState('');
+  const [discardCommand,setDiscardCommand]=useState('');
+  const [discardCopyMessage,setDiscardCopyMessage]=useState('');
   const currentMount=targets?.mounts.some(m=>m.mountpoint===selectedMount)?selectedMount:'';
   const review=reviewObservedTarget(targets,currentMount,minimumFreeGiB);
   const reservedShares=new Set(['global','homes','printers','print$','ipc$','admin$']);
@@ -569,6 +571,16 @@ function SharedFoldersPage({smb,error,targets,targetsError,onOpenStorage}:{smb:S
     try { await navigator.clipboard.writeText(stageCommand);setStageCopyMessage('Command copied. It has not been run.'); }
     catch { setStageCopyMessage('Clipboard access is unavailable. Select and copy the command below.'); }
   }
+  function createDiscardCommand(name:string){
+    const confirmation=`DISCARD ${name} PREVIEW`;
+    setDiscardCommand(`sudo nexus-smb-stage discard --share ${shellQuote(name)} --confirm ${shellQuote(confirmation)}`);
+    setDiscardCopyMessage('');
+  }
+  async function copyDiscardCommand(){
+    if(!discardCommand)return;
+    try { await navigator.clipboard.writeText(discardCommand);setDiscardCopyMessage('Command copied. It has not been run.'); }
+    catch { setDiscardCopyMessage('Clipboard access is unavailable. Select and copy the command below.'); }
+  }
   const serviceLabel=smb?.status==='active'?'Running':smb?.status==='inactive'?'Inactive':'Unavailable';
   return <div className="content-stack smb-page">
     <div className="section-top"><div><span className="eyebrow">STORAGE / B011</span><h2>Shared folders</h2><p className="small-muted">Review an observed mount and prepare a read-only SMB plan.</p></div><span className="tag">Experimental · operator controlled</span></div>
@@ -576,7 +588,8 @@ function SharedFoldersPage({smb,error,targets,targetsError,onOpenStorage}:{smb:S
     <div className="smb-summary-grid">
       <Tile className="smb-service-card"><div className="tile-title"><span><Icon name="network"/> Nexus SMB service</span><span className="tag">Read-only status</span></div>
         <div className="smb-service-state"><span className={'smb-state-mark '+(smb?.status==='active'?'active':smb?.status==='inactive'?'inactive':'unknown')}/><strong>{serviceLabel}</strong></div>
-        <div className="smb-stage-status" aria-live="polite"><div><small>Inactive staged previews</small><strong>{stagedLabel}</strong></div>{staged?.status==='present'&&<div className="smb-stage-names" aria-label="Observed staged share names">{staged.shares.map(name=><span className="tag" key={name}>{name}</span>)}</div>}<p className="small-muted">{staged?.note||'Staged preview status is unavailable.'} Names only: preview contents remain root-only and are not checked or activated.</p></div>
+        <div className="smb-stage-status" aria-live="polite"><div><small>Inactive staged previews</small><strong>{stagedLabel}</strong></div>{staged?.status==='present'&&<div className="smb-stage-names" aria-label="Observed staged share names">{staged.shares.map(name=><div className="smb-stage-name" key={name}><span className="tag">{name}</span><button type="button" className="btn btn-subtle btn-small" onClick={()=>createDiscardCommand(name)}>Prepare cleanup command</button></div>)}</div>}<p className="small-muted">{staged?.note||'Staged preview status is unavailable.'} Names only: preview contents remain root-only and are not checked or activated.</p></div>
+        {discardCommand&&staged?.status==='present'&&<div className="smb-command smb-discard-command"><div><strong>Local preview cleanup</strong><button type="button" className="btn btn-subtle btn-small" onClick={()=>void copyDiscardCommand()}>Copy command</button></div><pre><code>{discardCommand}</code></pre><p className="small-muted">This command has not been run. It removes only the inactive preview file, not target data or a live Samba share. It requires local sudo.</p><p role="status" className="small-muted">{discardCopyMessage}</p></div>}
         <div className="smb-facts"><div><small>Enabled at boot</small><strong>{smb?.enabled===true?'Yes':smb?.enabled===false?'No':'Unavailable'}</strong></div><div><small>Shares</small><strong>Unverified</strong></div><div><small>Client access</small><strong>Not tested</strong></div><div><small>Firewall</small><strong>Not verified</strong></div></div>
         <p className="small-muted">Service state does not confirm share configuration or safe access. The console cannot create accounts, change permissions, or start or stop Samba.</p>
       </Tile>
