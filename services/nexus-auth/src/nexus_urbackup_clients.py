@@ -24,7 +24,7 @@ MAX_REPLY = 131072
 MAX_CLIENTS = 128
 USERNAME = re.compile(r"[A-Za-z0-9_.@-]{1,64}\Z", re.ASCII)
 SESSION = re.compile(r"[A-Za-z0-9_-]{1,128}\Z", re.ASCII)
-ALLOWED_ACTIONS = {"salt", "login", "status", "progress", "lastacts"}
+ALLOWED_ACTIONS = {"salt", "login", "status", "progress", "lastacts", "logs"}
 
 
 class ClientStatusError(ValueError):
@@ -50,6 +50,11 @@ def _api(action: str, values: dict[str, str], *, method: str = "GET",
     # particular, never allow browse/download/delete or arbitrary filters.
     if action == "lastacts" and (method != "GET" or set(values) != {"ses"}):
         raise ClientStatusError("Only read-only recent-activities queries are permitted")
+    # UrBackup /x?a=logs supports a logid mode that returns raw log lines.
+    # NEVER request that mode. ll=1 selects warning-or-error summaries.
+    if action == "logs" and (method != "GET" or
+                             set(values) != {"ses", "ll"} or values.get("ll") != "1"):
+        raise ClientStatusError("Only metadata-only log summaries are permitted")
     query = urlencode({"a": action, **(values if method == "GET" else
                                      {"ses": values["ses"]})})
     body = (urlencode({k: v for k, v in values.items() if k != "ses"}).encode("ascii")
@@ -384,6 +389,91 @@ def fetch_file_history(username: str, password: str, client_id: int,
         "restore_verified": False,
         "credentials_stored": False,
         "note": "UrBackup-reported metadata; recent activity is not a complete job log or independent recovery proof.",
+    }
+
+
+def _summarize_file_job_logs(payload: object, client_name: str) -> list[dict]:
+    """Return only warning/error counts from provider jobs for one client.
+
+    UrBackup's logs-list response contains client names but not client IDs.
+    The caller must first establish that the selected name is unique within
+    the account's visible status list. Never request logs?logid=..., because
+    that returns raw messages which can contain sensitive file paths.
+    """
+    if not isinstance(payload, dict) or not isinstance(payload.get("logs"), list):
+        raise ClientStatusError("UrBackup log summary unavailable or permission denied")
+    source = payload["logs"]
+    if len(source) > 50:
+        raise ClientStatusError("Oversized UrBackup log summary")
+    results, seen = [], set()
+    for row in source:
+        if not isinstance(row, dict) or not isinstance(row.get("name"), str):
+            raise ClientStatusError("Invalid log summary row")
+        if row["name"] != client_name:
+            continue
+        job_id = row.get("id")
+        errors, warnings = row.get("errors"), row.get("warnings")
+        flags = [row.get(key) for key in ("image", "incremental", "restore", "resumed")]
+        if (type(job_id) is not int or not 0 < job_id <= 2147483647 or
+                job_id in seen or
+                any(type(n) is not int or not 0 <= n <= 1000000
+                    for n in (errors, warnings)) or
+                any(type(flag) is not int or flag not in (0, 1) for flag in flags)):
+            raise ClientStatusError("Invalid or repeated client job log")
+        # IDs across job categories can overlap, but only file backup logs
+        # are ever exposed. Image, restore and other jobs are ignored.
+        if flags[0] or flags[2]:
+            continue
+        seen.add(job_id)
+        if errors == 0 and warnings == 0:
+            # List mode asks for ll=1; success cannot be inferred from absence.
+            continue
+        results.append({
+            "job_log_id": job_id,
+            "kind": "incremental_file" if flags[1] else "full_file",
+            "errors": errors,
+            "warnings": warnings,
+            "severity": "errors_reported" if errors > 0 else "warnings_reported",
+            "raw_messages_read": False,
+            "backup_completed": False,
+            "restore_verified": False,
+        })
+    return results[:20]
+
+
+def fetch_file_log_diagnostics(username: str, password: str,
+                               client_id: int, client_name: str,
+                               *, api=_api, clock=time.time) -> dict:
+    """One-off, read-only job warning/error counts, with no raw log lines."""
+    if (type(client_id) is not int or not 0 < client_id <= 2147483647 or
+            not isinstance(client_name, str) or not 1 <= len(client_name) <= 100):
+        raise ClientStatusError("Invalid selected client")
+    ses = _login_session(username, password, api)
+    observed = int(clock())
+    visible = _clients(api("status", {"ses": ses}), observed)
+    # Logs endpoint returns client names, so refuse ambiguous names rather
+    # than risk including a different client's diagnostics.
+    matches = [entry for entry in visible if entry["name"] == client_name]
+    if len(matches) != 1 or matches[0]["id"] != client_id:
+        raise ClientStatusError("Log client identity unavailable or ambiguous")
+    records = _summarize_file_job_logs(api("logs", {"ses": ses, "ll": "1"}), client_name)
+    return {
+        "api_version": "v1",
+        "source": "urbackup_authenticated_logs_list",
+        "scope": "selected_client_file_job_log_counts_only",
+        "data_simulated": False,
+        "client_id": client_id,
+        "client_name": client_name,
+        "observed_epoch": observed,
+        "log_window_limited": True,
+        "job_warnings": records,
+        "diagnostic_state": "warnings_observed" if records else "no_matching_warnings_in_window",
+        "raw_messages_read": False,
+        "raw_paths_included": False,
+        "credentials_stored": False,
+        "backup_completed": False,
+        "restore_verified": False,
+        "note": "UrBackup reported warning/error counts in a limited job log list. No raw logs or completed backup verification.",
     }
 
 
