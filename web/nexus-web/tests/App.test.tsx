@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within, cleanup } from '@testing-library/react';
 import App from '../src/App';
-import { api, ApiError, type Me, type HostTelemetry, type NetworkLive, type NetworkHistory, type BackupTargets, type SmbServiceStatus, type DiskInventory, type UrBackupStatus } from '../src/api';
+import { api, ApiError, type Me, type HostTelemetry, type NetworkLive, type NetworkHistory, type BackupTargets, type SmbServiceStatus, type DiskInventory, type UrBackupStatus, type UrBackupClientsReply } from '../src/api';
 
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 const owner:Me={username:'TestOwner',role:'owner',csrf:'test-csrf',expires:1796220000};
@@ -58,6 +58,16 @@ const urbackupSample:UrBackupStatus={
   client_backups_verified:false,restore_verified:false,privileged_actions:false,
   note:'Local package and unit observations only.'
 };
+const urbackupClients:UrBackupClientsReply={
+  api_version:'v1',source:'urbackup_authenticated_status_api',scope:'local_urbackup_status_only',
+  data_simulated:false,authenticated:true,observed_epoch:1796497200,client_count:2,
+  credentials_stored:false,client_ips_included:false,restore_verified:false,
+  privileged_actions:false,note:'UrBackup reported status only',
+  clients:[{id:1,name:'Laptop Alpha',online:true,last_file_backup_epoch:1734000000,
+      last_image_backup_epoch:null,file_status:'reported_ok',image_status:'unknown'},
+    {id:2,name:'Desktop Beta',online:false,last_file_backup_epoch:null,
+      last_image_backup_epoch:null,file_status:'unknown',image_status:'unknown'}]
+};
 const diskSample:DiskInventory={api_version:'v1',source:'linux_sysfs_read_only',scope:'nexus_host_block_devices_only',data_simulated:false,
   status:'available',sampled_at:'2026-12-05T17:00:00Z',device_count:1,inventory_truncated:false,
   smart_monitoring:'enabled',filesystem_detection:'udev_metadata_read_only',mount_scope:'nexus_core_service_namespace',
@@ -83,6 +93,45 @@ function loggedIn(me:Me=owner){
     {id:'storage',name:'Drive Extender',state:'not_integrated',description:'Not yet',actions_enabled:false,data_verified:false}
   ]});
 }
+describe('B012 one-time authenticated client inventory',()=>{
+  it('shows real reported client timestamps without retaining the password or claiming restore',async()=>{
+    loggedIn();
+    const lookup=vi.spyOn(api,'urbackupClients').mockResolvedValue(urbackupClients);
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    fireEvent.change(await screen.findByLabelText('UrBackup status account'),{target:{value:'statususer'}});
+    fireEvent.change(screen.getByLabelText('UrBackup password (one-time)'),{target:{value:'temporary-secret'}});
+    fireEvent.click(screen.getByRole('button',{name:'Read backup client status'}));
+    expect(await screen.findByText('2 UrBackup clients reported')).toBeTruthy();
+    expect(await screen.findByText('Laptop Alpha')).toBeTruthy();
+    expect(screen.getByText('Desktop Beta')).toBeTruthy();
+    expect(lookup).toHaveBeenCalledWith('test-csrf','statususer','temporary-secret');
+    expect((screen.getByLabelText('UrBackup password (one-time)') as HTMLInputElement).value).toBe('');
+    expect(screen.getByText(/not independent verification of file integrity/)).toBeTruthy();
+    expect(screen.queryByText('Restore verified')).toBeNull();
+  });
+  it('never exposes the client credential form to a viewer',async()=>{
+    loggedIn({...owner,role:'viewer'});
+    const lookup=vi.spyOn(api,'urbackupClients');
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    expect(await screen.findByText(/Only a Nexus owner can request a one-time/)).toBeTruthy();
+    expect(screen.queryByLabelText('UrBackup password (one-time)')).toBeNull();
+    expect(lookup).not.toHaveBeenCalled();
+  });
+  it('shows errors without leaving a false cached client inventory',async()=>{
+    loggedIn();
+    vi.spyOn(api,'urbackupClients').mockRejectedValue(new ApiError(403,'urbackup_login_denied'));
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    fireEvent.change(await screen.findByLabelText('UrBackup status account'),{target:{value:'observer'}});
+    fireEvent.change(screen.getByLabelText('UrBackup password (one-time)'),{target:{value:'bad-pass'}});
+    fireEvent.click(screen.getByRole('button',{name:'Read backup client status'}));
+    expect(await screen.findByText(/UrBackup rejected these credentials/)).toBeTruthy();
+    expect(screen.queryByText('Laptop Alpha')).toBeNull();
+    expect((screen.getByLabelText('UrBackup password (one-time)') as HTMLInputElement).value).toBe('');
+  });
+});
 describe('B012 UrBackup observation panel',()=>{
   it('shows a detected service without claiming a functioning backup',async()=>{
     loggedIn();
