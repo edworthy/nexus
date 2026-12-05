@@ -30,6 +30,7 @@ REQUIRED_FILES = {
     "usr/lib/nexus-core/nexus_smb_plan.py",
     "usr/lib/nexus-core/nexus_smb_stage.py",
     "usr/lib/nexus-core/nexus_smb_runtime.py",
+    "usr/lib/nexus-core/nexus_smb_identity.py",
     "usr/lib/nexus-core/nexus_smb_access.py",
     "usr/lib/nexus-core/nexus_smb_repository.py",
     "usr/lib/nexus-core/nexus_smb_status.py",
