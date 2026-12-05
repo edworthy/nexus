@@ -61,7 +61,7 @@ export function assessFirstFileBackup(
       'Run a file backup in UrBackup, then read the client status again.');
   }
   if (!Number.isSafeInteger(backupEpoch) || backupEpoch < 946684800 ||
-      backupEpoch > observedEpoch + 300) {
+      backupEpoch > observedEpoch) {
     return assessment('provider_unknown', 'File backup timestamp unverified',
       'Inspect UrBackup history; the reported timestamp is not trustworthy.');
   }
