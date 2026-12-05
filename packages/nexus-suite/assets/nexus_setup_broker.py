@@ -25,7 +25,9 @@ USER = re.compile(r"[a-z_][a-z0-9_-]{0,31}\Z")
 IFACE = re.compile(r"[A-Za-z0-9_.:-]{1,15}\Z")
 ACTIONS = {"hostname": {"name"}, "network-review": {"interface", "mode"},
            "backup-review": {"mount", "minimum_gib"}, "rdp-install": set(),
-           "rdp-enable": {"user"}, "rdp-disable": set(), "smart-install": set(),
+           "rdp-enable": {"user"}, "rdp-disable": set(),
+           "gnome-rdp-install": set(), "gnome-rdp-prepare": set(), "gnome-rdp-enable": set(),
+           "gnome-rdp-disable": set(), "smart-install": set(),
            "smart-enable": set(), "smart-disable": set(), "finish": set()}
 SMART = "nexus-disk-probe.timer"
 
@@ -100,6 +102,19 @@ def observe_rdp(busy=False):
         except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
             detail["state"] = "review_required"
     return detail
+
+
+def observe_gnome_rdp(busy=False):
+    detected = Path("/usr/bin/gnome-shell").is_file() and Path("/usr/sbin/gdm3").is_file()
+    if busy:
+        return {"gnome": detected, "state": "busy", "client_login_verified": False}
+    try:
+        result = json.loads(command("/usr/bin/nexus-gnome-rdp", "status", timeout=8))
+        if not isinstance(result, dict) or result.get("client_login_verified") is not False:
+            raise Refused("Invalid native RDP status")
+        return result
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return {"gnome": detected, "state": "review_required", "client_login_verified": False}
 
 
 def validate_request(raw):
@@ -233,6 +248,9 @@ def perform(action, args):
         mutate("/usr/bin/nexus-rdp", "enable", "--user", args["user"], "--confirm", "ENABLE NEXUS RDP")
     elif action == "rdp-disable":
         mutate("/usr/bin/nexus-rdp", "disable", "--confirm", "DISABLE NEXUS RDP")
+    elif action in ("gnome-rdp-install", "gnome-rdp-prepare", "gnome-rdp-enable", "gnome-rdp-disable"):
+        operation = action.removeprefix("gnome-rdp-")
+        mutate("/usr/bin/nexus-gnome-rdp", operation, "--confirm", operation.upper() + " GNOME RDP", timeout=2400 if operation == "install" else 90)
     elif action == "smart-install":
         smart_install()
     elif action == "smart-enable":
@@ -265,6 +283,7 @@ class Controller:
         busy = progress["job"] is not None and progress["job"]["state"] == "running"
         return {"ok": True, "progress": progress, "hostname": socket.gethostname(),
                 "network": observe_network(), "rdp": observe_rdp(busy),
+                "gnome_rdp": observe_gnome_rdp(busy),
                 "smart": {"tools_installed": Path("/usr/sbin/smartctl").is_file(),
                           "timer": system_state(SMART)},
                 "storage_approved": False, "client_login_verified": False}
