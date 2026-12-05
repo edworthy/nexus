@@ -327,6 +327,62 @@ describe('B013 Windows first file-backup guide',()=>{
     expect(screen.queryByLabelText('Choose your Windows test computer (operator selected)')).toBeNull();
   });
 });
+describe('B014 consolidated computer backup overview',()=>{
+  it('selects a client from the one-time overview and keeps the detailed selector in sync',async()=>{
+    loggedIn();
+    const now=Math.floor(Date.now()/1000);
+    const current:UrBackupClientsReply={...urbackupClients,
+      observed_epoch:now,client_count:2,
+      clients:[{...urbackupClients.clients[0],
+        last_file_backup_epoch:now-200,file_status:'reported_ok',online:true},
+        {...urbackupClients.clients[1],online:false}]
+    };
+    const status=vi.spyOn(api,'urbackupClients').mockResolvedValue(current);
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    expect(screen.getByLabelText('Computer backup overview')).toBeTruthy();
+    expect(screen.queryByLabelText('Backup overview counts')).toBeNull();
+    fireEvent.change(await screen.findByLabelText('UrBackup status account'),
+      {target:{value:'monitor'}});
+    fireEvent.change(screen.getByLabelText('UrBackup password (one-time)'),
+      {target:{value:'one-time-secret'}});
+    fireEvent.click(screen.getByRole('button',{name:'Read backup client status'}));
+    expect(await screen.findByText('2 UrBackup clients reported')).toBeTruthy();
+    const list=screen.getByLabelText('UrBackup client status observations');
+    expect(within(list).getByText('Laptop Alpha')).toBeTruthy();
+    expect(within(list).getByText('Desktop Beta')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'Inspect Laptop Alpha'}));
+    const selector=screen.getByLabelText('Choose your Windows test computer (operator selected)') as HTMLSelectElement;
+    expect(selector.value).toBe('1');
+    expect(screen.getByRole('button',{name:'Selected Laptop Alpha'})).toBeTruthy();
+    fireEvent.change(selector,{target:{value:'2'}});
+    expect(screen.getByRole('button',{name:'Selected Desktop Beta'})).toBeTruthy();
+    expect(status).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears the selected client before a new status lookup',async()=>{
+    loggedIn();
+    const now=Math.floor(Date.now()/1000);
+    vi.spyOn(api,'urbackupClients').mockResolvedValue({
+      ...urbackupClients,observed_epoch:now});
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    fireEvent.change(await screen.findByLabelText('UrBackup status account'),
+      {target:{value:'monitor'}});
+    fireEvent.change(screen.getByLabelText('UrBackup password (one-time)'),
+      {target:{value:'temporary'}});
+    fireEvent.click(screen.getByRole('button',{name:'Read backup client status'}));
+    await screen.findByRole('button',{name:'Inspect Laptop Alpha'});
+    fireEvent.click(screen.getByRole('button',{name:'Inspect Laptop Alpha'}));
+    expect(screen.getByRole('button',{name:'Selected Laptop Alpha'})).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('UrBackup password (one-time)'),
+      {target:{value:'another-temporary'}});
+    fireEvent.click(screen.getByRole('button',{name:'Read backup client status'}));
+    expect(await screen.findByRole('button',{name:'Inspect Laptop Alpha'})).toBeTruthy();
+    const selector=screen.getByLabelText('Choose your Windows test computer (operator selected)') as HTMLSelectElement;
+    expect(selector.value).toBe('');
+  });
+});
 describe('B012 one-time authenticated client inventory',()=>{
   it('shows real reported client timestamps without retaining the password or claiming restore',async()=>{
     loggedIn();
