@@ -244,8 +244,10 @@ def recover(report, quiet=False):
                     command("/usr/bin/nexus-rdp", "verify-policy", timeout=8)
                     if name == RELAY and unit(XRDP)["active"] != "active":
                         continue
-                if name == CORE and current["active"] != "inactive":
-                    continue
+                if name == CORE:
+                    listeners = endpoints()
+                    if current["active"] != "inactive" or listeners is None or any(value.endswith(":8767") for value in listeners):
+                        continue
                 if current["active"] == "failed":
                     command("/usr/bin/systemctl", "reset-failed", name)
                 command("/usr/bin/systemctl", action, name, timeout=40)
