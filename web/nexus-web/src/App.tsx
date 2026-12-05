@@ -92,7 +92,7 @@ function Login({ onLogin }: { onLogin: (username: string, password: string) => P
 function RemoteDesktopGuide() {
   return <div className="content-stack"><p><strong>Optional Debian remote desktop (RDP)</strong></p>
     <p className="small-muted">Skip this on a purely headless server. RDP uses a separate XFCE desktop session and a Debian login account, not your Nexus owner credentials. The browser cannot run privileged commands.</p>
-    <details className="disk-details"><summary>Install and enable Remote Desktop</summary>
+    <details className="disk-details remote-desktop-guide"><summary>Install and enable Remote Desktop</summary>
       <p>From a trusted server terminal, install the optional dependencies and keep the service disabled:</p>
       <code>sudo nexus-rdp install --confirm 'INSTALL NEXUS RDP'</code>
       <p>Replace USER with an existing, non-root Debian user. Enable a loopback-only RDP listener:</p>
@@ -127,7 +127,7 @@ function Setup({ onComplete }: { onComplete: () => void }) {
       setBootstrap(''); setPassword(''); setRepeat(''); setWorking(false);
     }
   }
-  return <main className="auth-screen"><div className="setup-card tile">
+  return <main className="auth-screen"><div className="setup-card tile setup-wizard">
     <div className="big-icon"><Icon name={step===3?'check':'lock'} size={32}/></div>
     <span className="eyebrow">FIRST-RUN CONFIGURATION · STEP {step} OF 3</span>
     <h1>Set up your Nexus.</h1>
@@ -137,7 +137,7 @@ function Setup({ onComplete }: { onComplete: () => void }) {
       <p><button className="text-action" onClick={()=>window.location.reload()}>Check setup status</button></p></>
     :step===2?<><h2>Create your owner account</h2><form className="field-form" onSubmit={enroll}>
       <label htmlFor="setup-code">One-time setup code</label><input id="setup-code" type="password" autoComplete="off" required maxLength={128} value={bootstrap} onChange={e=>setBootstrap(e.target.value)}/>
-      <label htmlFor="setup-user">Owner username</label><input id="setup-user" autoComplete="username" required minLength={3} maxLength={32} pattern="[A-Za-z][A-Za-z0-9_.\\-]{2,31}" value={username} onChange={e=>setUsername(e.target.value)}/>
+      <label htmlFor="setup-user">Owner username</label><input id="setup-user" autoComplete="username" required minLength={3} maxLength={32} value={username} onChange={e=>setUsername(e.target.value)}/>
       <label htmlFor="setup-password">Owner password (14+ characters)</label><input id="setup-password" type="password" autoComplete="new-password" required minLength={14} value={password} onChange={e=>setPassword(e.target.value)}/>
       <label htmlFor="setup-repeat">Confirm password</label><input id="setup-repeat" type="password" autoComplete="new-password" required minLength={14} value={repeat} onChange={e=>setRepeat(e.target.value)}/>
       <ErrorMessage message={error}/><button className="btn btn-primary" type="submit" disabled={working}>{working?'Creating owner…':'Create owner'}</button>
