@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, type UrBackupClientsReply, type UrBackupFileProgressReply } from './api';
 import { compareRestoredFiles, type RestoreComparison } from './restoreComparison';
+import BackupHistoryPanel from './BackupHistoryPanel';
 
 type Client = UrBackupClientsReply['clients'][number];
 type Props = { client: Client | null; csrf: string; serviceObserved: boolean };
@@ -90,6 +91,7 @@ export default function BackupProgressAndRestore({ client, csrf, serviceObserved
       <p className="small-muted">A reported 100% or disappearing action is not proof the backup completed. Re-read the last file backup status and inspect UrBackup history.</p>
     </div>}
 
+    <BackupHistoryPanel client={client} csrf={csrf} serviceObserved={serviceObserved}/>
     <h4>Compare a Windows test-file restore</h4>
     <p className="small-muted">After restoring a disposable test file to a different folder using UrBackup, choose the original and restored copies here. Their SHA-256 hashes are calculated locally in your browser; neither file is uploaded to Nexus. Limit: 16 MiB per file.</p>
     <form onSubmit={event=>void verifyBytes(event)} aria-label="Compare original and restored test files">
