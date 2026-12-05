@@ -138,6 +138,9 @@ if [ "$1" = configure ]; then
     else
       for unit in nexus-core.service nexus-recovery.service; do
         if systemctl is-enabled --quiet "$unit"; then
+          if systemctl is-failed --quiet "$unit"; then
+            systemctl reset-failed "$unit" || warn "could not clear $unit failure state"
+          fi
           deb-systemd-invoke restart "$unit" || warn "$unit restoration failed"
         else
           deb-systemd-invoke try-restart "$unit" || warn "$unit active restart failed"
