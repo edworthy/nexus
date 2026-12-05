@@ -7,7 +7,7 @@ cd "$ROOT"
 
 MODE="${1:---full}"
 if [[ "$MODE" != "--full" && "$MODE" != "--fast" ]]; then
-  printf 'Usage: %s [--fast|--full]\\n' "$0" >&2
+  printf 'Usage: %s [--fast|--full]\n' "$0" >&2
   exit 2
 fi
 
@@ -43,7 +43,7 @@ printf '[2/4] Building and testing Classic Glass (locked npm dependencies)...\n'
 (
   cd web/nexus-web
   if [[ "$MODE" == "--fast" && -d node_modules ]]; then
-    printf 'Fast mode: reusing existing node_modules (run --full for locked clean install).\\n'
+    printf 'Fast mode: reusing existing node_modules (run --full for locked clean install).\n'
   else
     npm ci --no-audit --no-fund
   fi
@@ -69,8 +69,8 @@ python3 packages/nexus-suite/qa/verify_suite.py "$DEB" >/dev/null
   sha256sum -c -- "nexus-suite_${VERSION}_all.deb.sha256"
 )
 if [[ "$MODE" == "--fast" ]]; then
-  printf 'FAST development build: package policy/checksum checked, but full regressions and reproducibility NOT verified.\\n'
-  printf 'Before release or installation acceptance, run: bash ./build-next-deb.sh --full\\n'
+  printf 'FAST development build: package policy/checksum checked, but full regressions and reproducibility NOT verified.\n'
+  printf 'Before release or installation acceptance, run: bash ./build-next-deb.sh --full\n'
 else
 # Independently assemble a second copy from the same trusted source tree.
 # Package reproducibility must not depend on build ordering or workdir.
