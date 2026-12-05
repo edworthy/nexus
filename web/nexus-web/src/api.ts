@@ -38,10 +38,12 @@ export type NetworkHistory = {api_version:'v1';source:'linux_proc_net_dev';scope
 
 export type DiskInventory = { api_version:'v1'; source:'linux_sysfs_read_only'; scope:'nexus_host_block_devices_only';
   data_simulated:false; status:'available'|'unavailable'; sampled_at:string; device_count:number;
+  inventory_truncated?:boolean;
   smart_monitoring:'enabled'|'stale'|'unavailable'; filesystem_detection:string; mount_scope:string;
   unassigned_detection:string; privileged_operations:false;
   disks:Array<{name:string;sysfs_dev:string|null;stable_id:string|null;
-    identity_status:'unique_reported'|'duplicate_reported_id'|'unavailable';
+    identity_status:'unique_reported'|'duplicate_reported_id'|'inventory_incomplete'|'unavailable';
+    identity_conflicts?:Array<'wwid'|'serial'>;
     wwid:string|null;serial:string|null;model:string|null;vendor:string|null;
     capacity_bytes:number|null;media:string;read_only:boolean|null;removable:boolean|null;
     filesystem:string;filesystem_uuid:string|null;mount_status:string;mountpoints:string[];

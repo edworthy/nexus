@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within, cleanup } from '@testing-library/react';
 import App from '../src/App';
-import { api, ApiError, type Me, type HostTelemetry, type NetworkLive, type NetworkHistory, type BackupTargets, type SmbServiceStatus } from '../src/api';
+import { api, ApiError, type Me, type HostTelemetry, type NetworkLive, type NetworkHistory, type BackupTargets, type SmbServiceStatus, type DiskInventory } from '../src/api';
 
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 const owner:Me={username:'TestOwner',role:'owner',csrf:'test-csrf',expires:1796220000};
@@ -45,6 +45,14 @@ const smbSample:SmbServiceStatus={
   windows_linux_access_verified:false,backup_restore_verified:false,
   note:'Service state alone is not proof of safe SMB access'
 };
+const diskSample:DiskInventory={api_version:'v1',source:'linux_sysfs_read_only',scope:'nexus_host_block_devices_only',data_simulated:false,
+  status:'available',sampled_at:'2026-12-05T17:00:00Z',device_count:1,inventory_truncated:false,
+  smart_monitoring:'enabled',filesystem_detection:'udev_metadata_read_only',mount_scope:'nexus_core_service_namespace',
+  unassigned_detection:'candidates_only_never_authorized',privileged_operations:false,
+  disks:[{name:'sda',sysfs_dev:'8:0',stable_id:null,identity_status:'duplicate_reported_id',identity_conflicts:['serial'],
+    wwid:'wwn-123',serial:'same-serial',model:'Example disk',vendor:'Example',capacity_bytes:1000000000000,
+    media:'ssd',read_only:false,removable:false,filesystem:'unknown',filesystem_uuid:null,mount_status:'unknown',mountpoints:[],partitions:[],
+    smart:{status:'unavailable',health:'unknown',temperature_c:null,reason:'identity_not_validated'},assignment:'unknown',eligible_for_pool:false}]};
 function loggedIn(me:Me=owner){
   vi.spyOn(api,'status').mockResolvedValue({setup_required:false,https:true,remote_access:false});
   vi.spyOn(api,'me').mockResolvedValue(me);
@@ -282,6 +290,35 @@ describe('connected Glass Console',()=>{
     expect(await screen.findByText('Not recommended for backup use')).toBeTruthy();
     expect(screen.getByText('below required free space')).toBeTruthy();
     expect(screen.queryByText('Backup configured')).toBeNull();
+  });
+  it('shows duplicate identity separately from unverified SMART health',async()=>{
+    loggedIn();vi.spyOn(api,'disks').mockResolvedValue(diskSample);render(<App/>);
+    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:'Drive Extender'}));
+    expect(await screen.findByText('Example disk')).toBeTruthy();
+    const article=screen.getByText('Example disk').closest('article') as HTMLElement;
+    expect(within(article).getByText('Duplicate ID')).toBeTruthy();
+    expect(within(article).getByText(/Duplicate serial reported/)).toBeTruthy();
+    expect(within(article).getByText('SMART unavailable')).toBeTruthy();
+    expect(within(article).queryByText('SMART reports passed')).toBeNull();
+    expect(within(screen.getByLabelText('Summary of displayed disks')).getByText('Identity conflicts')).toBeTruthy();
+    expect(within(article).getByText('same-serial')).toBeTruthy();
+  });
+  it('shows an incomplete inventory without suggesting IDs were verified',async()=>{
+    loggedIn();vi.spyOn(api,'disks').mockResolvedValue({...diskSample,inventory_truncated:true,
+      disks:[{...diskSample.disks[0],identity_status:'inventory_incomplete',identity_conflicts:[]}]});render(<App/>);
+    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:'Drive Extender'}));
+    expect(await screen.findByText(/Disk inventory is incomplete/)).toBeTruthy();
+    expect(screen.getByText('Inventory incomplete')).toBeTruthy();
+    expect(screen.queryByText('Reported · verify')).toBeNull();
+  });
+  it('does not invent inventory counts when the disk endpoint fails',async()=>{
+    loggedIn();vi.spyOn(api,'disks').mockRejectedValue(new ApiError(503,'disk_inventory_unavailable'));render(<App/>);
+    expect(await screen.findByText('Your server, clearly.')).toBeTruthy();
+    fireEvent.click(within(screen.getByRole('navigation',{name:'Main navigation'})).getByRole('button',{name:'Drive Extender'}));
+    expect(await screen.findByText(/Disk inventory is unavailable/)).toBeTruthy();
+    expect(screen.queryByLabelText('Summary of displayed disks')).toBeNull();
   });
   it('shows inactive SMB status without suggesting activation or verified access',async()=>{
     loggedIn();render(<App/>);
