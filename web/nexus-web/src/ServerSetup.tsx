@@ -1,0 +1,124 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { api, ApiError, type BackupTargets, type Me, type SetupAction, type SetupStatus } from './api';
+
+type Pending = {action:SetupAction;args:Record<string,string|number>;description:string};
+const advisory = new Set<SetupAction>(['network-review','backup-review','finish']);
+
+export default function ServerSetup({me,targets,onDashboard}: {me:Me;targets:BackupTargets|null;onDashboard:()=>void}) {
+  const [status,setStatus]=useState<SetupStatus|null>(null);
+  const [error,setError]=useState<string|null>(null);
+  const [pending,setPending]=useState<Pending|null>(null);
+  const [password,setPassword]=useState('');
+  const [sending,setSending]=useState(false);
+  const [hostname,setHostname]=useState('');
+  const [iface,setIface]=useState('');
+  const [mode,setMode]=useState('keep_current');
+  const [rdpUser,setRdpUser]=useState('');
+  const [mount,setMount]=useState('');
+  const [minimum,setMinimum]=useState(100);
+  const [section,setSection]=useState<'network'|'services'|'storage'|'review'>('network');
+  const refresh=useCallback(async()=>{
+    try {
+      const report=await api.setupStatus();
+      if(report.ok!==true || report.storage_approved!==false || report.client_login_verified!==false || report.progress.version!==1) throw Error('invalid status');
+      setStatus(report);setError(null);
+    } catch {setStatus(null);setError('Setup controller unavailable. No service or completion state is being inferred.');}
+  },[]);
+  useEffect(()=>{
+    if(me.role!=='owner')return;
+    void refresh();
+    const interval=window.setInterval(()=>void refresh(),2500);
+    return()=>window.clearInterval(interval);
+  },[refresh,me.role]);
+  const busy=sending||status?.progress.job?.state==='running';
+  function prepare(action:SetupAction,args:Pending['args'],description:string){
+    if(!status||busy)return;
+    setPassword('');setError(null);setPending({action,args,description});
+  }
+  async function submit(e:FormEvent<HTMLFormElement>){
+    e.preventDefault();
+    if(!pending||!status||busy)return;
+    setSending(true);setError(null);
+    try{
+      const response=await api.setupAction(me.csrf,pending.action,pending.args,advisory.has(pending.action)?'':password);
+      if(response.ok!==true)throw Error('refused');
+      setPending(null);
+      await refresh();
+    }catch(e){
+      setError(e instanceof ApiError&&e.status===403?'Request refused. Verify your owner password and session.':'Request refused or connection lost. Refresh observed status before retrying.');
+    }finally{setPassword('');setSending(false);}
+  }
+  if(me.role!=='owner')return <section className="tile"><h2>Access restricted</h2><p>Only the Nexus owner can configure this server.</p></section>;
+  const progress=status?.progress;
+  const job=progress?.job;
+  const rd=status?.rdp;
+  const smart=status?.smart;
+  const selected=iface||progress?.network_review?.interface||'';
+  const selectedMode=iface?mode:progress?.network_review?.mode||mode;
+  const existing=targets?.status==='available'?targets.mounts:[];
+  return <div className="content-stack server-setup">
+    <section className="tile setup-heading"><span className="eyebrow">GUIDED SERVER CONFIGURATION</span>
+      <h2>{progress?.finished?'Manage your Nexus':'Make Nexus yours.'}</h2>
+      <p>Configure your host, select optional services and review existing storage. Progress is saved on the server; you can close this page and resume later.</p>
+      <div className="setup-tabs" aria-label="Setup sections">
+        {(['network','services','storage','review'] as const).map((key,i)=><button key={key} type="button" aria-pressed={section===key} className={'btn '+(section===key?'btn-primary':'')} onClick={()=>setSection(key)}>{i+1}. {key==='network'?'Server & network':key==='services'?'Optional services':key==='storage'?'Storage review':'Finish'}</button>)}
+      </div>
+      <button className="text-action" onClick={()=>void refresh()}>Refresh observed status</button>
+    </section>
+    {error&&<div role="alert" className="error-note">{error}</div>}
+    {!status?<section className="tile"><h3>Waiting for the setup controller</h3><p>Run the Nexus Setup launcher once after upgrading to authorise the local controller. Existing owner credentials are preserved.</p></section>:<>
+    {job&&<section className="tile setup-job" aria-live="polite"><strong>Last action: {job.action.replaceAll('-',' ')} · {job.state}</strong><p>{job.message}</p>{job.state==='running'&&<progress aria-label="Setup action running"/>}</section>}
+    {section==='network'&&<>
+      <section className="tile"><h3>Server identity</h3><p>Observed hostname: <strong>{status.hostname}</strong></p>
+        <form className="field-form narrow-form" onSubmit={e=>{e.preventDefault();prepare('hostname',{name:hostname},'Change the server hostname to '+hostname+'. Existing IP addresses and routes are unchanged.');}}>
+          <label htmlFor="server-hostname">New hostname</label><input id="server-hostname" value={hostname} onChange={e=>setHostname(e.target.value)} placeholder={status.hostname} required maxLength={63}/>
+          <button className="btn btn-primary" disabled={!!busy}>Apply hostname</button>
+        </form><p className="small-muted">DNS or router hostname registration is not guaranteed. Continue using the verified HTTPS IP address.</p>
+      </section>
+      <section className="tile"><h3>Network interfaces</h3>
+        {!status.network.available?<p>Network observations unavailable.</p>:status.network.interfaces.length===0?<p>No non-loopback interfaces observed.</p>:<div className="setup-network-list">{status.network.interfaces.map(n=><div key={n.name}><strong>{n.name} · {n.state}</strong><span>{n.addresses.join(', ')||'No IPv4 address'}</span><small>Default gateway: {n.default_gateway||'Not observed'}</small></div>)}</div>}
+        <form className="field-form narrow-form" onSubmit={e=>{e.preventDefault();prepare('network-review',{interface:selected,mode:selectedMode},'Save a network preference. This does not apply IP, gateway or DNS changes.');}}>
+          <label htmlFor="setup-interface">Management interface for review</label><select id="setup-interface" value={selected} onChange={e=>{setIface(e.target.value);setMode(progress?.network_review?.mode||'keep_current');}} required><option value="">Choose observed interface</option>{status.network.interfaces.map(n=><option key={n.name} value={n.name}>{n.name}</option>)}</select>
+          <label htmlFor="setup-network-mode">Address configuration preference</label><select id="setup-network-mode" value={selectedMode} onChange={e=>{setIface(selected);setMode(e.target.value);}}><option value="keep_current">Keep current configuration</option><option value="dhcp_reservation">DHCP reservation (router)</option><option value="static_review">Static address — review only</option></select>
+          <button className="btn btn-primary" disabled={!!busy||!selected}>Save network preference</button>
+        </form>
+        {progress?.network_review&&<p className="small-muted">Saved: {progress.network_review.interface} · {progress.network_review.mode.replaceAll('_',' ')}. {progress.network_review.note}</p>}
+        <p className="small-muted">Live DHCP/static IP and route changes are not applied in this build; a rollback/reconnect mechanism is required first.</p>
+        <button className="btn btn-primary" onClick={()=>setSection('services')}>Next: optional services</button>
+      </section>
+    </>}
+    {section==='services'&&<>
+      <section className="tile"><h3>Remote Desktop (RDP)</h3>
+        <p>Observed state: <strong>{rd?.state.replaceAll('_',' ')}</strong> · systemd {rd?.unit.active}</p>
+        <p>Optional Debian 13 xrdp, Xorg and XFCE installation. Enable only an existing normal Debian account. Nexus owner credentials are separate.</p>
+        {rd?.state==='not_installed'&&<button className="btn btn-primary" disabled={!!busy} onClick={()=>prepare('rdp-install',{},'Install xrdp, xorgxrdp, XFCE and session dependencies from configured APT repositories, with RDP masked during installation. No package removals.')}>Install Remote Desktop</button>}
+        {rd?.state==='disabled'&&<form className="field-form narrow-form" onSubmit={e=>{e.preventDefault();prepare('rdp-enable',{user:rdpUser},'Allow the existing Debian account '+rdpUser+' to sign in over loopback RDP through SSH.');}}><label htmlFor="setup-rdp-user">Debian username</label><input id="setup-rdp-user" required maxLength={32} value={rdpUser} onChange={e=>setRdpUser(e.target.value)}/><button className="btn btn-primary" disabled={!!busy}>Enable Remote Desktop</button></form>}
+        {rd?.managed&&rd.state!=='disabled'&&<button className="btn" disabled={!!busy} onClick={()=>prepare('rdp-disable',{},'Stop and mask the managed RDP services. Existing accounts and files are retained.')}>Disable Remote Desktop</button>}
+        {rd?.state==='unmanaged'&&<p className="small-muted">Existing or partial RDP configuration requires local review; Nexus will not overwrite it.</p>}
+        {rd?.state==='active_loopback'&&<><p>Observed listener: {rd.listeners.join(', ')}</p><code>ssh -N -L 127.0.0.1:3389:127.0.0.1:3389 user@server</code><p className="small-muted">Connect your RDP client to 127.0.0.1:3389. Client authentication is not independently verified.</p>{rd.certificate_fingerprint&&<code>{rd.certificate_fingerprint}</code>}</>}
+      </section>
+      <section className="tile"><h3>Disk health monitoring</h3><p>SMART tools: {smart?.tools_installed?'Installed':'Not observed'} · Nexus timer: {smart?.timer.active}</p>
+        {!smart?.tools_installed?<button className="btn btn-primary" disabled={!!busy} onClick={()=>prepare('smart-install',{},'Install smartmontools without starting the distribution SMART service. No disk changes.')}>Install SMART tools</button>:<button className="btn btn-primary" disabled={!!busy||!['active','inactive'].includes(smart.timer.active)} onClick={()=>prepare(smart.timer.active==='active'?'smart-disable':'smart-enable',{},smart.timer.active==='active'?'Stop Nexus SMART sampling.':'Enable Nexus read-only SMART sampling. This may wake sleeping disks.')}>{smart.timer.active==='active'?'Disable SMART sampling':'Enable SMART sampling'}</button>}
+      </section>
+      <section className="tile"><h3>Backup and file sharing</h3><p>SMB, storage preparation and UrBackup remain separate experimental milestones. No share, repository or backup job is created by this wizard.</p><button className="btn btn-primary" onClick={()=>setSection('storage')}>Next: review storage</button></section>
+    </>}
+    {section==='storage'&&<section className="tile"><h3>Choose an existing backup destination for review</h3><p>Only currently observed mounts are offered. This is read-only; an independent disk and real restore must be verified separately.</p>
+      {existing.length===0?<p>No eligible observations available. You can skip this step and return later.</p>:<form className="field-form narrow-form" onSubmit={e=>{e.preventDefault();prepare('backup-review',{mount,minimum_gib:minimum},'Review current capacity and safety warnings for '+mount+'. No files or permissions are changed.');}}>
+        <label htmlFor="setup-mount">Observed mountpoint</label><select id="setup-mount" required value={mount} onChange={e=>setMount(e.target.value)}><option value="">Choose mountpoint</option>{existing.map((n,i)=><option key={n.mountpoint+'-'+i} value={n.mountpoint}>{n.mountpoint} · {n.filesystem} · {n.available_bytes===null?'Capacity unknown':Math.round(n.available_bytes/1073741824)+' GiB free'}</option>)}</select>
+        <label htmlFor="setup-capacity">Minimum free space (GiB)</label><input id="setup-capacity" type="number" min={1} max={100000} required value={minimum} onChange={e=>setMinimum(Number(e.target.value))}/>
+        <button className="btn btn-primary" disabled={!!busy||!existing.some(n=>n.mountpoint===mount)}>Review destination</button>
+      </form>}
+      {progress?.backup_review&&<div className="notice"><div><strong>Saved observation: {progress.backup_review.selected_mountpoint}</strong><p>{progress.backup_review.status.replaceAll('_',' ')} · {progress.backup_review.warnings.join(' · ')||'No preflight warning observed'}</p><p>Historical review only; never approved for automated backup.</p></div></div>}
+      <button className="btn btn-primary" onClick={()=>setSection('review')}>Next: finish</button>
+    </section>}
+    {section==='review'&&<section className="tile"><h3>Review setup</h3><p>Hostname: {status.hostname}</p><p>Network: {progress?.network_review?'Preference saved':'Not reviewed'}</p><p>Remote Desktop: {rd?.state.replaceAll('_',' ')}</p><p>SMART sampling: {smart?.timer.active}</p><p>Storage: {progress?.backup_review?'Observation saved — not approved':'Skipped — not configured'}</p><p>Finishing setup does not approve backup storage, activate SMB or mark any restore verified.</p>
+      {!progress?.finished&&<button className="btn btn-primary" disabled={!!busy} onClick={()=>prepare('finish',{},'Mark the first-run checklist finished. Optional steps may remain incomplete; nothing is automatically enabled.')}>Finish setup</button>}
+      <button className="btn" onClick={onDashboard}>Open Glass dashboard</button>
+    </section>}
+    </>}
+    {pending&&<section className="tile" aria-label="Confirm setup action"><h3>Confirm {pending.action.replaceAll('-',' ')}</h3><p>{pending.description}</p><form className="field-form narrow-form" onSubmit={submit}>
+      {!advisory.has(pending.action)&&<><label htmlFor="setup-owner-password">Confirm Nexus owner password</label><input id="setup-owner-password" type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/></>}
+      <button className="btn btn-primary" disabled={!!busy} type="submit">Confirm action</button><button className="btn" type="button" disabled={sending} onClick={()=>{setPending(null);setPassword('');}}>Cancel</button>
+    </form></section>}
+  </div>;
+}
