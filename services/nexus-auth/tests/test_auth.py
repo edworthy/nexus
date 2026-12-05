@@ -527,6 +527,58 @@ class HTTPAuthentication(unittest.TestCase):
         finally:
             auth._urbackup_start_last[0] = old
 
+    def test_owner_scoped_schedule_configuration_is_csrf_protected_and_readback_only(self):
+        route = '/api/v1/private/backup/urbackup/configure-schedule'
+        payload = {'username':'schedoperator','password':'ephemeral-secret',
+                   'client_id':31,'client_name':'DebianTest','client_os':'linux',
+                   'backup_mode':'files','schedule':'standard',
+                   'confirmation':'CONFIGURE LINUX FILE BACKUPS'}
+        service = {'package_status':'installed','service_status':'active',
+                   'local_web_port':{'status':'reachable_unverified'}}
+        result = {'api_version':'v1','source':'urbackup_client_settings_readback',
+                  'scope':'one_selected_client_schedule','data_simulated':False,
+                  'client_id':31,'client_name':'DebianTest','client_os':'linux',
+                  'backup_mode':'files','schedule':'standard',
+                  'policy_saved':True,'policy_readback_verified':True,
+                  'automatic_backups_active':False,'restore_verified':False,
+                  'backup_completed':False,'credentials_stored':False}
+        self.assertEqual(self.req('POST',route,payload)[0],401)
+        self.assertEqual(self.req('POST',route,payload,cookie=self.owner)[0],403)
+        self.assertEqual(self.req('GET',route,cookie=self.owner)[0],404)
+        for invalid in ({**payload,'backup_mode':'windows_image'},
+                        {**payload,'confirmation':'yes'},
+                        {**payload,'backupfolder':'/etc'},
+                        {**payload,'schedule':'every_second'}):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(self.req('POST',route,invalid,
+                    cookie=self.owner,csrf=self.csrf)[0],400)
+        with patch.object(auth,'core_urbackup_status',return_value=None), \
+             patch.object(auth,'urbackup_policy_save') as caller:
+            self.assertEqual(self.req('POST',route,payload,
+                cookie=self.owner,csrf=self.csrf)[0],503)
+            caller.assert_not_called()
+        old = auth._urbackup_policy_last[0]
+        auth._urbackup_policy_last[0] = 0
+        try:
+            with patch.object(auth,'core_urbackup_status',return_value=service), \
+                 patch.object(auth,'urbackup_policy_save',return_value=result) as caller:
+                status,body,headers=self.req('POST',route,payload,
+                    cookie=self.owner,csrf=self.csrf)
+                self.assertEqual(status,200)
+                self.assertIs(body['policy_readback_verified'],True)
+                self.assertIs(body['automatic_backups_active'],False)
+                self.assertIs(body['restore_verified'],False)
+                self.assertNotIn(payload['password'],json.dumps(body))
+                self.assertEqual(headers.get('Cache-Control'),'no-store')
+                caller.assert_called_once_with(
+                    'schedoperator','ephemeral-secret',31,'DebianTest',
+                    'linux','files','standard','CONFIGURE LINUX FILE BACKUPS')
+                self.assertEqual(self.req('POST',route,payload,
+                    cookie=self.owner,csrf=self.csrf)[0],429)
+                caller.assert_called_once()
+        finally:
+            auth._urbackup_policy_last[0] = old
+
     def test_confirmed_file_backup_is_owner_only_and_rate_limited(self):
         route='/api/v1/private/backup/urbackup/start-file'
         fields={'username':'backupoperator','password':'private-ephemeral-pass',
