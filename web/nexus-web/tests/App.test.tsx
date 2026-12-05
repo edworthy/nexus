@@ -43,6 +43,8 @@ const smbSample:SmbServiceStatus={
   api_version:'v1',source:'systemd_read_only',status:'inactive',enabled:false,
   privileged_actions:false,configured_shares:'unverified',firewall_verified:false,
   windows_linux_access_verified:false,backup_restore_verified:false,
+  staged_previews:{status:'empty',count:0,shares:[],preview_contents_read:false,
+    active:false,privileged_actions:false,note:'No inactive preview files are present.'},
   note:'Service state alone is not proof of safe SMB access'
 };
 const diskSample:DiskInventory={api_version:'v1',source:'linux_sysfs_read_only',scope:'nexus_host_block_devices_only',data_simulated:false,

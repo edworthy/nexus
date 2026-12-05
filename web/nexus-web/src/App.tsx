@@ -540,6 +540,8 @@ function SharedFoldersPage({smb,error,targets,targetsError,onOpenStorage}:{smb:S
   const shareValid=/^[A-Za-z][A-Za-z0-9_-]{2,31}$/.test(share)&&!reservedShares.has(share.toLowerCase());
   const userValid=/^[a-z][a-z0-9_-]{2,31}$/.test(username)&&!reservedUsers.has(username);
   const commandReady=review.status==='review_required'&&shareValid&&userValid&&review.minimumFreeGiB!==null;
+  const staged=smb?.staged_previews;
+  const stagedLabel=staged?.status==='empty'?'None observed':staged?.status==='present'?`${staged.count} inactive preview${staged.count===1?'':'s'}`:staged?.status==='unsafe'?'Unsafe state':'Unavailable';
   function createCommand(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
     if(!commandReady)return;
@@ -574,6 +576,7 @@ function SharedFoldersPage({smb,error,targets,targetsError,onOpenStorage}:{smb:S
     <div className="smb-summary-grid">
       <Tile className="smb-service-card"><div className="tile-title"><span><Icon name="network"/> Nexus SMB service</span><span className="tag">Read-only status</span></div>
         <div className="smb-service-state"><span className={'smb-state-mark '+(smb?.status==='active'?'active':smb?.status==='inactive'?'inactive':'unknown')}/><strong>{serviceLabel}</strong></div>
+        <div className="smb-stage-status" aria-live="polite"><div><small>Inactive staged previews</small><strong>{stagedLabel}</strong></div>{staged?.status==='present'&&<div className="smb-stage-names" aria-label="Observed staged share names">{staged.shares.map(name=><span className="tag" key={name}>{name}</span>)}</div>}<p className="small-muted">{staged?.note||'Staged preview status is unavailable.'} Names only: preview contents remain root-only and are not checked or activated.</p></div>
         <div className="smb-facts"><div><small>Enabled at boot</small><strong>{smb?.enabled===true?'Yes':smb?.enabled===false?'No':'Unavailable'}</strong></div><div><small>Shares</small><strong>Unverified</strong></div><div><small>Client access</small><strong>Not tested</strong></div><div><small>Firewall</small><strong>Not verified</strong></div></div>
         <p className="small-muted">Service state does not confirm share configuration or safe access. The console cannot create accounts, change permissions, or start or stop Samba.</p>
       </Tile>

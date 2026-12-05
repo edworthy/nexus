@@ -60,7 +60,10 @@ export type SmbServiceStatus = {
   status: 'active'|'inactive'|'unavailable'; enabled: boolean|null;
   privileged_actions: false; configured_shares: 'unverified';
   firewall_verified: false; windows_linux_access_verified: false;
-  backup_restore_verified: false; note: string;
+  backup_restore_verified: false;
+  staged_previews:{status:'empty'|'present'|'unavailable'|'unsafe';count:number|null;
+    shares:string[];preview_contents_read:false;active:false;privileged_actions:false;note:string};
+  note: string;
 };
 export type BackupTargets = {api_version:'v1';source:'linux_mountinfo_statvfs_read_only';
   scope:'nexus_host_local_mounts'; sampled_at:string;data_simulated:false;

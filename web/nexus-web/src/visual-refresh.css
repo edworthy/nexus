@@ -450,6 +450,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .smb-service-state strong { font-size:15px; }
 .smb-state-mark { width:9px; height:9px; border-radius:50%; background:#8496a8; }
 .smb-state-mark.active { background:#dfa444; }.smb-state-mark.inactive { background:#8496a8; }
+.smb-stage-status { display:grid; gap:6px; margin-top:8px; padding:8px 9px; border:1px solid var(--border); border-radius:8px; background:var(--pale); }
+.smb-stage-status>div:first-child { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.smb-stage-status small { color:var(--muted); font-size:9px; }
+.smb-stage-status strong { font-size:10px; }
+.smb-stage-status p { margin:0; font-size:9px; }
+.smb-stage-names { display:flex; flex-wrap:wrap; gap:4px; }
+.smb-stage-names .tag { font-size:8px; padding:3px 6px; }
 .smb-facts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px 12px; margin-top:11px; }
 .smb-facts>div { display:grid; gap:1px; padding:6px 0; border-top:1px solid var(--border); }
 .smb-facts small { color:var(--muted); font-size:9px; }
