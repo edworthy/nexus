@@ -12,6 +12,7 @@ trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 mkdir -p "$DEST" "$TMP/DEBIAN" "$TMP/usr/lib/nexus-auth" "$TMP/usr/bin" \
   "$TMP/lib/systemd/system" "$TMP/etc/nexus-auth" "$TMP/usr/share/doc/nexus-auth"
 install -m 0644 "$ROOT/src/nexus_auth.py" "$TMP/usr/lib/nexus-auth/nexus_auth.py"
+install -m 0644 "$ROOT/src/nexus_lan.py" "$TMP/usr/lib/nexus-auth/nexus_lan.py"
 install -m 0755 "$ROOT/src/nexus_auth_setup.py" "$TMP/usr/bin/nexus-auth-setup"
 cat > "$TMP/DEBIAN/control" <<EOF
 Package: nexus-auth
@@ -20,12 +21,12 @@ Section: admin
 Priority: optional
 Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
-Depends: python3 (>= 3.11), openssl, systemd, init-system-helpers
+Depends: python3 (>= 3.11), openssl, systemd, init-system-helpers, iproute2
 Recommends: nexus-core
 Description: Nexus local HTTPS owner enrolment and session gateway (pre-alpha)
  Provides first-run owner setup, password authentication, same-site sessions,
- CSRF defenses and owner/viewer roles. Listens only on loopback via HTTPS.
- Does not provide privileged actions or a public remote management console.
+ CSRF defenses and owner/viewer roles. Defaults to loopback HTTPS; separately approved private LAN access is optional.
+ Privileged setup requests require the optional Suite controller.
 EOF
 cat > "$TMP/etc/nexus-auth/config.json" <<'EOF'
 {
@@ -56,7 +57,7 @@ ProtectHome=yes
 ProtectControlGroups=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
-RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictAddressFamilies=AF_INET AF_UNIX AF_NETLINK
 RestrictSUIDSGID=yes
 LockPersonality=yes
 CapabilityBoundingSet=

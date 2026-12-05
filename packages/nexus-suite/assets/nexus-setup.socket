@@ -1,0 +1,14 @@
+[Unit]
+Description=Nexus owner-authorised setup controller socket
+
+[Socket]
+ListenStream=/run/nexus-setup.sock
+SocketUser=root
+SocketGroup=nexus-setup-client
+SocketMode=0660
+Accept=no
+RemoveOnStop=yes
+FlushPending=yes
+
+[Install]
+WantedBy=sockets.target

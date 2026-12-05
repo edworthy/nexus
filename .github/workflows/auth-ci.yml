@@ -11,21 +11,21 @@ jobs:
       - uses: actions/checkout@v4
       - name: Compile and run TLS, auth, roles and package unit tests
         run: |
-          python3 -m py_compile services/nexus-auth/src/nexus_auth.py services/nexus-auth/src/nexus_auth_setup.py
+          python3 -m py_compile services/nexus-auth/src/nexus_auth.py services/nexus-auth/src/nexus_auth_setup.py services/nexus-auth/src/nexus_lan.py
           python3 -m unittest discover -s services/nexus-auth/tests -v
       - name: Build and independently audit Debian DEB
         run: |
           mkdir -p "$RUNNER_TEMP/nexus-auth-build"
           services/nexus-auth/packaging/build-deb.sh "$RUNNER_TEMP/nexus-auth-build"
-          python3 installer/qa/package_audit.py "$RUNNER_TEMP/nexus-auth-build/nexus-auth_0.1.0-8_all.deb"
+          python3 installer/qa/package_audit.py "$RUNNER_TEMP/nexus-auth-build/nexus-auth_0.1.0-9_all.deb"
       - name: Verify repeatable package hash
         run: |
           mkdir -p "$RUNNER_TEMP/nexus-auth-rebuild"
           services/nexus-auth/packaging/build-deb.sh "$RUNNER_TEMP/nexus-auth-rebuild"
-          cmp "$RUNNER_TEMP/nexus-auth-build/nexus-auth_0.1.0-8_all.deb" "$RUNNER_TEMP/nexus-auth-rebuild/nexus-auth_0.1.0-8_all.deb"
+          cmp "$RUNNER_TEMP/nexus-auth-build/nexus-auth_0.1.0-9_all.deb" "$RUNNER_TEMP/nexus-auth-rebuild/nexus-auth_0.1.0-9_all.deb"
       - name: Upload Debian VM test package
         uses: actions/upload-artifact@v4
         with:
           name: nexus-auth-B006-prealpha
-          path: ${{ runner.temp }}/nexus-auth-build/nexus-auth_0.1.0-8_all.deb
+          path: ${{ runner.temp }}/nexus-auth-build/nexus-auth_0.1.0-9_all.deb
           if-no-files-found: error

@@ -89,3 +89,7 @@ Auth 0.1.0-3 adds exact allowlisted upstream reads for Core `/api/v1/metrics` an
 ## Alpha3-16 guided browser setup
 
 The root-only interactive command sudo nexus-auth-setup --browser waits for certificate-verified HTTPS readiness, prints the local URL and SHA-256 fingerprint, and shows a private one-time setup code only if no owner exists. It does not put the code in a URL or return it via a public API. Enter the code and owner credentials in Glass over verified loopback HTTPS (local browser or a trusted SSH tunnel). An expired unclaimed code can be renewed by rerunning the command. Existing owners are not reset; terminal enrolment remains available. Auth bind address, session and CSRF policy, and privileged-operation boundary are unchanged.
+
+## alpha3-17 private LAN management
+
+The Suite first-run launcher defaults to the unambiguous assigned private IPv4 address, with a distinct certificate and exact peer subnet / Host / Origin checks on HTTPS TCP/8768. The loopback recovery listener remains. Owner-only setup actions additionally require CSRF, explicit confirmation and password reauthentication for host changes; the fixed Unix-socket broker is opt-in and package-owned. No passwords are forwarded to it. See ../../docs/ALPHA3_17_LAN_SETUP.md. Live security and client acceptance pending.

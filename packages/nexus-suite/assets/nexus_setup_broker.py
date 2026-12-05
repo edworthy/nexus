@@ -1,0 +1,332 @@
+#!/usr/bin/python3 -I
+"""Nexus setup controller: fixed Unix socket, fixed actions, durable job journal.
+
+Only the running Auth service process may connect. Auth enforces the owner,
+same-origin, CSRF and password checks. No arbitrary commands or storage writes.
+"""
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import stat
+import struct
+import subprocess
+import tempfile
+import threading
+import time
+
+STATE = Path("/var/lib/nexus-setup")
+JOURNAL = STATE / "progress.json"
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+HOST = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
+USER = re.compile(r"[a-z_][a-z0-9_-]{0,31}\Z")
+IFACE = re.compile(r"[A-Za-z0-9_.:-]{1,15}\Z")
+ACTIONS = {"hostname": {"name"}, "network-review": {"interface", "mode"},
+           "backup-review": {"mount", "minimum_gib"}, "rdp-install": set(),
+           "rdp-enable": {"user"}, "rdp-disable": set(), "smart-install": set(),
+           "smart-enable": set(), "smart-disable": set(), "finish": set()}
+SMART = "nexus-disk-probe.timer"
+
+
+class Refused(ValueError):
+    pass
+
+
+def command(*argv, timeout=5):
+    return subprocess.run(argv, env=ENV, text=True, capture_output=True,
+                          check=True, timeout=timeout).stdout
+
+
+def mutate(*argv, timeout=60, env=None):
+    # No shell or user-selected executable. Output goes to the root service journal.
+    subprocess.run(argv, env=env or ENV, stdin=subprocess.DEVNULL,
+                   check=True, timeout=timeout)
+
+
+def system_state(unit):
+    try:
+        raw = command("/usr/bin/systemctl", "show", "-p", "LoadState", "-p",
+                      "ActiveState", "-p", "UnitFileState", unit, timeout=2)
+        data = dict(line.split("=", 1) for line in raw.splitlines() if "=" in line)
+        return {"load": data.get("LoadState", "unknown"), "active": data.get("ActiveState", "unknown"),
+                "enabled": data.get("UnitFileState", "unknown")}
+    except (OSError, subprocess.SubprocessError):
+        return {"load": "unknown", "active": "unknown", "enabled": "unknown"}
+
+
+def observe_network():
+    try:
+        rows = json.loads(command("/usr/bin/ip", "-j", "-4", "addr", "show", timeout=3))
+        routes = json.loads(command("/usr/bin/ip", "-j", "-4", "route", "show", "default", timeout=3))
+        interfaces = []
+        for row in rows:
+            name = row["ifname"]
+            if name == "lo" or not IFACE.fullmatch(name):
+                continue
+            addresses = [str(ipaddress.IPv4Interface(f"{a['local']}/{a['prefixlen']}"))
+                         for a in row.get("addr_info", []) if a.get("family") == "inet"]
+            interfaces.append({"name": name, "state": row.get("operstate", "UNKNOWN"),
+                               "addresses": addresses,
+                               "default_gateway": next((r.get("gateway") for r in routes if r.get("dev") == name), None)})
+        return {"available": True, "interfaces": interfaces[:64]}
+    except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
+        return {"available": False, "interfaces": []}
+
+
+def observe_rdp(busy=False):
+    unit = system_state("xrdp.service")
+    partial = Path("/var/lib/nexus-rdp").exists()
+    managed = Path("/var/lib/nexus-rdp/managed.json").is_file()
+    status = "busy" if busy else "unmanaged" if not managed and (partial or unit["load"] != "not-found") else "not_installed"
+    detail = {"state": status, "unit": unit, "managed": managed, "listeners": [],
+              "client_login_verified": False}
+    if managed and not busy:
+        try:
+            raw = json.loads(command("/usr/bin/nexus-rdp", "status", timeout=8))
+            detail["listeners"] = raw["listeners"]
+            if raw["loopback_listener_observed"] is True and unit["active"] == "active":
+                detail["state"] = "active_lan" if raw.get("lan_listener_observed") is True else "active_loopback"
+                detail["lan_address"] = raw.get("lan_address")
+                detail["lan_subnet"] = raw.get("lan_subnet")
+            elif not raw["listeners"] and unit["active"] == "inactive":
+                detail["state"] = "disabled"
+            else:
+                detail["state"] = "review_required"
+            cert = command("/usr/bin/openssl", "x509", "-in", "/etc/xrdp/nexus-rdp.crt",
+                           "-noout", "-fingerprint", "-sha256", timeout=2)
+            detail["certificate_fingerprint"] = cert.strip()
+        except (ValueError, KeyError, TypeError, OSError, subprocess.SubprocessError):
+            detail["state"] = "review_required"
+    return detail
+
+
+def validate_request(raw):
+    if not isinstance(raw, dict) or set(raw) != {"action", "arguments", "confirm"}:
+        raise Refused("invalid_request")
+    action, args, confirm = raw["action"], raw["arguments"], raw["confirm"]
+    if not isinstance(action, str) or not isinstance(args, dict) or not isinstance(confirm, str):
+        raise Refused("invalid_request")
+    if action == "status" and args == {} and confirm == "":
+        return action, args
+    if action not in ACTIONS or set(args) != ACTIONS[action] or confirm != action.upper():
+        raise Refused("invalid_action_or_confirmation")
+    if action == "hostname" and (not isinstance(args["name"], str) or not HOST.fullmatch(args["name"])):
+        raise Refused("invalid_hostname")
+    if action == "rdp-enable" and (not isinstance(args["user"], str) or not USER.fullmatch(args["user"])):
+        raise Refused("invalid_debian_username")
+    if action == "network-review":
+        if (not isinstance(args["mode"], str) or not isinstance(args["interface"], str) or not IFACE.fullmatch(args["interface"]) or
+                args["mode"] not in ("keep_current", "dhcp_reservation", "static_review")):
+            raise Refused("invalid_network_review")
+    if action == "backup-review":
+        mount = args["mount"]
+        if (not isinstance(mount, str) or len(mount) > 512 or
+                not mount.startswith(("/mnt/", "/media/", "/srv/")) or
+                os.path.normpath(mount) != mount or "\\" in mount or
+                any(ord(c) < 32 or ord(c) == 127 for c in mount) or
+                type(args["minimum_gib"]) is not int or not 1 <= args["minimum_gib"] <= 100000):
+            raise Refused("invalid_backup_review")
+    return action, args
+
+
+def verify_peer(conn):
+    pid, uid, _gid = struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+    if pid <= 1 or uid == 0:
+        return False
+    try:
+        active = command("/usr/bin/systemctl", "show", "-p", "MainPID", "--value",
+                         "nexus-auth.service", timeout=2).strip()
+        return active == str(pid) and Path(f"/proc/{pid}").stat().st_uid == uid
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def atomic_write(path, data):
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=".setup-")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            os.fchmod(file.fileno(), 0o600)
+            json.dump(data, file, separators=(",", ":"))
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(name, path)
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
+def default_progress():
+    return {"version": 1, "finished": False, "network_review": None,
+            "backup_review": None, "job": None}
+
+
+def load_progress(path=JOURNAL):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return default_progress()
+    with os.fdopen(fd, "r", encoding="utf-8") as f:
+        info = os.fstat(f.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077 or info.st_nlink != 1:
+            raise Refused("unsafe_setup_state")
+        data = json.loads(f.read(65537))
+    if (not isinstance(data, dict) or set(data) != set(default_progress()) or data["version"] != 1 or
+            type(data["finished"]) is not bool or (data["job"] is not None and
+            (not isinstance(data["job"], dict) or data["job"].get("state") not in {"running", "completed", "failed", "interrupted"}))):
+        raise Refused("invalid_setup_state")
+    if data["job"] and data["job"]["state"] == "running":
+        data["job"]["state"] = "interrupted"
+        data["job"]["message"] = "Controller stopped before completion. Inspect actual status before retrying."
+        atomic_write(path, data)
+    return data
+
+
+def smart_install():
+    if Path("/usr/sbin/smartctl").is_file():
+        return
+    # Never take over a pre-existing distribution daemon or existing masks.
+    units = ("smartmontools.service", "smartd.service")
+    if any(system_state(unit)["load"] != "not-found" for unit in units):
+        raise Refused("existing_smart_service_review_required")
+    mutate("/usr/bin/systemctl", "mask", *units)
+    env = {**ENV, "DEBIAN_FRONTEND": "noninteractive"}
+    mutate("/usr/bin/apt-get", "update", timeout=300, env=env)
+    mutate("/usr/bin/apt-get", "-s", "--no-remove", "--no-install-recommends", "install", "smartmontools",
+           timeout=60, env=env)
+    mutate("/usr/bin/apt-get", "-y", "--no-remove", "--no-install-recommends", "install", "smartmontools",
+           timeout=1800, env=env)
+    if not Path("/usr/sbin/smartctl").is_file() or any(system_state(unit)["active"] == "active" for unit in units):
+        raise Refused("smart_install_not_verified")
+
+
+def perform(action, args):
+    """Return only advisory progress fields. Host-changing commands are fixed."""
+    if action == "hostname":
+        mutate("/usr/bin/hostnamectl", "set-hostname", args["name"])
+        if socket.gethostname() != args["name"]:
+            raise Refused("hostname_not_verified")
+    elif action == "network-review":
+        observed = observe_network()
+        if not observed["available"] or args["interface"] not in {r["name"] for r in observed["interfaces"]}:
+            raise Refused("network_interface_unavailable")
+        return {"network_review": {**args, "applied": False,
+                                   "note": "Preference saved; host IP, DNS and routes unchanged."}}
+    elif action == "backup-review":
+        result = json.loads(command("/usr/bin/nexus-backup-targets", "--json", "--target",
+                                    args["mount"], "--minimum-free-gib", str(args["minimum_gib"]), timeout=12))
+        if (result.get("changes_performed") is not False or
+                result.get("eligible_for_automated_backup") is not False or
+                result.get("independent_physical_disk_verified") is not False or
+                result.get("selected_mountpoint") != args["mount"]):
+            raise Refused("invalid_backup_observation")
+        return {"backup_review": result}
+    elif action == "rdp-install":
+        mutate("/usr/bin/nexus-rdp", "install", "--noninteractive", "--confirm", "INSTALL NEXUS RDP", timeout=2400)
+    elif action == "rdp-enable":
+        mutate("/usr/bin/nexus-rdp", "enable", "--user", args["user"], "--confirm", "ENABLE NEXUS RDP")
+    elif action == "rdp-disable":
+        mutate("/usr/bin/nexus-rdp", "disable", "--confirm", "DISABLE NEXUS RDP")
+    elif action == "smart-install":
+        smart_install()
+    elif action == "smart-enable":
+        if not Path("/usr/sbin/smartctl").is_file():
+            raise Refused("smart_tools_not_installed")
+        mutate("/usr/bin/systemctl", "enable", "--now", SMART)
+        if system_state(SMART)["active"] != "active":
+            raise Refused("smart_timer_not_verified")
+    elif action == "smart-disable":
+        mutate("/usr/bin/systemctl", "disable", "--now", SMART)
+        mutate("/usr/bin/systemctl", "stop", "nexus-disk-probe.service")
+        if system_state(SMART)["active"] != "inactive":
+            raise Refused("smart_timer_not_verified")
+    elif action == "finish":
+        return {"finished": True}
+    else:
+        raise Refused("invalid_action")
+    return {}
+
+
+class Controller:
+    def __init__(self, path=JOURNAL):
+        self.path = path
+        self.lock = threading.Lock()
+        self.progress = load_progress(path)
+
+    def status(self):
+        with self.lock:
+            progress = json.loads(json.dumps(self.progress))
+        busy = progress["job"] is not None and progress["job"]["state"] == "running"
+        return {"ok": True, "progress": progress, "hostname": socket.gethostname(),
+                "network": observe_network(), "rdp": observe_rdp(busy),
+                "smart": {"tools_installed": Path("/usr/sbin/smartctl").is_file(),
+                          "timer": system_state(SMART)},
+                "storage_approved": False, "client_login_verified": False}
+
+    def submit(self, action, args):
+        if action == "status":
+            return self.status()
+        with self.lock:
+            if self.progress["job"] and self.progress["job"]["state"] == "running":
+                return {"ok": False, "error": "another_job_running"}
+            job = {"action": action, "state": "running", "started": int(time.time()),
+                   "message": "Action accepted; completion not yet verified."}
+            next_state = {**self.progress, "job": job}
+            atomic_write(self.path, next_state)
+            self.progress = next_state
+            threading.Thread(target=self.work, args=(action, args), daemon=True).start()
+            return {"ok": True, "job": dict(job)}
+
+    def work(self, action, args):
+        try:
+            updates = perform(action, args)
+            state, message = "completed", "Action completed; review observed status."
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            updates = {}
+            state, message = "failed", "Action refused or failed. Inspect actual status; see local service journal."
+        with self.lock:
+            next_state = {**self.progress, **updates,
+                          "job": {**self.progress["job"], "state": state, "message": message}}
+            atomic_write(self.path, next_state)
+            self.progress = next_state
+
+
+def main():
+    if os.geteuid() != 0 or os.environ.get("LISTEN_PID") != str(os.getpid()) or os.environ.get("LISTEN_FDS") != "1":
+        raise Refused("root systemd socket activation required")
+    info = STATE.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+        raise Refused("unsafe_setup_directory")
+    controller = Controller()
+    server = socket.socket(fileno=3)
+    if server.family != socket.AF_UNIX or server.getsockname() != "/run/nexus-setup.sock":
+        raise Refused("unexpected_setup_socket")
+    while True:
+        conn, _ = server.accept()
+        with conn:
+            conn.settimeout(3)
+            try:
+                if not verify_peer(conn):
+                    continue
+                with conn.makefile("rb") as stream:
+                    raw = stream.readline(8193)
+                if len(raw) > 8192 or not raw.endswith(b"\n"):
+                    continue
+                action, args = validate_request(json.loads(raw))
+                result = controller.submit(action, args)
+            except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+                result = {"ok": False, "error": "request_refused"}
+            try:
+                conn.sendall(json.dumps(result, separators=(",", ":")).encode() + b"\n")
+            except OSError:
+                pass
+
+
+if __name__ == "__main__":
+    main()
