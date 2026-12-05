@@ -47,6 +47,10 @@ REQUIRED_FILES = {
     "usr/bin/nexus-smbaccess",
     "usr/bin/nexus-smbrepo",
     "usr/bin/nexus-suite-setup",
+    "usr/bin/nexus-first-run",
+    "usr/bin/nexus-rdp",
+    "usr/lib/nexus-suite/nexus-rdp-session",
+    "usr/share/applications/nexus-first-run.desktop",
     "usr/bin/nexus-console",
     "usr/bin/nexus-auth-setup",
     "usr/share/nexus-web/index.html",
@@ -98,6 +102,10 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
     recommends = output("dpkg-deb", "-f", str(package), "Recommends").decode()
     if "firefox-esr | firefox" not in recommends:
         raise ValueError("Expected Debian ESR or Ubuntu Firefox recommendation")
+    suggests = output("dpkg-deb", "-f", str(package), "Suggests").decode()
+    for pkg in ("xrdp", "xorgxrdp", "xfce4", "dbus-x11", "xfonts-base"):
+        if pkg not in suggests or pkg in deps or pkg in recommends:
+            raise ValueError("RDP must remain explicitly opt-in: " + pkg)
     provides = output("dpkg-deb", "-f", str(package), "Provides").decode()
     if not all(name + " (= " in provides for name in EXPECTED_MODULES):
         raise ValueError("Missing versioned providers for modular Nexus upgrades")
@@ -140,6 +148,14 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
         raise ValueError("First-run setup must recover local read-only services after modular replacement")
     if data["usr/bin/nexus-suite-setup"][0].mode & 0o111 == 0:
         raise ValueError("Setup helper not executable")
+    for name in ("usr/bin/nexus-first-run", "usr/bin/nexus-rdp", "usr/lib/nexus-suite/nexus-rdp-session"):
+        if not data[name][0].mode & 0o111:
+            raise ValueError("Missing executable setup/RDP asset: " + name)
+    if "--browser" not in setup or "exec /usr/bin/nexus-auth-setup" not in setup:
+        raise ValueError("Missing browser enrollment path")
+    first_run = data["usr/bin/nexus-first-run"][1].decode()
+    if "sudo /usr/bin/nexus-suite-setup" not in first_run or "sudo /usr/bin/nexus-console" in first_run:
+        raise ValueError("First run must elevate only the setup command")
     launcher = data["usr/bin/nexus-console"][1].decode()
     if "https://127.0.0.1:8768/console/" not in launcher or "firefox-esr" not in launcher or "firefox" not in launcher:
         raise ValueError("Console launcher must choose Firefox ESR or Firefox")
@@ -173,7 +189,7 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
     if "try-restart nexus-auth.service" not in post:
         raise ValueError("Active Auth upgrade restart missing")
     for bad in ("deb-systemd-invoke start nexus-auth", "systemctl enable --now",
-                "start nexus-helper", "start nexus-disk-probe", "rm -rf",
+                "start nexus-helper", "start nexus-disk-probe", "nexus-rdp", "xrdp.service", "rm -rf",
                 "mkfs.", "wipefs", "parted "):
         if bad in post:
             raise ValueError("Unsafe automatic postinstall action: " + bad)
