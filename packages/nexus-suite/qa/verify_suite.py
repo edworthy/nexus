@@ -170,7 +170,7 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
         raise ValueError("First-run setup must recover local read-only services after modular replacement")
     if data["usr/bin/nexus-suite-setup"][0].mode & 0o111 == 0:
         raise ValueError("Setup helper not executable")
-    for name in ("usr/bin/nexus-first-run", "usr/bin/nexus-doctor", "usr/bin/nexus-gnome-rdp", "usr/bin/nexus-rdp", "usr/lib/nexus-suite/nexus-rdp-session"):
+    for name in ("usr/bin/nexus-first-run", "usr/bin/nexus-doctor", "usr/bin/nexus-power", "usr/bin/nexus-gnome-rdp", "usr/bin/nexus-rdp", "usr/lib/nexus-suite/nexus-rdp-session"):
         if not data[name][0].mode & 0o111:
             raise ValueError("Missing executable setup/RDP asset: " + name)
     if "--browser" not in setup or "exec /usr/bin/nexus-auth-setup" not in setup:
