@@ -62,6 +62,11 @@ _ub_clients = module_from_spec(_ub_clients_spec)
 _ub_clients_spec.loader.exec_module(_ub_clients)
 urbackup_client_lookup = _ub_clients.fetch_clients
 _urbackup_lookup_slots = threading.BoundedSemaphore(2)
+# B013: one confirmed start at a time. The cooldown also covers ambiguous
+# network outcomes, preventing repeated starts after a lost response.
+urbackup_start_full_file = _ub_clients.request_full_file_backup
+_urbackup_start_guard = threading.Lock()
+_urbackup_start_last = [0.0]
 
 
 class AuthError(ValueError):
@@ -884,6 +889,52 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
             supplied = self.headers.get('X-CSRF-Token', '')
             if not supplied or not hmac.compare_digest(supplied, user['csrf']):
                 return self.respond(403, {'error': 'csrf_denied'})
+            if path == '/api/v1/private/backup/urbackup/start-file':
+                # This is intentionally the only Nexus web backup-start action.
+                # Requires owner + CSRF (checked above), an exact typed
+                # confirmation, a local running provider and fresh credentials.
+                if user['role'] != 'owner':
+                    return self.respond(403, {'error': 'owner_required'})
+                expected = {'username', 'password', 'client_id', 'client_name', 'confirmation'}
+                if (set(payload) != expected or
+                        not all(isinstance(payload[k], str) for k in
+                                ('username', 'password', 'client_name', 'confirmation')) or
+                        type(payload['client_id']) is not int or
+                        not 0 < payload['client_id'] <= 2147483647 or
+                        payload['confirmation'] != 'START WINDOWS FILE BACKUP'):
+                    return self.respond(400, {'error': 'explicit_confirmation_required'})
+                observed = core_urbackup_status()
+                if (not isinstance(observed, dict) or
+                        observed.get('package_status') != 'installed' or
+                        observed.get('service_status') != 'active' or
+                        observed.get('local_web_port', {}).get('status') != 'reachable_unverified'):
+                    return self.respond(503, {'error': 'urbackup_local_service_unverified'})
+                if not _urbackup_start_guard.acquire(blocking=False):
+                    return self.respond(429, {'error': 'urbackup_start_busy'})
+                try:
+                    current = time.monotonic()
+                    if current - _urbackup_start_last[0] < 60:
+                        return self.respond(429, {'error': 'urbackup_start_cooldown'})
+                    # Once an attempted action leaves the Nexus process, an
+                    # HTTP timeout cannot prove it was rejected by UrBackup.
+                    _urbackup_start_last[0] = current
+                    try:
+                        result = urbackup_start_full_file(
+                            payload['username'], payload['password'],
+                            payload['client_id'], payload['client_name'],
+                            payload['confirmation'])
+                    except _ub_clients.ClientAuthenticationError:
+                        return self.respond(403, {'error': 'urbackup_login_denied'})
+                    except (_ub_clients.ClientStatusError, OSError, TimeoutError, ValueError):
+                        return self.respond(503, {'error': 'urbackup_start_unavailable'})
+                    # HTTP 202 means Nexus delivered a provider request,
+                    # never that the backup completed successfully.
+                    state = result.get('request_state') if isinstance(result, dict) else None
+                    if state not in ('accepted_unverified', 'rejected', 'outcome_unknown'):
+                        return self.respond(503, {'error': 'urbackup_start_unavailable'})
+                    return self.respond(409 if state == 'rejected' else 202, result)
+                finally:
+                    _urbackup_start_guard.release()
             if path == '/api/v1/private/backup/urbackup/clients':
                 # Explicit owner action. No passwords or UrBackup sessions saved.
                 if user['role'] != 'owner':

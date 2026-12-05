@@ -93,6 +93,76 @@ function loggedIn(me:Me=owner){
     {id:'storage',name:'Drive Extender',state:'not_integrated',description:'Not yet',actions_enabled:false,data_verified:false}
   ]});
 }
+describe('B013 owner-confirmed full-file backup start',()=>{
+  it('requires explicit confirmation and never calls a backup completed',async()=>{
+    loggedIn();
+    const now=Math.floor(Date.now()/1000);
+    const fresh:UrBackupClientsReply={...urbackupClients,observed_epoch:now,
+      client_count:1,clients:[{id:10,name:'Windows Test PC',online:true,
+        last_file_backup_epoch:null,last_image_backup_epoch:null,
+        file_status:'unknown',image_status:'unknown'}]};
+    vi.spyOn(api,'urbackupClients').mockResolvedValue(fresh);
+    const start=vi.spyOn(api,'urbackupStartFile').mockResolvedValue({
+      api_version:'v1',source:'urbackup_start_backup_api',
+      scope:'one_client_full_file_only',data_simulated:false,
+      client_id:10,client_name:'Windows Test PC',requested_type:'full_file',
+      request_state:'accepted_unverified',backup_completed:false,
+      restore_verified:false,credentials_stored:false,note:'Request only'});
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    fireEvent.change(await screen.findByLabelText('UrBackup status account'),
+      {target:{value:'observer'}});
+    fireEvent.change(screen.getByLabelText('UrBackup password (one-time)'),
+      {target:{value:'status-secret'}});
+    fireEvent.click(screen.getByRole('button',{name:'Read backup client status'}));
+    await screen.findByRole('option',{name:'Windows Test PC'});
+    fireEvent.change(screen.getByLabelText('Choose your Windows test computer (operator selected)'),
+      {target:{value:'10'}});
+    const button=screen.getByRole('button',{name:'Request full file backup'}) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('UrBackup backup-start account'),
+      {target:{value:'backupoperator'}});
+    fireEvent.change(screen.getByLabelText('Backup-start password (one-time)'),
+      {target:{value:'start-secret'}});
+    fireEvent.change(screen.getByLabelText('Type START WINDOWS FILE BACKUP to confirm'),
+      {target:{value:'START WINDOWS FILE BACKUP'}});
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    expect(await screen.findByText(/UrBackup accepted the full-file backup request/)).toBeTruthy();
+    expect(start).toHaveBeenCalledWith('test-csrf','backupoperator','start-secret',
+      10,'Windows Test PC','START WINDOWS FILE BACKUP');
+    expect((screen.getByLabelText('Backup-start password (one-time)') as HTMLInputElement).value).toBe('');
+    expect(screen.getByText(/Completion and restore remain unverified/)).toBeTruthy();
+    expect(button.disabled).toBe(true);
+    expect(screen.queryByText('Backup completed')).toBeNull();
+  });
+
+  it('does not start when client snapshot is stale or owner is unavailable',async()=>{
+    loggedIn();
+    const fresh:UrBackupClientsReply={...urbackupClients,
+      observed_epoch:Math.floor(Date.now()/1000)-700};
+    vi.spyOn(api,'urbackupClients').mockResolvedValue(fresh);
+    const start=vi.spyOn(api,'urbackupStartFile');
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    fireEvent.change(await screen.findByLabelText('UrBackup status account'),
+      {target:{value:'observer'}});
+    fireEvent.change(screen.getByLabelText('UrBackup password (one-time)'),
+      {target:{value:'status-secret'}});
+    fireEvent.click(screen.getByRole('button',{name:'Read backup client status'}));
+    await screen.findByRole('option',{name:'Laptop Alpha'});
+    fireEvent.change(screen.getByLabelText('Choose your Windows test computer (operator selected)'),
+      {target:{value:'1'}});
+    fireEvent.change(screen.getByLabelText('UrBackup backup-start account'),
+      {target:{value:'backupoperator'}});
+    fireEvent.change(screen.getByLabelText('Backup-start password (one-time)'),
+      {target:{value:'start-secret'}});
+    fireEvent.change(screen.getByLabelText('Type START WINDOWS FILE BACKUP to confirm'),
+      {target:{value:'START WINDOWS FILE BACKUP'}});
+    expect((screen.getByRole('button',{name:'Request full file backup'}) as HTMLButtonElement).disabled).toBe(true);
+    expect(start).not.toHaveBeenCalled();
+  });
+});
 describe('B013 Windows first file-backup guide',()=>{
   it('shows provider-reported file status for an explicitly selected test computer',async()=>{
     loggedIn();

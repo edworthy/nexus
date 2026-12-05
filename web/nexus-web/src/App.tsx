@@ -240,7 +240,7 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
         </div>)}</div>:<p className="small-muted">No clients were returned for this account.</p>}
         <p className="small-muted">These are status values reported by UrBackup, not independent verification of file integrity or restorability.</p>
       </div>}
-      <WindowsFirstBackup clients={clientStatus} server={report}/>
+      <WindowsFirstBackup clients={clientStatus} server={report} csrf={csrf}/>
     </div>:<p className="small-muted">Only a Nexus owner can request a one-time authenticated UrBackup client list.</p>}
   </Tile>;
 }

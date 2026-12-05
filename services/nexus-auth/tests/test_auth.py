@@ -359,6 +359,70 @@ class HTTPAuthentication(unittest.TestCase):
         finally:
             self.store.remove_viewer('StatusViewer')
 
+    def test_confirmed_file_backup_is_owner_only_and_rate_limited(self):
+        route='/api/v1/private/backup/urbackup/start-file'
+        fields={'username':'backupoperator','password':'private-ephemeral-pass',
+                'client_id':17,'client_name':'WindowsTest',
+                'confirmation':'START WINDOWS FILE BACKUP'}
+        observed={'package_status':'installed','service_status':'active',
+                  'local_web_port':{'status':'reachable_unverified'}}
+        reply={'api_version':'v1','source':'urbackup_start_backup_api',
+               'scope':'one_client_full_file_only','data_simulated':False,
+               'client_id':17,'client_name':'WindowsTest','requested_type':'full_file',
+               'request_state':'accepted_unverified','backup_completed':False,
+               'restore_verified':False,'credentials_stored':False,
+               'note':'Request submitted only'}
+        self.assertEqual(self.req('POST',route,fields)[0],401)
+        self.assertEqual(self.req('POST',route,fields,cookie=self.owner)[0],403)
+        self.assertEqual(self.req('POST',route,{**fields,'confirmation':'YES'},
+                                  cookie=self.owner,csrf=self.csrf)[0],400)
+        with patch.object(auth,'core_urbackup_status',return_value=None), \
+             patch.object(auth,'urbackup_start_full_file') as start:
+            self.assertEqual(self.req('POST',route,fields,
+                            cookie=self.owner,csrf=self.csrf)[0],503)
+            start.assert_not_called()
+        self.assertEqual(self.req('GET',route,cookie=self.owner)[0],404)
+        old_time=auth._urbackup_start_last[0]
+        auth._urbackup_start_last[0]=0
+        try:
+            with patch.object(auth,'core_urbackup_status',return_value=observed), \
+                 patch.object(auth,'urbackup_start_full_file',return_value=reply) as start:
+                code, body, headers=self.req('POST',route,fields,
+                                              cookie=self.owner,csrf=self.csrf)
+                self.assertEqual(code,202)
+                self.assertEqual(body['request_state'],'accepted_unverified')
+                self.assertIs(body['backup_completed'],False)
+                self.assertIs(body['restore_verified'],False)
+                self.assertNotIn(fields['password'],json.dumps(body))
+                self.assertEqual(headers.get('Cache-Control'),'no-store')
+                start.assert_called_once_with(
+                    'backupoperator','private-ephemeral-pass',17,
+                    'WindowsTest','START WINDOWS FILE BACKUP')
+                self.assertEqual(self.req('POST',route,fields,
+                                 cookie=self.owner,csrf=self.csrf)[0],429)
+                start.assert_called_once()
+        finally:
+            auth._urbackup_start_last[0]=old_time
+
+    def test_start_file_backup_rejects_viewer_before_provider(self):
+        route='/api/v1/private/backup/urbackup/start-file'
+        self.store.add_viewer('BackupViewer','backup-viewer-long-password-2026')
+        try:
+            status,_,headers=self.req('POST','/api/v1/auth/login',{
+                'username':'BackupViewer','password':'backup-viewer-long-password-2026'})
+            self.assertEqual(status,200)
+            viewer=headers['Set-Cookie'].split(';',1)[0]
+            _,me,_=self.req('GET','/api/v1/auth/me',cookie=viewer)
+            fields={'username':'operator','password':'private',
+                    'client_id':1,'client_name':'WindowsTest',
+                    'confirmation':'START WINDOWS FILE BACKUP'}
+            with patch.object(auth,'urbackup_start_full_file') as start:
+                self.assertEqual(self.req('POST',route,fields,
+                                 cookie=viewer,csrf=me['csrf'])[0],403)
+                start.assert_not_called()
+        finally:
+            self.store.remove_viewer('BackupViewer')
+
     def test_can_provision_viewer_but_not_owner(self):
         result=self.req('POST','/api/v1/admin/users',{'username':'ReadOnlyUser','password':'a-secure-viewer-password','role':'viewer'},cookie=self.owner,csrf=self.csrf)
         self.assertIn(result[0],(201,400))  # prior run may already have viewer

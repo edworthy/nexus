@@ -86,6 +86,20 @@ export type UrBackupClientsReply = {
     last_image_backup_epoch:number|null;file_status:'reported_ok'|'reported_not_ok'|'unknown';
     image_status:'reported_ok'|'reported_not_ok'|'unknown'}>;
 };
+export type UrBackupStartFileReply = {
+  api_version: 'v1';
+  source: 'urbackup_start_backup_api';
+  scope: 'one_client_full_file_only';
+  data_simulated: false;
+  client_id: number;
+  client_name: string;
+  requested_type: 'full_file';
+  request_state: 'accepted_unverified' | 'rejected' | 'outcome_unknown';
+  backup_completed: false;
+  restore_verified: false;
+  credentials_stored: false;
+  note: string;
+};
 export type BackupTargets = {api_version:'v1';source:'linux_mountinfo_statvfs_read_only';
   scope:'nexus_host_local_mounts'; sampled_at:string;data_simulated:false;
   status:'available'|'incomplete';candidate_count:number;repository_status:'not_configured';
@@ -180,6 +194,10 @@ export const api = {
   urbackupStatus: () => request<UrBackupStatus>('private/backup/urbackup'),
   urbackupClients: (csrf:string,username:string,password:string) =>
     request<UrBackupClientsReply>('private/backup/urbackup/clients','POST',{username,password},csrf),
+  urbackupStartFile: (csrf:string,username:string,password:string,client_id:number,
+                     client_name:string,confirmation:string) =>
+    request<UrBackupStartFileReply>('private/backup/urbackup/start-file','POST',
+      {username,password,client_id,client_name,confirmation},csrf),
   smbStatus: () => request<SmbServiceStatus>('private/smb/status'),
   diagnostics: () => request<RedactedDiagnostics>('private/diagnostics'),
   networkLive: () => request<NetworkLive>('private/network/live'),
