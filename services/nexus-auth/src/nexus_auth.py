@@ -11,6 +11,8 @@ from contextlib import closing
 import hashlib
 import hmac
 import http.client
+from importlib.util import module_from_spec, spec_from_file_location
+import ipaddress
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -349,7 +351,11 @@ class Store:
                 self._event(db, 'password_changed', user['username'], user['username'])
 
 
-def _certificate(directory):
+def _certificate(directory, lan_address=None):
+    if lan_address is not None:
+        lan_address = str(ipaddress.IPv4Address(lan_address))
+    subject = '/CN=' + (lan_address or 'localhost')
+    san = 'subjectAltName=IP:' + lan_address if lan_address else 'subjectAltName=DNS:localhost,IP:127.0.0.1'
     cert, key = directory / 'https.crt', directory / 'https.key'
     if cert.exists() != key.exists():
         raise AuthError('TLS key or certificate missing; refusing partial overwrite')
@@ -360,7 +366,7 @@ def _certificate(directory):
             process = subprocess.run([
             '/usr/bin/openssl', 'req', '-x509', '-newkey', 'rsa:3072', '-sha256', '-nodes',
             '-days', '365', '-keyout', str(key), '-out', str(cert),
-            '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1',
+            '-subj', subject, '-addext', san,
             ], capture_output=True, check=False, timeout=30)
         finally:
             os.umask(previous_umask)
@@ -375,6 +381,11 @@ def _certificate(directory):
                            check=False, timeout=10)
     if check.returncode:
         raise AuthError('Local TLS identity expired or invalid; administrator renewal required')
+    if lan_address is not None:
+        check = subprocess.run(['/usr/bin/openssl', 'x509', '-in', str(cert), '-noout', '-checkip', lan_address],
+                               capture_output=True, check=False, timeout=10)
+        if check.returncode:
+            raise AuthError('LAN certificate address mismatch')
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.options |= ssl.OP_NO_COMPRESSION
@@ -542,10 +553,54 @@ def core_smb_status():
         connection.close()
 
 
-def make_server(config, store, *, tls_context):
-    if config['bind_host'] != '127.0.0.1' or tls_context is None:
-        raise AuthError('Nexus Auth requires localhost HTTPS')
+def lan_module():
+    spec = spec_from_file_location('_nexus_lan_policy', Path(__file__).with_name('nexus_lan.py'))
+    if spec is None or spec.loader is None:
+        raise AuthError('LAN policy module missing')
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def broker_request(payload):
+    """Fixed Unix socket only; never forward HTTP URLs, headers or credentials."""
+    raw = json.dumps(payload, separators=(',', ':')).encode() + b'\n'
+    if len(raw) > 8192:
+        raise AuthError('setup_request_too_large')
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(8)
+        conn.connect('/run/nexus-setup.sock')
+        conn.sendall(raw)
+        with conn.makefile('rb') as reply:
+            data = reply.readline(65537)
+    if len(data) > 65536 or not data.endswith(b'\n'):
+        raise AuthError('setup_reply_invalid')
+    result = json.loads(data)
+    if not isinstance(result, dict) or type(result.get('ok')) is not bool:
+        raise AuthError('setup_reply_invalid')
+    return result
+
+
+def make_server(config, store, *, tls_context, lan_policy=None):
+    host = config['bind_host']
+    if tls_context is None or (lan_policy is None and host != '127.0.0.1') or (
+            lan_policy is not None and host != lan_policy.get('address')):
+        raise AuthError('Nexus Auth requires an explicitly approved HTTPS address')
     port = config['bind_port']
+    if lan_policy is not None:
+        policy_module = lan_module()
+        if not policy_module.peer_allowed(lan_policy, host):
+            raise AuthError('Invalid private LAN listener')
+
+    def allowed_peer(peer):
+        if lan_policy is None:
+            return peer == '127.0.0.1'
+        if not policy_module.peer_allowed(lan_policy, peer):
+            return False
+        try:
+            return policy_module.read_policy() == lan_policy
+        except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+            return False
 
     class Handler(BaseHTTPRequestHandler):
         server_version = 'NexusAuth/' + VERSION
@@ -692,6 +747,20 @@ def make_server(config, store, *, tls_context):
                 except AuthError:
                     return self.respond(403, {'error': 'password_change_denied'})
                 return self.respond(200, {'status': 'password_updated'}, clear_cookie=True)
+            if path == '/api/v1/admin/setup/action':
+                if user['role'] != 'owner':
+                    return self.respond(403, {'error': 'owner_required'})
+                origin = self.headers.get('Origin', '')
+                if origin != 'https://' + self.headers.get('Host', ''):
+                    return self.respond(403, {'error': 'invalid_origin'})
+                if set(payload) != {'action', 'arguments', 'confirm'}:
+                    return self.respond(400, {'error': 'invalid_fields'})
+                try:
+                    result = broker_request({'action': payload['action'], 'arguments': payload['arguments'],
+                                             'confirm': payload['confirm']})
+                    return self.respond(202 if result['ok'] else 409, result)
+                except (OSError, ValueError, TypeError):
+                    return self.respond(503, {'error': 'setup_controller_unavailable'})
             if path == '/api/v1/admin/users':
                 if user['role'] != 'owner':
                     return self.respond(403, {'error': 'owner_required'})
@@ -716,11 +785,17 @@ def make_server(config, store, *, tls_context):
 
         def dispatch(self, method, *, head=False):
             host = self.headers.get('Host', '')
-            allowed = {'localhost', '127.0.0.1', f'localhost:{port}', f'127.0.0.1:{port}'}
+            if not allowed_peer(self.client_address[0]):
+                return self.respond(403, {'error': 'invalid_peer'}, head=head)
+            allowed = ({'localhost', '127.0.0.1', f'localhost:{port}', f'127.0.0.1:{port}'}
+                       if lan_policy is None else {f'{lan_policy["address"]}:{port}'})
             if host not in allowed:
                 return self.respond(403, {'error': 'invalid_host'}, head=head)
             origin = self.headers.get('Origin')
-            if origin and origin not in {f'https://localhost:{port}', f'https://127.0.0.1:{port}'}:
+            allowed_origins = ({f'https://localhost:{port}', f'https://127.0.0.1:{port}'}
+                               if lan_policy is None else {f'https://{lan_policy["address"]}:{port}'})
+            if ((origin and origin not in allowed_origins) or
+                    (lan_policy is not None and method == 'POST' and origin not in allowed_origins)):
                 return self.respond(403, {'error': 'invalid_origin'}, head=head)
             location = urlsplit(self.path)
             if location.query or location.fragment or '%2f' in self.path.lower() or '%5c' in self.path.lower():
@@ -738,12 +813,20 @@ def make_server(config, store, *, tls_context):
                 if not store.healthy():
                     return self.respond(503, {'error': 'state_unavailable'}, head=head)
                 if path == '/api/v1/auth/status':
-                    return self.respond(200, {'setup_required': store.setup_status(), 'https': True, 'remote_access': False}, head=head)
+                    return self.respond(200, {'setup_required': store.setup_status(), 'https': True, 'remote_access': lan_policy is not None}, head=head)
                 user, _ = self.session()
                 if not user:
                     return self.respond(401, {'error': 'authentication_required'}, head=head)
                 if path == '/api/v1/auth/me':
                     return self.respond(200, {'username': user['username'], 'role': user['role'], 'csrf': user['csrf'], 'expires': user['expires']}, head=head)
+                if path == '/api/v1/admin/setup/status':
+                    if user['role'] != 'owner':
+                        return self.respond(403, {'error': 'owner_required'}, head=head)
+                    try:
+                        result = broker_request({'action': 'status', 'arguments': {}, 'confirm': ''})
+                        return self.respond(200 if result['ok'] else 503, result, head=head)
+                    except (OSError, ValueError, TypeError):
+                        return self.respond(503, {'error': 'setup_controller_unavailable'}, head=head)
                 if path == '/api/v1/admin/users':
                     return self.respond(200, {'users': store.list_users()}, head=head) if user['role'] == 'owner' else self.respond(403, {'error': 'owner_required'}, head=head)
                 if path == '/api/v1/admin/audit':
@@ -800,10 +883,23 @@ def make_server(config, store, *, tls_context):
         do_PATCH = do_PUT
         do_DELETE = do_PUT
 
-    server = ThreadingHTTPServer((config['bind_host'], port), Handler)
-    server.daemon_threads = True
-    server.socket = tls_context.wrap_socket(server.socket, server_side=True)
-    return server
+    class SecureServer(ThreadingHTTPServer):
+        daemon_threads = True
+
+        def verify_request(self, request, client_address):
+            return (client_address[0] == '127.0.0.1' if lan_policy is None
+                    else policy_module.peer_allowed(lan_policy, client_address[0]))
+
+        def process_request_thread(self, request, client_address):
+            request.settimeout(10)
+            try:
+                connection = tls_context.wrap_socket(request, server_side=True)
+            except (OSError, ssl.SSLError):
+                self.shutdown_request(request)
+                return
+            super().process_request_thread(connection, client_address)
+
+    return SecureServer((config['bind_host'], port), Handler)
 
 
 def main(argv=None):
@@ -817,18 +913,32 @@ def main(argv=None):
         tls = _certificate(state.dir)
         server = make_server(cfg, state, tls_context=tls)
         logging.basicConfig(level=logging.INFO, format='%(levelname)s %(message)s')
-        LOG.info('Nexus Auth local HTTPS on 127.0.0.1:%d. Root-readable setup.token only; no WAN, no helper calls.', cfg['bind_port'])
+        LOG.info('Nexus Auth loopback HTTPS on port %d.', cfg['bind_port'])
+        servers = [server]
+        try:
+            policy = lan_module().read_policy()
+            if policy:
+                lan_dir = private_dir(state.dir / ('lan-' + policy['address']))
+                lan_tls = _certificate(lan_dir, policy['address'])
+                servers.append(make_server({**cfg, 'bind_host': policy['address']}, state,
+                                           tls_context=lan_tls, lan_policy=policy))
+                LOG.info('Explicit private LAN HTTPS listener active.')
+        except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError, ssl.SSLError):
+            LOG.warning('LAN listener refused; local console remains available.')
         stop = threading.Event()
         signal.signal(signal.SIGTERM, lambda *_: stop.set())
         signal.signal(signal.SIGINT, lambda *_: stop.set())
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
+        threads = [threading.Thread(target=item.serve_forever, daemon=True) for item in servers]
+        for thread in threads:
+            thread.start()
         try:
             stop.wait()
         finally:
-            server.shutdown()
-            server.server_close()
-            thread.join(timeout=2)
+            for item in servers:
+                item.shutdown()
+                item.server_close()
+            for thread in threads:
+                thread.join(timeout=2)
         return 0
     except (ValueError, OSError, sqlite3.Error, subprocess.SubprocessError, ssl.SSLError) as exc:
         LOG.error('Nexus Auth startup error: %s', exc)
