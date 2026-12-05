@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import socket
 import subprocess
 from typing import Callable
 
@@ -65,6 +66,22 @@ def _unit_status(unit: str, run: Callable = _run) -> dict | None:
                        False if enabled_state == "disabled" else None}
 
 
+def probe_local_web_port(connect: Callable = socket.create_connection) -> str:
+    """Probe only UrBackup's default localhost HTTP port, not the HTTP content.
+
+    A TCP listener might belong to another process. Reachability is never
+    proof of service identity, authentication, client or backup success.
+    """
+    try:
+        connection = connect(("127.0.0.1", 55414), timeout=0.4)
+    except (OSError, TimeoutError):
+        return "not_reachable"
+    try:
+        return "reachable_unverified"
+    finally:
+        connection.close()
+
+
 def sample(run: Callable = _run) -> dict:
     """Observe service prerequisites; never imply a configured backup repository."""
     installed = _package_status(run)
@@ -84,6 +101,8 @@ def sample(run: Callable = _run) -> dict:
         service_status = "unavailable"
     else:
         service_status = "not_found"
+    web = (probe_local_web_port() if service_status == "active" and installed == "installed"
+           else "not_checked")
     active = (True if service_status == "active" else
               False if service_status in ("inactive", "failed", "activating", "deactivating") else None)
     return {
@@ -97,6 +116,12 @@ def sample(run: Callable = _run) -> dict:
         "service_status": service_status,
         "service_active": active,
         "service_enabled": selected["enabled"] if selected else None,
+        "local_web_port": {
+            "host": "127.0.0.1", "port": 55414,
+            "status": web, "transport": "tcp_connect_only",
+            "service_identity_verified": False,
+            "client_status_read": False,
+        },
         "backup_engine_integrated": False,
         "backup_repository_verified": False,
         "client_backups_verified": False,

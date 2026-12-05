@@ -72,6 +72,7 @@ export type UrBackupStatus = {
   service_unit: 'urbackupsrv.service'|'urbackup-server.service'|null;
   service_status: 'active'|'inactive'|'failed'|'activating'|'deactivating'|'not_found'|'unavailable'|'ambiguous';
   service_active: boolean|null; service_enabled: boolean|null;
+  local_web_port: {host:'127.0.0.1';port:55414;status:'not_checked'|'not_reachable'|'reachable_unverified';transport:'tcp_connect_only';service_identity_verified:false;client_status_read:false};
   backup_engine_integrated: false; backup_repository_verified: false;
   client_backups_verified: false; restore_verified: false; privileged_actions: false;
   note: string;

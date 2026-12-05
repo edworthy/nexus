@@ -51,7 +51,10 @@ const urbackupSample:UrBackupStatus={
   api_version:'v1',source:'local_dpkg_systemd_read_only',scope:'nexus_host_only',
   data_simulated:false,package:'urbackup-server',package_status:'installed',
   service_unit:'urbackupsrv.service',service_status:'active',service_active:true,
-  service_enabled:null,backup_engine_integrated:false,backup_repository_verified:false,
+  service_enabled:null,local_web_port:{host:'127.0.0.1',port:55414,
+    status:'reachable_unverified',transport:'tcp_connect_only',
+    service_identity_verified:false,client_status_read:false},
+    backup_engine_integrated:false,backup_repository_verified:false,
   client_backups_verified:false,restore_verified:false,privileged_actions:false,
   note:'Local package and unit observations only.'
 };
@@ -88,6 +91,7 @@ describe('B012 UrBackup observation panel',()=>{
     expect(await screen.findByText('UrBackup server detection')).toBeTruthy();
     expect(await screen.findByText('Installed (observed)')).toBeTruthy();
     expect(screen.getByText('Running (observed)')).toBeTruthy();
+    expect(screen.getByText('Reachable (identity unverified)')).toBeTruthy();
     expect(screen.getByText(/No backup configuration, clients or completed restores have been verified/)).toBeTruthy();
     expect(screen.queryByText('Backups complete')).toBeNull();
   });

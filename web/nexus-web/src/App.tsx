@@ -158,7 +158,13 @@ function UrBackupDiscoveryPanel() {
         observation.backup_engine_integrated===false &&
         observation.backup_repository_verified===false &&
         observation.client_backups_verified===false &&
-        observation.restore_verified===false && observation.privileged_actions===false;
+        observation.restore_verified===false && observation.privileged_actions===false &&
+        observation.local_web_port?.host==='127.0.0.1' &&
+        observation.local_web_port.port===55414 &&
+        observation.local_web_port.service_identity_verified===false &&
+        observation.local_web_port.client_status_read===false &&
+        observation.local_web_port.transport==='tcp_connect_only' &&
+        ['not_checked','not_reachable','reachable_unverified'].includes(observation.local_web_port.status);
       setReport(valid?observation:null);setError(!valid);
     }).catch(()=>{if(live){setReport(null);setError(true);}});
     return()=>{live=false;};
@@ -177,7 +183,9 @@ function UrBackupDiscoveryPanel() {
         <div><small>Server package</small><strong>{packageLabel}</strong></div>
         <div><small>Service</small><strong>{serviceLabel}</strong></div>
         <div><small>Unit</small><strong>{report.service_unit||'Not verified'}</strong></div>
+        <div><small>Local web port 55414</small><strong>{report.local_web_port?.status==='reachable_unverified'?'Reachable (identity unverified)':report.local_web_port?.status==='not_reachable'?'Not reachable':'Not checked'}</strong></div>
       </div>}
+    <p className="small-muted">Port 55414 is probed only on the Nexus server itself. Another process could own that port, and this check does not identify UrBackup or read client data.</p>
     <p className="small-muted">Even if a service is running, it does not establish a usable backup repository, client backups, access control or restore capability. Nexus has not modified or started UrBackup.</p>
   </Tile>;
 }

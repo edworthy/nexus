@@ -554,7 +554,7 @@ def core_urbackup_status():
                     'package_status', 'service_unit', 'service_status',
                     'service_active', 'service_enabled', 'backup_engine_integrated',
                     'backup_repository_verified', 'client_backups_verified',
-                    'restore_verified', 'privileged_actions', 'note'}
+                    'restore_verified', 'privileged_actions', 'note', 'local_web_port'}
         known_states = ('active', 'inactive', 'failed', 'activating', 'deactivating')
         unknown_states = ('not_found', 'unavailable', 'ambiguous')
         if (not isinstance(result, dict) or set(result) != expected or
@@ -583,6 +583,21 @@ def core_urbackup_status():
                 raise ValueError('Inconsistent UrBackup service state')
         elif unit is not None or active is not None or enabled is not None:
             raise ValueError('Uncertain UrBackup service was presented as verified')
+        web = result.get('local_web_port')
+        if (not isinstance(web, dict) or
+                set(web) != {'host', 'port', 'status', 'transport',
+                             'service_identity_verified', 'client_status_read'} or
+                web.get('host') != '127.0.0.1' or type(web.get('port')) is not int or
+                web['port'] != 55414 or
+                web.get('status') not in ('not_checked', 'not_reachable', 'reachable_unverified') or
+                web.get('transport') != 'tcp_connect_only' or
+                web.get('service_identity_verified') is not False or
+                web.get('client_status_read') is not False or
+                ((service != 'active' or result['package_status'] != 'installed')
+                 and web['status'] != 'not_checked') or
+                (service == 'active' and result['package_status'] == 'installed'
+                 and web['status'] == 'not_checked')):
+            raise ValueError('Untrusted UrBackup web reachability report')
         return result
     except (OSError, TimeoutError, ValueError, ConnectionError, json.JSONDecodeError):
         return None
