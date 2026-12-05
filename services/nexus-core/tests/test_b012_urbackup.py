@@ -25,7 +25,7 @@ def fixture(package="installed", units=None):
         if unit not in units:
             return None
         load, active, enabled = units[unit]
-        return 0, f"LoadState={load}\\nActiveState={active}\\nUnitFileState={enabled}\\n"
+        return 0, f"LoadState={load}\nActiveState={active}\nUnitFileState={enabled}\n"
     return run, seen
 
 
@@ -73,8 +73,8 @@ class DiscoveryTests(unittest.TestCase):
         self.assertIsNone(result["service_active"])
 
     def test_malformed_systemd_output_not_trusted(self):
-        self.assertIsNone(mod._unit_status("urbackupsrv.service", lambda _: (0, "ActiveState=active\\n")))
-        self.assertIsNone(mod._unit_status("urbackupsrv.service", lambda _: (0, "LoadState=masked\\nActiveState=active\\n")))
+        self.assertIsNone(mod._unit_status("urbackupsrv.service", lambda _: (0, "ActiveState=active\n")))
+        self.assertIsNone(mod._unit_status("urbackupsrv.service", lambda _: (0, "LoadState=masked\nActiveState=active\n")))
 
     def test_no_shell_or_network_actions(self):
         class Output:
