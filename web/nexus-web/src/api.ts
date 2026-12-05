@@ -1,6 +1,6 @@
 /** B007: typed same-origin-only API. Never holds or logs the HttpOnly cookie. */
 export type Role = 'owner' | 'viewer';
-export type AuthStatus = { setup_required: boolean; https: boolean; remote_access: false };
+export type AuthStatus = { setup_required: boolean; https: boolean; remote_access: boolean };
 export type Me = { username: string; role: Role; csrf: string; expires: number };
 export type Capability = { id: string; name: string; state: string; description: string;
   actions_enabled: boolean; data_verified: boolean };
@@ -60,6 +60,16 @@ export type RedactedDiagnostics = { format: 'nexus-redacted-support-bundle-v1'; 
   contains_network_identifiers: false; telemetry: HostTelemetry; generated_at: string };
 
 
+export type SetupAction = 'hostname'|'network-review'|'backup-review'|'rdp-install'|'rdp-enable'|'rdp-disable'|'smart-install'|'smart-enable'|'smart-disable'|'finish';
+export type SetupJob = {action:SetupAction;state:'running'|'completed'|'failed'|'interrupted';started:number;message:string};
+export type UnitState = {load:string;active:string;enabled:string};
+export type SetupStatus = {ok:true;hostname:string;
+  progress:{version:1;finished:boolean;network_review:{interface:string;mode:string;applied:false;note:string}|null;
+    backup_review:{selected_mountpoint:string;minimum_free_gib:number;observed_available_bytes:number|null;status:string;warnings:string[];changes_performed:false;eligible_for_automated_backup:false}|null;job:SetupJob|null};
+  network:{available:boolean;interfaces:{name:string;state:string;addresses:string[];default_gateway:string|null}[]};
+  rdp:{state:'busy'|'unmanaged'|'not_installed'|'disabled'|'active_loopback'|'active_lan'|'review_required';managed:boolean;unit:UnitState;listeners:string[];client_login_verified:false;certificate_fingerprint?:string;lan_address?:string|null;lan_subnet?:string|null};
+  smart:{tools_installed:boolean;timer:UnitState};storage_approved:false;client_login_verified:false};
+
 export class ApiError extends Error {
   constructor(public readonly status: number, public readonly code: string) {
     super(status === 0 ? 'Connection to the local HTTPS service failed' : `${code} (${status})`);
@@ -92,6 +102,9 @@ async function request<T>(path: string, method: 'GET' | 'POST' = 'GET', body?: o
 export const api = {
   status: () => request<AuthStatus>('auth/status'),
   me: () => request<Me>('auth/me'),
+  setupStatus: () => request<SetupStatus>('admin/setup/status'),
+  setupAction: (csrf:string, action:SetupAction, args:Record<string,string|number>, current_password:string) =>
+    request<{ok:true;job:SetupJob}>('admin/setup/action','POST',{action,arguments:args,confirm:action.toUpperCase(),current_password},csrf),
   enroll: (username: string, password: string, bootstrap: string) => request<{ status: string }>('auth/enroll', 'POST', { username, password, bootstrap }),
   login: (username: string, password: string) => request<{ status: string }>('auth/login', 'POST', { username, password }),
   logout: (csrf: string) => request<{ status: string }>('auth/logout', 'POST', {}, csrf),

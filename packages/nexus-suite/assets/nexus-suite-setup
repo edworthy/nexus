@@ -1,12 +1,14 @@
 #!/bin/sh
 # Operator-initiated one-time local owner enrollment.
 set -eu
+MODE=--browser
 case "${1:-}" in
-    "") MODE=--browser ;;
-    --terminal) MODE= ;;
-    *) echo "Usage: sudo nexus-suite-setup [--terminal]" >&2; exit 2 ;;
+    "") ;;
+    --terminal) [ "$#" -eq 1 ] || exit 2; MODE= ;;
+    --local-only) [ "$#" -eq 1 ] || exit 2 ;;
+    --lan) [ "$#" -eq 2 ] || exit 2 ;;
+    *) echo "Usage: sudo nexus-suite-setup [--terminal | --local-only | --lan IP]" >&2; exit 2 ;;
 esac
-[ "$#" -le 1 ] || exit 2
 [ -t 0 ] && [ -t 1 ] || { echo "Use an interactive trusted terminal." >&2; exit 2; }
 if [ "$(id -u)" -ne 0 ]; then
     echo 'Run: sudo nexus-suite-setup' >&2
@@ -25,7 +27,14 @@ fi
 # Never start the root helper or the SMART sampling timer.
 systemctl unmask nexus-core.service nexus-recovery.service
 systemctl enable --now nexus-core.service nexus-recovery.service
+if [ "$MODE" = "--browser" ]; then
+    /usr/bin/python3 -I /usr/lib/nexus-auth/nexus_lan.py "$@"
+fi
+getent group nexus-setup-client >/dev/null || /usr/sbin/groupadd --system nexus-setup-client
+systemctl daemon-reload
+systemctl enable --now nexus-setup.socket
 systemctl enable --now nexus-auth.service
+systemctl restart nexus-auth.service
 if [ "$MODE" = "--browser" ]; then
     exec /usr/bin/nexus-auth-setup --browser
 fi

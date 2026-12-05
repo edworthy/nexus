@@ -154,7 +154,7 @@ def audit_package(path):
             raise ValueError('Recovery listeners must remain loopback-only by default')
     if name == 'nexus-auth':
         required = ('lib/systemd/system/nexus-auth.service', 'usr/lib/nexus-auth/nexus_auth.py',
-                    'usr/bin/nexus-auth-setup')
+                    'usr/bin/nexus-auth-setup', 'usr/lib/nexus-auth/nexus_lan.py')
         if any(path not in data for path in required):
             raise ValueError('Missing Auth service files')
         config = json.loads(data['etc/nexus-auth/config.json'][1])

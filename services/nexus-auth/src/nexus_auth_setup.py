@@ -3,6 +3,8 @@
 import argparse
 import getpass
 import hashlib
+import ipaddress
+from importlib.util import module_from_spec, spec_from_file_location
 import json
 import os
 from pathlib import Path
@@ -60,6 +62,38 @@ def access_details(port, cert):
     print(f'  ssh -N -L 127.0.0.1:{port}:127.0.0.1:{port} user@server')
     print('Verify the browser certificate SHA-256 fingerprint before entering credentials:')
     print(fingerprint)
+    # Report a LAN URL only after a certificate-verified HTTPS probe succeeds.
+    try:
+        source = Path('/usr/lib/nexus-auth/nexus_lan.py')
+        if not source.is_file():
+            source = Path(__file__).with_name('nexus_lan.py')
+        spec = spec_from_file_location('_nexus_lan_setup_policy', source)
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+        policy = module.read_policy()
+        if not policy:
+            return
+        address = str(ipaddress.IPv4Address(policy['address']))
+        lan_cert = STATE.resolve(strict=True) / ('lan-' + address) / 'https.crt'
+        for _ in range(15):
+            try:
+                context = ssl.create_default_context(cafile=str(lan_cert))
+                opener = build_opener(ProxyHandler({}), HTTPSHandler(context=context))
+                with opener.open(f'https://{address}:{port}/api/v1/auth/status', timeout=2) as response:
+                    report = json.load(response)
+                if report.get('https') is not True or report.get('remote_access') is not True:
+                    raise ValueError('LAN HTTPS was not verified')
+                der = ssl.PEM_cert_to_DER_cert(lan_cert.read_text(encoding='ascii'))
+                print(f'Direct LAN browser: https://{address}:{port}/console/')
+                print(f'Allowed client subnet: {policy["network"]}')
+                print('LAN TLS SHA-256 fingerprint (verify separately):')
+                print(':'.join(f'{b:02X}' for b in hashlib.sha256(der).digest()))
+                return
+            except (OSError, URLError):
+                time.sleep(1)
+        print('LAN listener not verified. Use the local console or SSH tunnel.')
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        print('LAN approval unavailable. Use the local console or SSH tunnel.')
 
 
 def main(argv=None):
