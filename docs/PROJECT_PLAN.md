@@ -184,9 +184,9 @@ Directory names are **proposed**, not existing code.
 | Resource contention on small servers | Optional feature packages, quotas and observability |
 | Upgrades break server | State migrations, rollback plans, unattended install/upgrade testing |
 
-## 13. Immediate implementation order
+## 13. Immediate implementation order — basic slices first
 
-The following is the actual next execution order from [B001–B041](BUILD_BY_BUILD.md), replacing the earlier concept-only checklist.
+The formal next release gate remains B001. To get useful feedback sooner, implement one small, end-to-end function per area before expanding each area into all options and platforms. The [delivery roadmap](ROADMAP.md) defines the basic-first passes; the [B001–B041 plan](BUILD_BY_BUILD.md) keeps the dependencies and acceptance gates.
 
 1. **B001:** Produce a real Debian 13.8 installation ISO using Ubuntu 26.04 Docker builder; prove UEFI + BIOS install/reboot.
 2. **B002:** Validate GNOME first-login and headless installation profiles.
@@ -194,10 +194,12 @@ The following is the actual next execution order from [B001–B041](BUILD_BY_BUI
 4. **B004:** Decide Core runtime/adapter boundary and deliver versioned core API.
 5. **B005–B006:** Narrow privileged helper, owner authentication, HTTPS and audited consent.
 6. **B007–B010:** Connect Glass UI to actual hardware/network telemetry, including read-only disk inventory.
-7. **B011–B012:** Create safe backup destination and integrate real UrBackup server.
-8. **B013 onward:** Cross-platform client backups and restore, followed by network recovery and guarded Drive Extender writes.
+7. **B011–B013:** Deliver safe backup-target review and one Windows backup/file-restore path.
+8. **B017:** Prove the first Windows USB image restore after B013; do not wait for B014/B015 breadth or B016 scheduling/retention detail.
+9. **B022–B023:** In a separate disposable-storage lane, prove the basic mixed-size pool and explicit add-drive path once B005/B010 pass.
+10. **Detail pass:** Expand clients, retention, recovery, pool lifecycle, apps, VMs and connected operations without relaxing each original acceptance gate.
 
-All build statuses begin **planned** until the specific acceptance gate is passed; existing prototypes are partial assets rather than signed-off builds.
+No build is **Done** until its specific acceptance gate passes; existing prototypes are partial assets rather than signed-off builds.
 
 ## 14. Success measures
 
