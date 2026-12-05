@@ -2,7 +2,7 @@
 
 This single Debian package combines the current Nexus Core, Recovery, HTTPS Auth, Secure Helper, compiled Classic Glass Console and Welcome into a genuine dpkg-owned `.deb`, without installing nested packages or preconfigured credentials.
 
-**Current source revision (candidate; package build awaiting validation):** `nexus-suite_0.1.0~alpha3-8_all.deb` — B011 read-only SMB planning and explicitly staged, inactive previews (no active share or repository). Other included components are Core `0.1.0-9`, Auth `0.1.0-6`, Web `0.1.0-6`. All are pre-alpha; the current release does **not** implement working UrBackup jobs, an approved backup repository, active SMB shares, Drive Extender or Guardian replication.
+**Current source revision (candidate; package build awaiting validation):** `nexus-suite_0.1.0~alpha3-16_all.deb` — Guided first-run setup, optional Debian 13 RDP, and cumulative experimental B011 SMB safeguards. Other included components are Core `0.1.0-15`, Auth `0.1.0-8`, Web `0.1.0-8`. All are pre-alpha; the current release does **not** implement working UrBackup jobs, an approved backup repository, active SMB shares, Drive Extender or Guardian replication.
 
 ## Build one DEB locally
 
@@ -12,7 +12,7 @@ On Ubuntu 26.04 or Debian 13 with Node.js 22, npm, Python 3 and `dpkg-deb` avail
 git clone https://github.com/edworthy/nexus.git
 cd nexus
 git fetch origin
-git switch --track origin/build/b011-smb-stage-alpha3-8
+git switch --track origin/build/alpha3-16-guided-setup-rdp
 bash build-next-deb.sh
 ```
 
@@ -21,9 +21,9 @@ The script tests the local Core/Auth/Recovery code, builds and tests the locked 
 Output after successful local testing:
 
 ```text
-out/nexus-suite/nexus-suite_0.1.0~alpha3-8_all.deb
-out/nexus-suite/nexus-suite_0.1.0~alpha3-8_all.deb.sha256
-out/nexus-suite/nexus-suite_0.1.0~alpha3-8_all.deb.qa.json
+out/nexus-suite/nexus-suite_0.1.0~alpha3-16_all.deb
+out/nexus-suite/nexus-suite_0.1.0~alpha3-16_all.deb.sha256
+out/nexus-suite/nexus-suite_0.1.0~alpha3-16_all.deb.qa.json
 ```
 
 The GitHub Suite CI workflow can be started **manually** if Actions is enabled on the repository. If Actions is disabled, no remote artifact is produced; build locally using the above command.
@@ -34,18 +34,18 @@ From the folder containing the built DEB, after separately backing up any existi
 
 ```bash
 sudo apt update
-sudo apt -s install ./nexus-suite_0.1.0~alpha3-8_all.deb
+sudo apt -s install ./nexus-suite_0.1.0~alpha3-16_all.deb
 ```
 
 Read the simulated APT transaction. The Suite `Conflicts/Replaces` existing modular `nexus-core`, `nexus-auth`, `nexus-web` and other split Nexus DEBs, so APT may propose removing them. **Stop if it would remove unrelated packages.** On an isolated clean test machine, proceed:
 
 ```bash
-sudo apt install ./nexus-suite_0.1.0~alpha3-8_all.deb
+sudo apt install ./nexus-suite_0.1.0~alpha3-16_all.deb
 sudo nexus-suite-setup
-nexus-console
+# Open the printed HTTPS URL in your browser, or click Nexus Setup on the desktop.
 ```
 
-Only Core and Recovery (local loopback) start on a clean installation; Auth enrolment requires explicit local operator setup. The portable Console launcher opens Firefox ESR (Debian) or Firefox (Ubuntu) at `https://127.0.0.1:8768/console/`; Firefox is **recommended but not a mandatory package dependency**. The generated TLS certificate is self-signed; verify its fingerprint before trusting it.
+Only Core and Recovery (local loopback) start on a clean installation; Auth enrolment requires explicit local operator setup; guided browser enrolment uses a root-authorised one-time setup code. The portable Console launcher opens Firefox ESR (Debian), Firefox (Ubuntu), or the default browser at `https://127.0.0.1:8768/console/`; Firefox is **recommended but not a mandatory package dependency**. The generated TLS certificate is self-signed; verify its fingerprint before trusting it.
 
 ## Read-only local backup-target inspection
 
@@ -98,8 +98,26 @@ The stage command rechecks real mounted-target observations and refuses insuffic
 
 **Critical:** This command is NOT a share installer. It does not install Samba, write `/etc/samba/smb.conf`, create an account, change ACLs, open ports, start/reload `smbd`, or modify backup data. It does not establish that the drive is physically independent. A later opt-in activation implementation requires separate testing with real Windows/Linux clients and Samba configuration validation. Nexus installation itself never stages anything.
 
+## B011 cumulative SMB management candidate (alpha3-13)
+
+**Experimental:** The optional `nexus-smbctl`, `nexus-smbaccess`, and `nexus-smbrepo` tools implement local, explicitly confirmed preparation and testing of an isolated SMB3 file server, private users and ACLs, offline rollback, and an empty backup repository. Glass shows read-only service status and an operator guide. The optional `nexus-smb.service` and safety polling timer are **never auto-started** by package installation. Samba, ACL tools and iproute2 are **suggested only**, not installed as dependencies.
+
+A proposed configuration is validated by Samba `testparm` before any activation. Starting the service requires a root-only confirmation; only an assigned RFC1918 LAN IPv4 is supported. The mount is checked against the OS physical disk. The 5-second guard detects stale configurations or missing mounts, but is not a guarantee against every unplug race or filesystem fallback.
+
+See [experimental B011 operations and safety guide](../../docs/B011_SMB_MANAGEMENT.md) and [real Windows/Linux acceptance scripts](../../qa/smb/README.md). **Never test with production backup disks.** No signed update repository, UrBackup job, verified restore or production-ready Samba activation is claimed.
+
 ## Updates and safety
 
 Further `nexus-suite` releases are installed through a reviewed local `sudo apt install ./nexus-suite_...deb` transaction, with Debian conffiles and application StateDirectory data retained. A proper independent backup remains essential before upgrades, and there is **no signed Nexus APT update repository** yet.
 
 Package audit, disposable Debian 13/Ubuntu dependency checks, real systemd service behaviour, actual backup disks and full SMB Windows/Linux access must be considered separately. No source-only or archive test proves production readiness.
+
+### Alpha3-14: startup and guard hardening
+
+The experimental SMB service now checks the dedicated Samba account flags and mounted-root effective ACL before startup and during guard passes. The guard also checks the TCP/445 listener. Failed shutdown operations are reported explicitly; no package installation enables SMB. This source checkpoint is not an independently tested or published binary.
+
+## Guided setup and optional Remote Desktop (alpha3-16)
+
+See [first-run and RDP guide](../../docs/GUIDED_SETUP_RDP.md). Click **Nexus Setup** on a desktop (sudo authorisation in a terminal); the browser runs as the normal user. On a headless Debian system run sudo nexus-suite-setup in a trusted interactive console or SSH session, verify the printed TLS fingerprint, and use the printed SSH tunnel command from your client. Create the owner using the short-lived code, then continue to optional RDP guidance and Glass. Terminal-only setup remains available with sudo nexus-suite-setup --terminal. Existing owners are not reset.
+
+RDP packages are **Suggests**, not Depends/Recommends: the explicit nexus-rdp install profile installs xrdp, xorgxrdp, XFCE and session dependencies with both services masked. Do not manually install all suggested packages just to set up Nexus. The profile does not automatically start RDP, install SSH, change the firewall, or enable SMB. Direct LAN RDP and browser root service toggles are not supported in this revision. Test on spare Debian 13 only.

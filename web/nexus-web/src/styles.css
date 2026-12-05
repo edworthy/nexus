@@ -48,3 +48,6 @@
 .backup-review-warnings{margin:8px 0 10px;padding-left:19px;font-size:11px;line-height:1.7;color:var(--ink)}
 .backup-review-warnings li{overflow-wrap:anywhere}
 @media(max-width:580px){.backup-review{padding:11px}.backup-review-controls{grid-template-columns:1fr}}
+
+/* First-run wizard: keep long setup commands readable on small screens. */
+.setup-wizard{width:min(100%,620px)}.setup-wizard h2{font-size:20px;margin:20px 0 8px}.setup-wizard p,.remote-desktop-guide p{line-height:1.65;font-size:13px}.setup-wizard code,.remote-desktop-guide code{display:block;overflow-wrap:anywhere;white-space:pre-wrap;max-width:100%;font-size:12px;padding:10px 12px;margin:8px 0;border-radius:7px;background:var(--pale);color:var(--ink)}.setup-wizard .field-form input{min-width:0}.setup-wizard .btn{white-space:normal}.remote-desktop-guide{min-width:0}.remote-desktop-guide summary{cursor:pointer;font-weight:700}

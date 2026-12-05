@@ -18,6 +18,11 @@ install -m 0644 "$ROOT/src/nexus_disks.py" "$WORK/usr/lib/nexus-core/nexus_disks
 install -m 0644 "$ROOT/src/nexus_backup_targets.py" "$WORK/usr/lib/nexus-core/nexus_backup_targets.py"
 install -m 0644 "$ROOT/src/nexus_smb_plan.py" "$WORK/usr/lib/nexus-core/nexus_smb_plan.py"
 install -m 0644 "$ROOT/src/nexus_smb_stage.py" "$WORK/usr/lib/nexus-core/nexus_smb_stage.py"
+install -m 0644 "$ROOT/src/nexus_smb_runtime.py" "$WORK/usr/lib/nexus-core/nexus_smb_runtime.py"
+install -m 0644 "$ROOT/src/nexus_smb_identity.py" "$WORK/usr/lib/nexus-core/nexus_smb_identity.py"
+install -m 0644 "$ROOT/src/nexus_smb_access.py" "$WORK/usr/lib/nexus-core/nexus_smb_access.py"
+install -m 0644 "$ROOT/src/nexus_smb_repository.py" "$WORK/usr/lib/nexus-core/nexus_smb_repository.py"
+install -m 0644 "$ROOT/src/nexus_smb_status.py" "$WORK/usr/lib/nexus-core/nexus_smb_status.py"
 install -m 0755 "$ROOT/src/nexus_disk_probe.py" "$WORK/usr/lib/nexus-core/nexus_disk_probe.py"
 cat > "$WORK/DEBIAN/control" <<EOF
 Package: nexus-core
@@ -28,6 +33,7 @@ Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
 Depends: python3 (>= 3.11), systemd, init-system-helpers
 Recommends: smartmontools
+Suggests: samba, samba-common-bin, acl, iproute2, util-linux
 Description: Nexus Core local API, guarded SQLite and read-only host telemetry
  Supplies a read-only, local-only versioned API and a private SQLite
  configuration schema. This alpha does not expose remote administration,
@@ -74,6 +80,86 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 [Install]
 WantedBy=multi-user.target
 EOF
+# B011 separate, root-operated SMB daemon. NEVER auto-enabled during installation.
+# Does not alter the distribution's existing /etc/samba/smb.conf or smbd unit.
+cat > "$WORK/lib/systemd/system/nexus-smb.service" <<'EOF'
+[Unit]
+Description=Nexus isolated, opt-in SMB share service (experimental B011)
+Documentation=https://github.com/edworthy/nexus/blob/main/docs/B011_QA.md
+Wants=network-online.target
+After=network-online.target
+ConditionPathExists=/etc/nexus-smb/smb.conf
+
+[Service]
+Type=exec
+User=root
+Group=root
+ExecStartPre=/usr/bin/python3 -I /usr/lib/nexus-core/nexus_smb_runtime.py verify-installed
+ExecStart=/usr/sbin/smbd --foreground --no-process-group --configfile=/etc/nexus-smb/smb.conf
+Restart=on-failure
+RestartSec=5s
+RuntimeDirectory=nexus-smb
+RuntimeDirectoryMode=0700
+StateDirectory=nexus-smb
+StateDirectoryMode=0700
+CacheDirectory=nexus-smb
+CacheDirectoryMode=0700
+LogsDirectory=nexus-smb
+LogsDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/srv /mnt /media /var/lib/nexus-smb /var/cache/nexus-smb /var/log/nexus-smb /run/nexus-smb
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# ip address validation uses netlink in ExecStartPre.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+Environment=PYTHONDONTWRITEBYTECODE=1
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+# Five-second mount/config guard. Timer is NEVER automatically enabled.
+cat > "$WORK/lib/systemd/system/nexus-smb-guard.service" <<'EOF'
+[Unit]
+Description=Nexus SMB physical mount and configuration guard (B011)
+After=nexus-smb.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/bin/python3 -I /usr/lib/nexus-core/nexus_smb_runtime.py guard
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+UMask=0077
+EOF
+cat > "$WORK/lib/systemd/system/nexus-smb-guard.timer" <<'EOF'
+[Unit]
+Description=Opt-in Nexus SMB mount/configuration safety polling
+
+[Timer]
+OnActiveSec=5s
+OnUnitActiveSec=5s
+AccuracySec=1s
+Persistent=false
+Unit=nexus-smb-guard.service
+
+[Install]
+WantedBy=timers.target
+EOF
+
 # The SMART probe is a separately executed, OPT-IN systemd oneshot.
 # Core remains DynamicUser, PrivateDevices=yes and does not access devices.
 cat > "$WORK/lib/systemd/system/nexus-disk-probe.service" <<'EOF'
@@ -164,6 +250,16 @@ cat > "$WORK/usr/bin/nexus-smb-stage" <<'SH'
 exec /usr/bin/python3 -I /usr/lib/nexus-core/nexus_smb_stage.py "$@"
 SH
 chmod 0755 "$WORK/usr/bin/nexus-smb-stage"
+# Separate root-only, explicitly confirmed management; not invoked by postinst.
+for mapping in smbctl:nexus_smb_runtime smbaccess:nexus_smb_access smbrepo:nexus_smb_repository; do
+  cli=${mapping%%:*}
+  module=${mapping#*:}
+  cat > "$WORK/usr/bin/nexus-$cli" <<SH
+#!/bin/sh
+exec /usr/bin/python3 -I /usr/lib/nexus-core/$module.py "\$@"
+SH
+  chmod 0755 "$WORK/usr/bin/nexus-$cli"
+done
 cat > "$WORK/usr/share/doc/nexus-core/copyright" <<'EOF'
 Nexus Core pre-alpha. No additional third-party Python runtime dependencies.
 The Debian base system and upstream dependency licenses apply.
@@ -201,7 +297,9 @@ EOF
 cat > "$WORK/DEBIAN/prerm" <<'EOF'
 #!/bin/sh
 set -e
-if [ "$1" = remove ] && [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
+if { [ "$1" = remove ] || [ "$1" = upgrade ]; } && [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
+  deb-systemd-invoke stop nexus-smb-guard.timer nexus-smb-guard.service >/dev/null || true
+  deb-systemd-invoke stop nexus-smb.service >/dev/null || true
   deb-systemd-invoke stop nexus-disk-probe.timer >/dev/null || true
   deb-systemd-invoke stop nexus-disk-probe.service >/dev/null || true
   deb-systemd-invoke stop nexus-core.service >/dev/null || true
@@ -215,6 +313,8 @@ if [ "$1" = remove ] && command -v deb-systemd-helper >/dev/null 2>&1; then
   deb-systemd-helper mask nexus-core.service >/dev/null || true
 fi
 if [ "$1" = purge ] && command -v deb-systemd-helper >/dev/null 2>&1; then
+  deb-systemd-helper purge nexus-smb-guard.timer nexus-smb-guard.service >/dev/null || true
+  deb-systemd-helper purge nexus-smb.service >/dev/null || true
   deb-systemd-helper purge nexus-disk-probe.timer >/dev/null || true
   deb-systemd-helper purge nexus-disk-probe.service >/dev/null || true
   deb-systemd-helper purge nexus-core.service >/dev/null || true

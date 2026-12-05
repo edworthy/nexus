@@ -25,10 +25,11 @@ fi
 OUT="$ROOT/out/nexus-suite"
 DEB="$OUT/nexus-suite_${VERSION}_all.deb"
 
-printf '[1/4] Running Nexus Core, Auth and Recovery tests...\n'
+printf '[1/4] Running Nexus Core, Auth, Recovery and Suite tests...\n'
 python3 -m unittest discover -s services/nexus-core/tests -v
 python3 -m unittest discover -s services/nexus-auth/tests -v
 python3 -m unittest discover -s services/nexus-recovery/tests -v
+python3 -m unittest discover -s packages/nexus-suite/tests -v
 
 printf '[2/4] Building and testing Classic Glass (locked npm dependencies)...\n'
 (

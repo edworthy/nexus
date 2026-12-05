@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Nexus Setup
+Comment=Start guided first-run setup in your browser
+Icon=system-run
+Exec=/usr/bin/nexus-first-run
+Terminal=true
+Categories=System;Network;
+StartupNotify=false

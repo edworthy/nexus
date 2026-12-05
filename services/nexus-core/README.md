@@ -112,3 +112,8 @@ sudo nexus-smb-stage discard --share PrivateBackups --confirm 'DISCARD PrivateBa
 
 The root-only stage writes only a `0600` JSON preview under `/var/lib/nexus-smb-stage` (`0700`), not an enabled `smb.conf` include; it refuses unsafe paths, forged approvals, untrusted mount observations, overwrites, symlinks, weak permissions, and insufficient capacity. The installer does not run it, there is **no Samba runtime dependency**, no automatically created account and no network port opened. A warning-free preflight still **does not** establish independent physical-disk identity, secure ACLs, backup protection or a functioning SMB share. See [B011 QA](../../docs/B011_QA.md).
 
+## B011 experimental isolated Samba service (alpha3-13)
+
+The Core package contains a disabled-by-default `nexus-smb.service`, a separately opt-in 5-second mount guard, root-only `nexus-smbctl` (prepare/activate/disable/rollback/remove-share), `nexus-smbaccess` (dedicated credential and mount-root ACL), and `nexus-smbrepo` (empty repository preparation without formatting). A local GET-only `/api/v1/smb/status` endpoint feeds the authenticated Glass status card. No HTTP endpoint can start Samba, modify ACLs or accept a password.
+
+**This remains experimental source** until real Debian 13 testparm/systemd tests and Windows/Linux SMB3 denial, access, disconnect, reboot, rollback and restore pass. Package installation only ships the units; it never invokes Samba or enables any network listener. Refer to [full B011 operator workflow](../../docs/B011_SMB_MANAGEMENT.md) and [QA acceptance evidence](../../docs/B011_QA.md).

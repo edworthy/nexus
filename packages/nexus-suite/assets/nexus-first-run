@@ -1,0 +1,8 @@
+#!/bin/sh
+# Desktop launcher: only the fixed setup command is elevated; browser is not.
+set -eu
+[ "$(id -u)" -ne 0 ] || { echo 'Launch as your normal desktop user.' >&2; exit 1; }
+sudo /usr/bin/nexus-suite-setup
+/usr/bin/nexus-console </dev/null >/dev/null 2>&1 &
+printf '\nKeep this terminal private while entering the setup code. Press Enter to close. '
+read -r ignored

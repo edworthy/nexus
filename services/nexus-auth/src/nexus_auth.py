@@ -513,6 +513,35 @@ def core_backup_targets():
         connection.close()
 
 
+def core_smb_status():
+    """Fixed-loopback, read-only status; never expose root SMB operations."""
+    connection = http.client.HTTPConnection(CORE_HOST, CORE_PORT, timeout=2.0)
+    try:
+        connection.request('GET', '/api/v1/smb/status', headers={'Host': '127.0.0.1:8767'})
+        response = connection.getresponse()
+        raw = response.read(4097)
+        if (response.status != 200 or len(raw) > 4096 or
+                not response.getheader('Content-Type', '').startswith('application/json')):
+            raise OSError('SMB service state unavailable')
+        result = json.loads(raw)
+        if (not isinstance(result, dict) or
+                result.get('api_version') != 'v1' or
+                result.get('source') != 'systemd_read_only' or
+                result.get('status') not in ('active', 'inactive', 'unavailable') or
+                result.get('privileged_actions') is not False or
+                result.get('firewall_verified') is not False or
+                result.get('windows_linux_access_verified') is not False or
+                result.get('backup_restore_verified') is not False or
+                result.get('configured_shares') != 'unverified' or
+                result.get('enabled') not in (True, False, None)):
+            raise ValueError('Untrusted SMB state source')
+        return result
+    except (OSError, TimeoutError, ValueError, ConnectionError, json.JSONDecodeError):
+        return None
+    finally:
+        connection.close()
+
+
 def make_server(config, store, *, tls_context):
     if config['bind_host'] != '127.0.0.1' or tls_context is None:
         raise AuthError('Nexus Auth requires localhost HTTPS')
@@ -731,6 +760,9 @@ def make_server(config, store, *, tls_context):
                 if path == '/api/v1/private/disks':
                     report = core_disks()
                     return self.respond(200, report, head=head) if report is not None else self.respond(503, {'error': 'disk_inventory_unavailable'}, head=head)
+                if path == '/api/v1/private/smb/status':
+                    report = core_smb_status()
+                    return self.respond(200, report, head=head) if report is not None else self.respond(503, {'error': 'smb_status_unavailable'}, head=head)
                 if path == '/api/v1/private/backup/targets':
                     report = core_backup_targets()
                     return self.respond(200, report, head=head) if report is not None else self.respond(503, {'error': 'backup_targets_unavailable'}, head=head)

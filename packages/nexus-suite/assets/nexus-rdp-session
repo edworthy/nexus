@@ -1,0 +1,3 @@
+#!/bin/sh
+# A separate XFCE Xorg login session; not the physical console.
+exec /etc/X11/Xsession /usr/bin/startxfce4

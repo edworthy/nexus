@@ -1,6 +1,13 @@
 #!/bin/sh
 # Operator-initiated one-time local owner enrollment.
 set -eu
+case "${1:-}" in
+    "") MODE=--browser ;;
+    --terminal) MODE= ;;
+    *) echo "Usage: sudo nexus-suite-setup [--terminal]" >&2; exit 2 ;;
+esac
+[ "$#" -le 1 ] || exit 2
+[ -t 0 ] && [ -t 1 ] || { echo "Use an interactive trusted terminal." >&2; exit 2; }
 if [ "$(id -u)" -ne 0 ]; then
     echo 'Run: sudo nexus-suite-setup' >&2
     exit 1
@@ -19,4 +26,7 @@ fi
 systemctl unmask nexus-core.service nexus-recovery.service
 systemctl enable --now nexus-core.service nexus-recovery.service
 systemctl enable --now nexus-auth.service
+if [ "$MODE" = "--browser" ]; then
+    exec /usr/bin/nexus-auth-setup --browser
+fi
 exec /usr/bin/nexus-auth-setup

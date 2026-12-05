@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
   api, ApiError, confidence, capabilityLabel,
-  type ActivityRecord, type Capability, type Me, type UserRecord, type HostTelemetry, type NetworkLive, type NetworkHistory, type DiskInventory, type BackupTargets
+  type ActivityRecord, type Capability, type Me, type UserRecord, type HostTelemetry, type NetworkLive, type NetworkHistory, type DiskInventory, type BackupTargets, type SmbServiceStatus
 } from './api';
 import { reviewObservedTarget } from './backupReview';
 
@@ -89,7 +89,64 @@ function Login({ onLogin }: { onLogin: (username: string, password: string) => P
       <p className="auth-foot"><Icon name="shield" size={17}/> Secured by local HTTPS · No cloud account required</p>
     </div></div></main>;
 }
-function Setup() { return <main className="auth-screen"><div className="setup-card tile"><div className="big-icon"><Icon name="lock" size={32}/></div><span className="eyebrow">FIRST-RUN CONFIGURATION</span><h1>Set up your Nexus.</h1><p>Your server does not have an owner account yet. For safety, the first owner must be created from the server's local console using a one-time secret.</p><code>sudo nexus-auth-setup</code><p className="small-muted">The console never displays or requests the bootstrap secret. Return to this page and refresh after setup is complete.</p><button className="btn btn-primary" onClick={()=>window.location.reload()}><Icon name="refresh"/> Check setup status</button></div></main>; }
+function RemoteDesktopGuide() {
+  return <div className="content-stack"><p><strong>Optional Debian remote desktop (RDP)</strong></p>
+    <p className="small-muted">Skip this on a purely headless server. RDP uses a separate XFCE desktop session and a Debian login account, not your Nexus owner credentials. The browser cannot run privileged commands.</p>
+    <details className="disk-details remote-desktop-guide"><summary>Install and enable Remote Desktop</summary>
+      <p>From a trusted server terminal, install the optional dependencies and keep the service disabled:</p>
+      <code>sudo nexus-rdp install --confirm 'INSTALL NEXUS RDP'</code>
+      <p>Replace USER with an existing, non-root Debian user. Enable a loopback-only RDP listener:</p>
+      <code>sudo nexus-rdp enable --user USER --confirm 'ENABLE NEXUS RDP'</code>
+      <p>From your client, open an SSH tunnel using your trusted server login:</p>
+      <code>ssh -N -L 127.0.0.1:3389:127.0.0.1:3389 user@server</code>
+      <p>Connect your RDP client to 127.0.0.1:3389, select Xorg, and sign in with the authorised Debian account. Verify the server certificate. No direct LAN/WAN listener is opened.</p>
+      <p><code>sudo nexus-rdp status</code></p>
+      <p><code>sudo nexus-rdp disable --confirm 'DISABLE NEXUS RDP'</code></p>
+      <p className="small-muted">Status and successful client login must be verified on the actual server. Existing unmanaged xrdp installations are not modified.</p>
+    </details></div>;
+}
+
+function Setup({ onComplete }: { onComplete: () => void }) {
+  const [step, setStep] = useState(1);
+  const [bootstrap, setBootstrap] = useState('');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [repeat, setRepeat] = useState('');
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState<string|null>(null);
+  async function enroll(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault(); setError(null);
+    if (password !== repeat) { setError('Passwords do not match.'); return; }
+    setWorking(true);
+    try {
+      await api.enroll(username, password, bootstrap);
+      setStep(3);
+    } catch {
+      setError('Owner setup refused. Check the code, username and password. If the code expired, rerun sudo nexus-suite-setup. If an owner already exists, refresh to sign in.');
+    } finally {
+      setBootstrap(''); setPassword(''); setRepeat(''); setWorking(false);
+    }
+  }
+  return <main className="auth-screen"><div className="setup-card tile setup-wizard">
+    <div className="big-icon"><Icon name={step===3?'check':'lock'} size={32}/></div>
+    <span className="eyebrow">FIRST-RUN CONFIGURATION · STEP {step} OF 3</span>
+    <h1>Set up your Nexus.</h1>
+    {step===1?<><h2>Connect securely</h2><p>Run <code>sudo nexus-suite-setup</code> on the server or click Nexus Setup on its desktop. Verify the HTTPS fingerprint displayed in that terminal before continuing.</p>
+      <p className="small-muted">For a headless server use the printed SSH tunnel command on your computer. Nexus HTTPS stays on loopback; no public management port is opened.</p>
+      <button className="btn btn-primary" onClick={()=>setStep(2)}>Continue to owner setup <Icon name="arrow"/></button>
+      <p><button className="text-action" onClick={()=>window.location.reload()}>Check setup status</button></p></>
+    :step===2?<><h2>Create your owner account</h2><form className="field-form" onSubmit={enroll}>
+      <label htmlFor="setup-code">One-time setup code</label><input id="setup-code" type="password" autoComplete="off" required maxLength={128} value={bootstrap} onChange={e=>setBootstrap(e.target.value)}/>
+      <label htmlFor="setup-user">Owner username</label><input id="setup-user" autoComplete="username" required minLength={3} maxLength={32} value={username} onChange={e=>setUsername(e.target.value)}/>
+      <label htmlFor="setup-password">Owner password (14+ characters)</label><input id="setup-password" type="password" autoComplete="new-password" required minLength={14} value={password} onChange={e=>setPassword(e.target.value)}/>
+      <label htmlFor="setup-repeat">Confirm password</label><input id="setup-repeat" type="password" autoComplete="new-password" required minLength={14} value={repeat} onChange={e=>setRepeat(e.target.value)}/>
+      <ErrorMessage message={error}/><button className="btn btn-primary" type="submit" disabled={working}>{working?'Creating owner…':'Create owner'}</button>
+      <button type="button" className="text-action" disabled={working} onClick={()=>{setBootstrap('');setPassword('');setRepeat('');setError(null);setStep(1);}}>Back</button>
+      </form></>
+    :<><h2>Owner created</h2><p>Your secure management account is ready. No storage or remote desktop has been enabled.</p><RemoteDesktopGuide/><p className="small-muted">You can review storage and network observations in Glass next; disks and SMB still require separate explicit approval.</p>
+      <button className="btn btn-primary" onClick={onComplete}>Finish setup · Open Glass <Icon name="arrow"/></button></>}
+  </div></main>;
+}
 function Loading() { return <main className="auth-screen"><div className="loading"><span className="brand-mark"><Icon name="sparkles" size={28}/></span><h1>Connecting to Nexus…</h1><p>Checking the local HTTPS service</p></div></main>; }
 function Offline({ message }: { message: string }) { return <main className="auth-screen"><div className="setup-card tile"><div className="big-icon"><Icon name="alert" size={32}/></div><h1>Console unavailable.</h1><p>{message}</p><p className="small-muted">Check that <code>nexus-auth</code> is running locally and that the browser trusts this server's HTTPS certificate.</p><button className="btn btn-primary" onClick={()=>window.location.reload()}><Icon name="refresh"/> Retry connection</button></div></main>; }
 
@@ -216,7 +273,7 @@ function NetworkPage({live,history,period,onPeriod,error,checked}:{live:NetworkL
   </div>;
 }
 
-function DiskInventoryPage({report,error,targets,targetError}:{report:DiskInventory|null;error:string|null;targets:BackupTargets|null;targetError:string|null}) {
+function DiskInventoryPage({report,error,targets,targetError,smb,smbError}:{report:DiskInventory|null;error:string|null;targets:BackupTargets|null;targetError:string|null;smb:SmbServiceStatus|null;smbError:string|null}) {
   const [selectedMount,setSelectedMount] = useState('');
   const [minimumFreeGiB,setMinimumFreeGiB] = useState('100');
   // A mount disappearing during refresh must never remain a selectable target.
@@ -314,6 +371,23 @@ function DiskInventoryPage({report,error,targets,targetError}:{report:DiskInvent
       </div>
       <p className="small-muted">A passing capacity check does not prove the mount is an independent backup disk. SMB access and backup-job configuration require separate approved setup and real Windows/Linux access tests.</p>
     </Tile>
+    <Tile>
+      <div className="tile-title"><span><Icon name="storage"/> Private SMB sharing</span><span className="tag">B011 · Experimental</span></div>
+      {smbError && <ErrorMessage message={smbError}/>}
+      <p><strong>Service state:</strong> <span>{smb?.status==='active'?'Running — access not independently verified':
+        smb?.status==='inactive'?'Inactive': 'Unavailable / unverified'}</span></p>
+      <p className="small-muted">Opt-in isolated Samba, restricted to an explicitly selected private LAN address. Guest login is disabled by the proposed policy. This console cannot install, start, stop or edit shares: root-only CLI and separate approval are required.</p>
+      <p className="small-muted">Share configuration, filesystem ACLs, firewall isolation, Windows/Linux access and restores are <strong>not verified by this service-status indicator</strong>.</p>
+      <details className="disk-details"><summary>Operator setup and recovery commands</summary>
+        <div className="disk-detail-content">
+          <p>1. Verify a separate physical disk and mount, then inspect with <code>nexus-backup-targets --json</code>.</p>
+          <p>2. Stage a private share using <code>nexus-smb-plan</code> and <code>nexus-smb-stage</code>.</p>
+          <p>3. Use <code>sudo nexus-smbctl prepare</code> to validate an isolated SMB3 config, then <code>sudo nexus-smbaccess</code> for a dedicated user and ACL.</p>
+          <p>4. Start explicitly using <code>sudo nexus-smbctl activate --confirm "ENABLE NEXUS SMB ON PRIVATE LAN"</code>. Stop with <code>sudo nexus-smbctl disable --confirm "DISABLE NEXUS SMB"</code>.</p>
+          <p>5. Complete the real Windows/Linux guest-denial and write-permission tests before using the share for any backups.</p>
+        </div>
+      </details>
+    </Tile>
     <Tile><div className="tile-title"><span><Icon name="shield"/> Drive Extender & Guardian</span><span className="tag">B022–B031 · Planned</span></div>
       <p>Mixed-size drive pooling, balancing, and independently verified per-folder protection remain future builds. No device is considered protected or safe to erase based on discovery alone.</p></Tile>
   </div>;
@@ -364,7 +438,7 @@ function UserAdmin({ me }: { me: Me }) {
 function Account({ me, onSignedOut }: { me:Me;onSignedOut:()=>void }) {
   const [current,setCurrent]=useState('');const [next,setNext]=useState('');const [working,setWorking]=useState(false);const [message,setMessage]=useState<string|null>(null);
   async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();setWorking(true);setMessage(null);try{await api.password(me.csrf,current,next);setCurrent('');setNext('');onSignedOut();}catch{setMessage('Password update denied. Verify your current password and the minimum length.');}finally{setWorking(false);}}
-  return <div className="content-stack"><Tile><div className="tile-title"><span><Icon name="shield"/> Your local account</span><Status cap={{id:'local',name:'Local account',state:'ready_local_api',description:'Authenticated account',actions_enabled:false,data_verified:true}}/></div><div className="settings-grid"><div><small>Signed in as</small><strong>{me.username}</strong></div><div><small>Role</small><strong>{me.role}</strong></div><div><small>Session expires</small><strong>{new Date(me.expires*1000).toLocaleString('en-GB')}</strong></div></div></Tile><Tile><div className="tile-title"><span><Icon name="lock"/> Change password</span></div><form className="field-form narrow-form" onSubmit={submit}><label htmlFor="current-password">Current password</label><input id="current-password" type="password" autoComplete="current-password" required value={current} onChange={e=>setCurrent(e.target.value)}/><label htmlFor="next-password">New password · 14 characters minimum</label><input id="next-password" type="password" minLength={14} autoComplete="new-password" required value={next} onChange={e=>setNext(e.target.value)}/><ErrorMessage message={message}/><button className="btn btn-primary" disabled={working}>Update password & sign out</button></form></Tile><Tile><div className="tile-title"><span><Icon name="lock"/> Local security boundaries</span></div><p className="small-muted">This pre-alpha uses a self-signed certificate and operates on your server's loopback interface. Root-only privileged operations remain disconnected from the browser. Remote management and multi-factor authentication are not enabled.</p></Tile></div>;
+  return <div className="content-stack"><Tile><div className="tile-title"><span><Icon name="shield"/> Your local account</span><Status cap={{id:'local',name:'Local account',state:'ready_local_api',description:'Authenticated account',actions_enabled:false,data_verified:true}}/></div><div className="settings-grid"><div><small>Signed in as</small><strong>{me.username}</strong></div><div><small>Role</small><strong>{me.role}</strong></div><div><small>Session expires</small><strong>{new Date(me.expires*1000).toLocaleString('en-GB')}</strong></div></div></Tile><Tile><div className="tile-title"><span><Icon name="lock"/> Change password</span></div><form className="field-form narrow-form" onSubmit={submit}><label htmlFor="current-password">Current password</label><input id="current-password" type="password" autoComplete="current-password" required value={current} onChange={e=>setCurrent(e.target.value)}/><label htmlFor="next-password">New password · 14 characters minimum</label><input id="next-password" type="password" minLength={14} autoComplete="new-password" required value={next} onChange={e=>setNext(e.target.value)}/><ErrorMessage message={message}/><button className="btn btn-primary" disabled={working}>Update password & sign out</button></form></Tile><Tile><div className="tile-title"><span><Icon name="lock"/> Local security boundaries</span></div><p className="small-muted">This pre-alpha uses a self-signed certificate and operates on your server's loopback interface. Root-only privileged operations remain disconnected from the browser. Direct network management and multi-factor authentication are not enabled.</p></Tile>{me.role==='owner'&&<Tile><div className="tile-title"><span><Icon name="vm"/> Remote access</span></div><RemoteDesktopGuide/></Tile>}</div>;
 }
 
 export default function App(){
@@ -381,6 +455,8 @@ export default function App(){
   const [disksError,setDisksError]=useState<string|null>(null);
   const [backupTargets,setBackupTargets]=useState<BackupTargets|null>(null);
   const [backupTargetsError,setBackupTargetsError]=useState<string|null>(null);
+  const [smbStatus,setSmbStatus]=useState<SmbServiceStatus|null>(null);
+  const [smbStatusError,setSmbStatusError]=useState<string|null>(null);
   const [history,setHistory]=useState<NetworkHistory|null>(null);
   const [networkError,setNetworkError]=useState<string|null>(null);
   const [networkPeriod,setNetworkPeriod]=useState<'24h'|'7d'>('24h');
@@ -395,7 +471,7 @@ export default function App(){
   const refresh=useCallback(async()=>{
     setRefreshing(true);
     try {
-      const [caps, metrics, net, historic, diskResult, targetResult] = await Promise.allSettled([api.capabilities(), api.metrics(), api.networkLive(), api.networkHistory(networkPeriod), api.disks(), api.backupTargets()]);
+      const [caps, metrics, net, historic, diskResult, targetResult, smbResult] = await Promise.allSettled([api.capabilities(), api.metrics(), api.networkLive(), api.networkHistory(networkPeriod), api.disks(), api.backupTargets(), api.smbStatus()]);
       if (caps.status === 'fulfilled' && Array.isArray(caps.value.data)) {
         setModules(caps.value.data); setChecked(new Date()); setApiError(null);
       } else {
@@ -421,13 +497,19 @@ export default function App(){
           targetResult.value.data_simulated === false && targetResult.value.privileged_actions === false && Array.isArray(targetResult.value.mounts)) {
         setBackupTargets(targetResult.value);setBackupTargetsError(null);
       } else {setBackupTargets(null);setBackupTargetsError('Backup destination preflight unavailable; no targets are being inferred.');}
+      if (smbResult.status==='fulfilled' && smbResult.value?.source==='systemd_read_only' &&
+          smbResult.value.privileged_actions === false && smbResult.value.firewall_verified === false &&
+          smbResult.value.windows_linux_access_verified === false) {
+        setSmbStatus(smbResult.value);setSmbStatusError(null);
+      } else { setSmbStatus(null);setSmbStatusError('SMB service status unavailable; no configuration or safe access is being inferred.'); }
       if ((caps.status === 'rejected' && caps.reason instanceof ApiError && caps.reason.status === 401) ||
           (metrics.status === 'rejected' && metrics.reason instanceof ApiError && metrics.reason.status === 401) ||
           (net.status === 'rejected' && net.reason instanceof ApiError && net.reason.status === 401) ||
           (historic.status === 'rejected' && historic.reason instanceof ApiError && historic.reason.status === 401) ||
           (diskResult.status === 'rejected' && diskResult.reason instanceof ApiError && diskResult.reason.status === 401) ||
-          (targetResult.status === 'rejected' && targetResult.reason instanceof ApiError && targetResult.reason.status === 401)) {
-        setSession(null);setPhase('login');setTelemetry(null);setModules(null);setNetwork(null);setHistory(null);setDisks(null);setBackupTargets(null);
+          (targetResult.status === 'rejected' && targetResult.reason instanceof ApiError && targetResult.reason.status === 401) ||
+          (smbResult.status === 'rejected' && smbResult.reason instanceof ApiError && smbResult.reason.status === 401)) {
+        setSession(null);setPhase('login');setTelemetry(null);setModules(null);setNetwork(null);setHistory(null);setDisks(null);setBackupTargets(null);setSmbStatus(null);
       }
     } finally { setRefreshing(false); }
   },[networkPeriod]);
@@ -450,7 +532,7 @@ export default function App(){
   }
   async function logout(){if(session){try{await api.logout(session.csrf);}catch{/* Local session still cleared in UI; server cookie expires independently. */}}setSession(null);setModules(null);setTelemetry(null);setNetwork(null);setDisks(null);setBackupTargets(null);setHistory(null);setChecked(null);setPhase('login');}
   if(phase==='loading')return <Loading/>;
-  if(phase==='setup')return <Setup/>;
+  if(phase==='setup')return <Setup onComplete={()=>{void api.me().then(me=>{setSession(me);setPage('overview');setPhase('ready');}).catch(()=>setPhase('login'));}}/>;
   if(phase==='offline')return <Offline message={startupError}/>;
   if(phase==='login'||!session)return <Login onLogin={login}/>;
   const cap=modules?.find(x=>x.id===CAPABILITY_BY_PAGE[page]);
@@ -465,7 +547,7 @@ export default function App(){
     </aside>
     <div className="workspace"><header className="topbar"><div className="topbar-text"><span className="eyebrow">NEXUS / {current.group}</span><h1>{current.name}</h1></div><div className="topbar-actions"><span className="secure-indicator"><Icon name="lock" size={15}/> LOCAL HTTPS</span><button className="icon-button" onClick={()=>setDark(x=>!x)} aria-label={dark?'Switch to light theme':'Switch to dark theme'}><Icon name={dark?'sun':'moon'}/></button><button className="btn btn-light" disabled={refreshing} onClick={()=>void refresh()}><Icon name="refresh" size={17}/><span>{refreshing?'Checking…':'Refresh'}</span></button></div></header>
       <main id="main-content" tabIndex={-1} className="main-content">
-        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap}/></>}
+        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap}/></>}
       </main><footer className="footer"><span><Icon name="shield" size={15}/> Project Nexus · Local console · No sample data presented as live</span><span>Build B011 preflight · Connection {checked?'checked':'unverified'}</span></footer>
     </div>
   </div>;

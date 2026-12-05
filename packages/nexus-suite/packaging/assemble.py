@@ -113,15 +113,22 @@ if [ "$1" = configure ]; then
       deb-systemd-invoke try-restart nexus-auth.service >/dev/null || true
     fi
   fi
-  echo 'Nexus installed. Run: sudo nexus-suite-setup'
+  echo 'Nexus installed. Click Nexus Setup or run: sudo nexus-suite-setup'
   echo 'Console: https://127.0.0.1:8768/console/'
 fi
 exit 0
 """
     prerm = """#!/bin/sh
 set -e
-if [ "$1" = remove ] && [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
-  deb-systemd-invoke stop nexus-disk-probe.timer nexus-disk-probe.service \
+# On removal, stop/mask only the Nexus-managed optional RDP profile.
+# Do not disconnect RDP on a routine Suite upgrade.
+if [ "$1" = remove ] && [ -d /run/systemd/system ] && [ -f /var/lib/nexus-rdp/managed.json ]; then
+  /usr/bin/nexus-rdp disable --confirm 'DISABLE NEXUS RDP'
+fi
+if { [ "$1" = remove ] || [ "$1" = upgrade ]; } && [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
+  deb-systemd-invoke stop nexus-smb-guard.timer nexus-smb-guard.service \
+    nexus-smb.service \
+    nexus-disk-probe.timer nexus-disk-probe.service \
     nexus-helper.service nexus-auth.service nexus-core.service \
     nexus-recovery.service >/dev/null || true
 fi
@@ -134,7 +141,9 @@ if command -v deb-systemd-helper >/dev/null 2>&1; then
     deb-systemd-helper mask nexus-core.service nexus-recovery.service >/dev/null || true
   fi
   if [ "$1" = purge ]; then
-    for unit in nexus-disk-probe.timer nexus-disk-probe.service \
+    for unit in nexus-smb-guard.timer nexus-smb-guard.service \
+      nexus-smb.service \
+      nexus-disk-probe.timer nexus-disk-probe.service \
       nexus-helper.service nexus-auth.service nexus-core.service \
       nexus-recovery.service; do
       deb-systemd-helper purge "$unit" >/dev/null || true
@@ -216,6 +225,14 @@ def assemble(components: Path, staging: Path, repo: Path, versions: dict[str, st
     else:
         put(staging, "usr/share/applications/nexus-console.desktop",
             (assets / "assets/nexus-console.desktop").read_bytes())
+    put(staging, "usr/bin/nexus-first-run",
+        (assets / "assets/nexus-first-run").read_bytes(), 0o755)
+    put(staging, "usr/share/applications/nexus-first-run.desktop",
+        (assets / "assets/nexus-first-run.desktop").read_bytes())
+    put(staging, "usr/bin/nexus-rdp",
+        (assets / "assets/nexus-rdp").read_bytes(), 0o755)
+    put(staging, "usr/lib/nexus-suite/nexus-rdp-session",
+        (assets / "assets/nexus-rdp-session").read_bytes(), 0o755)
     put(staging, "usr/bin/nexus-suite-setup",
         (assets / "assets/nexus-suite-setup").read_bytes(), 0o755)
     put(staging, "usr/bin/nexus-console",
@@ -240,6 +257,7 @@ Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
 Depends: python3 (>= 3.11), openssl, systemd, init-system-helpers, xdg-utils, bash
 Recommends: firefox-esr | firefox, smartmontools
+Suggests: samba, samba-common-bin, acl, iproute2, util-linux, xrdp, xorgxrdp, xfce4, dbus-x11, xfonts-base
 Provides: {provides}
 Conflicts: {conflicts}
 Replaces: {conflicts}
