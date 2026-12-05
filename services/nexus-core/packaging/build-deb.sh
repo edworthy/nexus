@@ -294,8 +294,11 @@ if [ "$1" = configure ]; then
   if [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
     command -v systemctl >/dev/null 2>&1 && systemctl --system daemon-reload >/dev/null 2>&1 || true
     if [ -z "${2:-}" ]; then
-      deb-systemd-invoke start nexus-core.service >/dev/null || true
+      deb-systemd-invoke start nexus-core.service || echo "Nexus Core failed startup; inspect systemctl status nexus-core" >&2
     elif systemctl is-enabled --quiet nexus-core.service; then
+      if systemctl is-failed --quiet nexus-core.service; then
+        systemctl reset-failed nexus-core.service || true
+      fi
       deb-systemd-invoke restart nexus-core.service || echo 'Nexus Core failed startup; inspect systemctl status nexus-core' >&2
     else
       deb-systemd-invoke try-restart nexus-core.service || echo 'Nexus Core restart failed' >&2
