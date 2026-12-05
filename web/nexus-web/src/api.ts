@@ -60,12 +60,29 @@ export type RedactedDiagnostics = { format: 'nexus-redacted-support-bundle-v1'; 
   contains_network_identifiers: false; telemetry: HostTelemetry; generated_at: string };
 
 
-export type SetupAction = 'hostname'|'network-review'|'backup-review'|'rdp-install'|'rdp-enable'|'rdp-disable'|'gnome-rdp-install'|'gnome-rdp-prepare'|'gnome-rdp-enable'|'gnome-rdp-disable'|'power-always-on'|'power-allow-os-sleep'|'wol-enable'|'wol-disable'|'smart-install'|'smart-enable'|'smart-disable'|'finish';
+export type SetupAction = 'hostname'|'network-review'|'backup-review'|'rdp-install'|'rdp-enable'|'rdp-disable'|'gnome-rdp-install'|'gnome-rdp-prepare'|'gnome-rdp-enable'|'gnome-rdp-disable'|'power-always-on'|'power-allow-os-sleep'|'wol-enable'|'wol-disable'|'hardware-profile'|'hardware-governor'|'smart-install'|'smart-enable'|'smart-disable'|'finish';
 export type SetupJob = {action:SetupAction;state:'running'|'completed'|'failed'|'interrupted';started:number;message:string};
 export type UnitState = {load:string;active:string;enabled:string};
 export type HealthCertificate = {state:string;not_before:number|null;not_after:number|null;days_remaining:number|null;fingerprint:string|null};
 export type SystemHealth = {clock:{epoch:number;plausible:boolean;synchronized:boolean|null;ntp_active:boolean|null;ntp_available:boolean|null;rtc:string|null;timezone:string|null};units:Record<string,UnitState>;lan:{address:string;network:string;interface:string}|null;lan_state:string;port:number|null;hostnames:string[];certificates:Record<string,HealthCertificate>;listeners:string[]|null;rdp_pin_matches:boolean;client_login_verified:false};
 export type PowerStatus = {sleep:{requested:'always_on'|'os_policy'|'review_required';effective:Record<string,boolean|null>;masked_targets:Record<string,boolean|null>;blocked:boolean;actual_suspend_tested:false};wol:{interfaces:{interface:string;kind:'wired'|'wifi';magic_supported:boolean|null;driver_mode:string|null;profile_mode:string|null;configurable:boolean}[];ethtool_installed:boolean;networkmanager_installed:boolean;truncated:boolean;wake_verified:false}};
+export type HardwareReport = {
+  performance:{
+    cpu:{model:string|null;vendor:string|null;logical_cpus:number|null;online:string|null;amd_pstate:string|null;intel_pstate:string|null;boost:boolean|null;intel_turbo:boolean|null};
+    policies:{policy:string;cpus:string|null;driver:string|null;governor:string|null;available:string[];current_khz:number|null;hardware_khz:number|null;min_khz:number|null;max_khz:number|null;hardware_min_khz:number|null;hardware_max_khz:number|null;epp:string|null;epp_available:string[];boost:boolean|null}[];
+    policies_truncated:boolean;os_profiles:{state:string;active:string|null;available:{name:string;drivers:Record<string,string>;degraded:string|null}[];placeholder_only:boolean;service:Record<string,string|null>};
+    governor_options:string[];governor_blocked_reason:string|null;governor_persistent:false;
+  };
+  platform:{device:string;current:string|null;available:string[]}[];
+  firmware:Record<string,string|null>;kernel:string;
+  memory:{total_bytes:number|null;available_bytes:number|null;swap_total_bytes:number|null;swap_free_bytes:number|null};
+  sensors:{device:string;label:string;kind:'temp'|'fan';value:number}[];sensors_truncated:boolean;
+  graphics:{device:string;vendor_id:string|null;device_id:string|null;driver:string|null;busy_percent:number|null;reported_vram_bytes:number|null;reported_vram_used_bytes:number|null;power_level:string|null}[];
+  storage:{device:string;model:string|null;size_bytes:number|null;rotational:boolean|null;readonly:boolean|null;scheduler:string|null}[];
+  network:{device:string;driver:string|null;state:string|null;speed_mbps:number|null;duplex:string|null;carrier:boolean|null}[];
+  power_sources:{device:string;type:string|null;online:boolean|null;status:string|null;capacity_percent:number|null}[];
+  actual_benchmark_tested:false;
+};
 export type SetupStatus = {ok:true;hostname:string;
   progress:{version:1;finished:boolean;network_review:{interface:string;mode:string;applied:false;note:string}|null;
     backup_review:{selected_mountpoint:string;minimum_free_gib:number;observed_available_bytes:number|null;status:string;warnings:string[];changes_performed:false;eligible_for_automated_backup:false}|null;job:SetupJob|null};
@@ -109,6 +126,7 @@ export const api = {
   status: () => request<AuthStatus>('auth/status'),
   me: () => request<Me>('auth/me'),
   setupStatus: () => request<SetupStatus>('admin/setup/status'),
+  hardwareStatus: () => request<{ok:true;hardware:HardwareReport}>('admin/hardware/status'),
   setupAction: (csrf:string, action:SetupAction, args:Record<string,string|number>, current_password:string) =>
     request<{ok:true;job:SetupJob}>('admin/setup/action','POST',{action,arguments:args,confirm:action.toUpperCase(),current_password},csrf),
   enroll: (username: string, password: string, bootstrap: string) => request<{ status: string }>('auth/enroll', 'POST', { username, password, bootstrap }),
