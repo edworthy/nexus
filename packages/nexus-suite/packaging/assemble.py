@@ -244,7 +244,7 @@ Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
 Depends: python3 (>= 3.11), openssl, systemd, init-system-helpers, xdg-utils, bash
 Recommends: firefox-esr | firefox, smartmontools
-Suggests: samba, samba-common-bin, acl, iproute2
+Suggests: samba, samba-common-bin, acl, iproute2, util-linux
 Provides: {provides}
 Conflicts: {conflicts}
 Replaces: {conflicts}
