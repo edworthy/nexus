@@ -219,6 +219,17 @@ class ReadOnlyAPI(unittest.TestCase):
     def test_bad_recovery_probe_does_not_crash_core(self):
         self.assertEqual(core.discover_capabilities(lambda: (_ for _ in ()).throw(RuntimeError('offline')))[1]['state'], 'not_connected')
 
+    def test_urbackup_prerequisites_route_is_read_only(self):
+        observed = {'api_version': 'v1', 'source': 'local_dpkg_systemd_read_only',
+                    'backup_engine_integrated': False, 'client_backups_verified': False}
+        with patch.object(core, 'urbackup_sample', return_value=observed) as probe:
+            status, body, headers = self.request('/api/v1/backup/urbackup')
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body), observed)
+            self.assertEqual(headers['Cache-Control'], 'no-store')
+            probe.assert_called_once_with()
+            self.assertEqual(self.request('/api/v1/backup/urbackup', method='POST')[0], 405)
+
     def test_http_writes_denied(self):
         for method in ('POST', 'PUT', 'PATCH', 'DELETE'):
             with self.subTest(method=method):
