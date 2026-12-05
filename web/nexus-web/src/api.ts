@@ -77,6 +77,15 @@ export type UrBackupStatus = {
   client_backups_verified: false; restore_verified: false; privileged_actions: false;
   note: string;
 };
+export type UrBackupClientsReply = {
+  api_version:'v1'; source:'urbackup_authenticated_status_api'; scope:'local_urbackup_status_only';
+  data_simulated:false; observed_epoch:number; authenticated:true;
+  client_count:number; credentials_stored:false; client_ips_included:false;
+  restore_verified:false; privileged_actions:false; note:string;
+  clients:Array<{id:number;name:string;online:boolean|null;last_file_backup_epoch:number|null;
+    last_image_backup_epoch:number|null;file_status:'reported_ok'|'reported_not_ok'|'unknown';
+    image_status:'reported_ok'|'reported_not_ok'|'unknown'}>;
+};
 export type BackupTargets = {api_version:'v1';source:'linux_mountinfo_statvfs_read_only';
   scope:'nexus_host_local_mounts'; sampled_at:string;data_simulated:false;
   status:'available'|'incomplete';candidate_count:number;repository_status:'not_configured';
@@ -169,6 +178,8 @@ export const api = {
   disks: () => request<DiskInventory>('private/disks'),
   backupTargets: () => request<BackupTargets>('private/backup/targets'),
   urbackupStatus: () => request<UrBackupStatus>('private/backup/urbackup'),
+  urbackupClients: (csrf:string,username:string,password:string) =>
+    request<UrBackupClientsReply>('private/backup/urbackup/clients','POST',{username,password},csrf),
   smbStatus: () => request<SmbServiceStatus>('private/smb/status'),
   diagnostics: () => request<RedactedDiagnostics>('private/diagnostics'),
   networkLive: () => request<NetworkLive>('private/network/live'),
