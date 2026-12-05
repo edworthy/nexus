@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import math
+from importlib.util import module_from_spec, spec_from_file_location
 import copy
 import os
 from pathlib import Path
@@ -19,6 +20,10 @@ import threading
 UNIT_NAMES = ('nexus-core.service', 'nexus-auth.service', 'nexus-recovery.service', 'nexus-helper.service')
 SAFE_SENSOR_LABEL = re.compile(r'[^A-Za-z0-9 _()./+:-]')
 MAX_SENSORS = 16
+
+_host_spec = spec_from_file_location('_nexus_host_hardware', Path(__file__).with_name('nexus_host_hardware.py'))
+_host_hardware = module_from_spec(_host_spec)
+_host_spec.loader.exec_module(_host_hardware)
 
 
 def timestamp() -> str:
@@ -218,18 +223,24 @@ class LinuxTelemetry:
         filesystem = self.filesystem()
         temperatures = self.temperatures()
         services = self.services()
+        hardware = _host_hardware.identity(self.proc, self.sys)
+        graphics = _host_hardware.graphics(self.sys)
         missing = [name for name, data in [('cpu', cpu), ('memory', memory), ('uptime', uptime),
                                            ('root_filesystem', filesystem), ('temperatures', temperatures)]
                    if data['status'] == 'unavailable']
         return {'api_version': 'v1', 'source': 'linux_kernel_read_only', 'scope': 'nexus_host_only',
                 'sampled_at': timestamp(), 'system': self.system(), 'cpu': cpu, 'memory': memory, 'uptime': uptime,
                 'root_filesystem': filesystem, 'temperatures': temperatures, 'services': services,
+                'hardware': hardware, 'graphics': graphics,
                 'unavailable': missing, 'data_simulated': False, 'privileged_actions': False}
 
 
 def support_bundle(sample: dict) -> dict:
     """Explicit allowlist: no log bodies, usernames, IPs, MACs, serials or config."""
     redacted = copy.deepcopy(sample)
+    # Keep the pre-existing support bundle allowlist: inventory is live UI only.
+    redacted.pop('hardware', None)
+    redacted.pop('graphics', None)
     for i, sensor in enumerate(redacted.get('temperatures', {}).get('readings', []), 1):
         sensor['label'] = f'Sensor {i}'
     return {'format': 'nexus-redacted-support-bundle-v1', 'generated_at': timestamp(),
