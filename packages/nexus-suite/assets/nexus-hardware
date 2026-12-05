@@ -152,9 +152,9 @@ def parse_profiles(raw):
         if detail and current:
             if detail[1] == "Degraded":
                 records[current]["degraded"] = detail[2][:160]
-            elif SAFE_TEXT.fullmatch(detail[2]):
-                if detail[1] in records[current]["drivers"]:
-                    raise Refused("Duplicate profile driver observation")
+            else:
+                if not SAFE_TEXT.fullmatch(detail[2]) or detail[1] in records[current]["drivers"]:
+                    raise Refused("Invalid or duplicate profile driver observation")
                 records[current]["drivers"][detail[1]] = detail[2]
     if active not in records or not {"balanced", "power-saver"} <= records.keys():
         raise Refused("Power profile observation incomplete")
@@ -262,6 +262,9 @@ def set_governor(name):
             raise Refused("CPU policy inventory changed during application")
         if any(read(path / "scaling_governor") != name for path in paths):
             raise Refused("CPU governor changed after application")
+        after = performance_status()
+        if name not in after["governor_options"]:
+            raise Refused("A competing power manager or policy change was observed")
     except (OSError, ValueError) as exc:
         failed = []
         for path, old in reversed(changes):
