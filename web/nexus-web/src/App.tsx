@@ -531,6 +531,8 @@ function SharedFoldersPage({smb,error,targets,targetsError,onOpenStorage}:{smb:S
   const [minimumFreeGiB,setMinimumFreeGiB]=useState('100');
   const [command,setCommand]=useState('');
   const [copyMessage,setCopyMessage]=useState('');
+  const [stageCommand,setStageCommand]=useState('');
+  const [stageCopyMessage,setStageCopyMessage]=useState('');
   const currentMount=targets?.mounts.some(m=>m.mountpoint===selectedMount)?selectedMount:'';
   const review=reviewObservedTarget(targets,currentMount,minimumFreeGiB);
   const reservedShares=new Set(['global','homes','printers','print$','ipc$','admin$']);
@@ -543,11 +545,27 @@ function SharedFoldersPage({smb,error,targets,targetsError,onOpenStorage}:{smb:S
     if(!commandReady)return;
     setCommand(`nexus-smb-plan --target ${shellQuote(currentMount)} --share ${shellQuote(share)} --user ${shellQuote(username)} --minimum-free-gib ${review.minimumFreeGiB} --json`);
     setCopyMessage('');
+    setStageCommand('');
+    setStageCopyMessage('');
+  }
+  function resetGeneratedCommands(){
+    setCommand('');setCopyMessage('');setStageCommand('');setStageCopyMessage('');
+  }
+  function createStageCommand(){
+    if(!command||!commandReady)return;
+    const confirmation=`STAGE ${share} OFFLINE`;
+    setStageCommand(`sudo nexus-smb-stage stage --target ${shellQuote(currentMount)} --share ${shellQuote(share)} --user ${shellQuote(username)} --minimum-free-gib ${review.minimumFreeGiB} --confirm ${shellQuote(confirmation)}`);
+    setStageCopyMessage('');
   }
   async function copyCommand(){
     if(!command)return;
     try { await navigator.clipboard.writeText(command);setCopyMessage('Command copied. It has not been run.'); }
     catch { setCopyMessage('Clipboard access is unavailable. Select and copy the command below.'); }
+  }
+  async function copyStageCommand(){
+    if(!stageCommand)return;
+    try { await navigator.clipboard.writeText(stageCommand);setStageCopyMessage('Command copied. It has not been run.'); }
+    catch { setStageCopyMessage('Clipboard access is unavailable. Select and copy the command below.'); }
   }
   const serviceLabel=smb?.status==='active'?'Running':smb?.status==='inactive'?'Inactive':'Unavailable';
   return <div className="content-stack smb-page">
@@ -563,17 +581,17 @@ function SharedFoldersPage({smb,error,targets,targetsError,onOpenStorage}:{smb:S
         {targetsError&&<ErrorMessage message={targetsError}/>}
         {targets?.status==='incomplete'&&<p className="small-muted">Mount observations are incomplete because the OS root mount could not be identified.</p>}
         {targets?.status==='available'&&targets.mounts.length===0&&<p className="small-muted">No existing mount under <code>/mnt</code>, <code>/media</code>, or <code>/srv</code> is available to review.</p>}
-        {targets?.mounts.length ? <div className="smb-target-list">{targets.mounts.map((mount,index)=><button type="button" key={mount.mountpoint+'-'+index} className={'smb-target '+(currentMount===mount.mountpoint?'selected':'')} onClick={()=>{setSelectedMount(mount.mountpoint);setCommand('');setCopyMessage('');}}><span><strong>{mount.mountpoint}</strong><small>{mount.filesystem.toUpperCase()} · {mount.available_bytes===null?'Free space unavailable':`${(mount.available_bytes/1e9).toFixed(1)} GB free`}</small></span><span className="tag">{mount.status==='candidate_unverified'?'Review required':'Not recommended'}</span></button>)}</div> : !targets && !targetsError ? <p className="small-muted">Waiting for a live mount observation.</p> : null}
+        {targets?.mounts.length ? <div className="smb-target-list">{targets.mounts.map((mount,index)=><button type="button" key={mount.mountpoint+'-'+index} className={'smb-target '+(currentMount===mount.mountpoint?'selected':'')} onClick={()=>{setSelectedMount(mount.mountpoint);resetGeneratedCommands();}}><span><strong>{mount.mountpoint}</strong><small>{mount.filesystem.toUpperCase()} · {mount.available_bytes===null?'Free space unavailable':`${(mount.available_bytes/1e9).toFixed(1)} GB free`}</small></span><span className="tag">{mount.status==='candidate_unverified'?'Review required':'Not recommended'}</span></button>)}</div> : !targets && !targetsError ? <p className="small-muted">Waiting for a live mount observation.</p> : null}
         <p className="small-muted">These are candidates from the Nexus Core process namespace. A mount, device name, capacity reading, or reported identifier does not prove a separate physical backup disk.</p>
       </Tile>
     </div>
     <Tile className="smb-plan-card"><div className="tile-title"><span><Icon name="sparkles"/> Build a dry-run plan</span><span className="tag">No changes made</span></div>
       <p className="small-muted">This form uses the live, read-only mount inventory. It creates a command for <code>nexus-smb-plan</code>, which performs its own current host checks and prints a proposal. The planner is read-only and proposes named-user access with guests disabled.</p>
       <form className="smb-plan-form" onSubmit={createCommand}>
-        <label htmlFor="smb-mount">Observed mount<select id="smb-mount" value={currentMount} onChange={event=>{setSelectedMount(event.target.value);setCommand('');setCopyMessage('');}} disabled={!targets?.mounts.length}><option value="">Choose a mounted location</option>{targets?.mounts.map((mount,index)=><option key={mount.mountpoint+'-'+index} value={mount.mountpoint}>{mount.mountpoint} · {mount.filesystem}</option>)}</select></label>
-        <label htmlFor="smb-share">Proposed share name<input id="smb-share" value={share} maxLength={32} autoComplete="off" onChange={event=>{setShare(event.target.value);setCommand('');setCopyMessage('');}} aria-invalid={!shareValid}/><small>{shareValid?'3–32 ASCII letters, numbers, underscore or hyphen.':'Use 3–32 safe characters; reserved Samba names are unavailable.'}</small></label>
-        <label htmlFor="smb-user">Dedicated Samba user<input id="smb-user" value={username} maxLength={32} autoComplete="off" onChange={event=>{setUsername(event.target.value);setCommand('');setCopyMessage('');}} aria-invalid={!userValid}/><small>{userValid?'Lowercase letters, numbers, underscore or hyphen.':'Use 3–32 lowercase safe characters; reserved names are unavailable.'}</small></label>
-        <label htmlFor="smb-minimum">Minimum free space (GiB)<input id="smb-minimum" type="number" min="1" max="100000" step="1" value={minimumFreeGiB} inputMode="numeric" onChange={event=>{setMinimumFreeGiB(event.target.value);setCommand('');setCopyMessage('');}}/></label>
+        <label htmlFor="smb-mount">Observed mount<select id="smb-mount" value={currentMount} onChange={event=>{setSelectedMount(event.target.value);resetGeneratedCommands();}} disabled={!targets?.mounts.length}><option value="">Choose a mounted location</option>{targets?.mounts.map((mount,index)=><option key={mount.mountpoint+'-'+index} value={mount.mountpoint}>{mount.mountpoint} · {mount.filesystem}</option>)}</select></label>
+        <label htmlFor="smb-share">Proposed share name<input id="smb-share" value={share} maxLength={32} autoComplete="off" onChange={event=>{setShare(event.target.value);resetGeneratedCommands();}} aria-invalid={!shareValid}/><small>{shareValid?'3–32 ASCII letters, numbers, underscore or hyphen.':'Use 3–32 safe characters; reserved Samba names are unavailable.'}</small></label>
+        <label htmlFor="smb-user">Dedicated Samba user<input id="smb-user" value={username} maxLength={32} autoComplete="off" onChange={event=>{setUsername(event.target.value);resetGeneratedCommands();}} aria-invalid={!userValid}/><small>{userValid?'Lowercase letters, numbers, underscore or hyphen.':'Use 3–32 lowercase safe characters; reserved names are unavailable.'}</small></label>
+        <label htmlFor="smb-minimum">Minimum free space (GiB)<input id="smb-minimum" type="number" min="1" max="100000" step="1" value={minimumFreeGiB} inputMode="numeric" onChange={event=>{setMinimumFreeGiB(event.target.value);resetGeneratedCommands();}}/></label>
         <button type="submit" className="btn btn-primary" disabled={!commandReady}>Generate read-only plan command <Icon name="arrow" size={16}/></button>
       </form>
       <div className="smb-plan-result" aria-live="polite"><strong>{!currentMount?'Choose a mount to review':review.status==='review_required'?'Manual review still required': 'This target is not recommended for planning'}</strong>
@@ -581,6 +599,8 @@ function SharedFoldersPage({smb,error,targets,targetsError,onOpenStorage}:{smb:S
         <p className="small-muted">This browser review is advisory. The server CLI repeats the checks. It does not verify independent disk identity, approve backup use, stage a share, create a user, grant ACLs, or change Samba.</p>
       </div>
       {command&&commandReady&&<div className="smb-command"><div><strong>Read-only command</strong><button type="button" className="btn btn-subtle btn-small" onClick={()=>void copyCommand()}>Copy command</button></div><pre><code>{command}</code></pre><p role="status" className="small-muted">{copyMessage||'This command has not been run.'}</p></div>}
+      {command&&commandReady&&<div className="smb-stage-next"><div><strong>Next: stage an inactive preview</strong><span className="tag">Requires local sudo</span></div><p className="small-muted">Run the read-only plan on the server and review its output first. Then generate a separate staging command. The CLI repeats its host checks and writes only a root-owned JSON preview; it does not load a Samba configuration or start a share.</p><button type="button" className="btn btn-subtle btn-small" onClick={createStageCommand}>Show offline staging command</button></div>}
+      {stageCommand&&commandReady&&<div className="smb-command smb-stage-command"><div><strong>Offline staging command</strong><button type="button" className="btn btn-subtle btn-small" onClick={()=>void copyStageCommand()}>Copy command</button></div><pre><code>{stageCommand}</code></pre><p className="small-muted">This command has not been run. If you run it, it creates an inactive, root-only preview and does not create an account, grant an ACL, or expose SMB.</p><p role="status" className="small-muted">{stageCopyMessage}</p></div>}
     </Tile>
     <Tile><div className="tile-title"><span><Icon name="backup"/> Operator steps after planning</span><span className="tag">Requires local administrator</span></div><div className="smb-steps"><div><b>1</b><span><strong>Verify the disk and mount</strong><small>Confirm independent physical storage and ownership outside Nexus.</small></span></div><div><b>2</b><span><strong>Stage and prepare offline</strong><small>Use the CLI to stage the proposal, then validate an isolated SMB3 configuration.</small></span></div><div><b>3</b><span><strong>Review access and network rules</strong><small>Create a dedicated account and scoped ACL; check LAN-only firewall rules manually.</small></span></div><div><b>4</b><span><strong>Activate only after review</strong><small>Activation and rollback require explicit local commands. No action is available in the browser.</small></span></div><div><b>5</b><span><strong>Test from real clients</strong><small>Verify guest denial, read/write permissions, reboot and disk removal before using backups.</small></span></div></div>
       <details className="disk-details"><summary>Operator setup and recovery commands</summary><div className="disk-detail-content">

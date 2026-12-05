@@ -2,7 +2,7 @@
 
 This single Debian package combines the current Nexus Core, Recovery, HTTPS Auth, Secure Helper, compiled Classic Glass Console and Welcome into a genuine dpkg-owned `.deb`, without installing nested packages or preconfigured credentials.
 
-**Current source revision (candidate; package build awaiting local validation):** `nexus-suite_0.1.0~alpha3-30_all.deb` — Guided first-run setup, optional Debian 13 RDP, the Classic Glass top-navigation dashboard, observed disk I/O, and an experimental Shared Folders planning page. Components: Core `0.1.0-21`, Auth `0.1.0-16`, Web `0.1.0-21`. The page generates a read-only `nexus-smb-plan` command from current mount observations. B011 remains experimental; this candidate does not verify Windows/Linux access, firewall rules, independent backup disks, or restores, and it does not integrate UrBackup jobs or Guardian replication.
+**Current source revision (candidate; package build awaiting local validation):** `nexus-suite_0.1.0~alpha3-31_all.deb` — Guided first-run setup, optional Debian 13 RDP, the Classic Glass top-navigation dashboard, observed disk I/O, and experimental Shared Folders planning/staging guidance. Components: Core `0.1.0-21`, Auth `0.1.0-16`, Web `0.1.0-22`. The page uses live mount observations to prepare read-only planning and copy-only offline staging commands. B011 remains experimental; this candidate does not verify Windows/Linux access, firewall rules, independent backup disks, or restores, and it does not integrate UrBackup jobs or Guardian replication.
 
 ## Build one DEB locally
 
@@ -12,7 +12,7 @@ On Ubuntu 26.04 or Debian 13 with Node.js 22, npm, Python 3 and `dpkg-deb` avail
 git clone https://github.com/edworthy/nexus.git
 cd nexus
 git fetch origin
-git switch --track origin/build/alpha3-30-smb-planning
+git switch --track origin/build/alpha3-31-smb-staging
 bash build-next-deb.sh
 ```
 
@@ -21,9 +21,9 @@ The script tests the local Core/Auth/Recovery code, builds and tests the locked 
 Output after successful local testing:
 
 ```text
-out/nexus-suite/nexus-suite_0.1.0~alpha3-30_all.deb
-out/nexus-suite/nexus-suite_0.1.0~alpha3-30_all.deb.sha256
-out/nexus-suite/nexus-suite_0.1.0~alpha3-30_all.deb.qa.json
+out/nexus-suite/nexus-suite_0.1.0~alpha3-31_all.deb
+out/nexus-suite/nexus-suite_0.1.0~alpha3-31_all.deb.sha256
+out/nexus-suite/nexus-suite_0.1.0~alpha3-31_all.deb.qa.json
 ```
 
 The GitHub Suite CI workflow can be started **manually** if Actions is enabled on the repository. If Actions is disabled, no remote artifact is produced; build locally using the above command.
@@ -34,13 +34,13 @@ From the folder containing the built DEB, after separately backing up any existi
 
 ```bash
 sudo apt update
-sudo apt -s install ./nexus-suite_0.1.0~alpha3-30_all.deb
+sudo apt -s install ./nexus-suite_0.1.0~alpha3-31_all.deb
 ```
 
 Read the simulated APT transaction. The Suite `Conflicts/Replaces` existing modular `nexus-core`, `nexus-auth`, `nexus-web` and other split Nexus DEBs, so APT may propose removing them. **Stop if it would remove unrelated packages.** On an isolated clean test machine, proceed:
 
 ```bash
-sudo apt install ./nexus-suite_0.1.0~alpha3-30_all.deb
+sudo apt install ./nexus-suite_0.1.0~alpha3-31_all.deb
 sudo nexus-suite-setup
 # Open the printed HTTPS URL in your browser, or click Nexus Setup on the desktop.
 ```
@@ -63,9 +63,9 @@ The exact-target review checks whether an already-mounted path has at least the 
 
 The authenticated **Storage** page includes an existing-mount selector and a numeric minimum-free-space setting. The **Shared Folders** page also uses current Core mount observations to generate a read-only `nexus-smb-plan` command. Both pages use actual Core mount observations and show advisory warnings for insufficient capacity, unknown data and unsupported mounts. The selectors never contain unobserved user-supplied paths; the console performs **no API writes**. Even when no warnings are found the result is "Manual review required — never approved". The CLI remains authoritative for its independent validation and never grants write access.
 
-## Shared Folders planning (alpha3-30)
+## Shared Folders planning and offline staging (alpha3-31)
 
-The Shared Folders page displays the reported Samba service state and current mounted targets. Choose an observed mount, enter a proposed share name and dedicated user, then generate a read-only planner command. The browser neither executes the command nor writes Samba, accounts, ACLs, shares or repositories. The server CLI repeats the checks. The page keeps firewall and Windows/Linux access status unverified.
+The Shared Folders page displays the reported Samba service state and current mounted targets. Choose an observed mount, enter a proposed share name and dedicated user, then generate a read-only planner command. After reviewing the planner output on the server, the page can display a separate command for staging an inactive preview. The browser never executes either command or writes Samba, accounts, ACLs, shares or repositories. Running the staging command locally with sudo creates only a root-owned JSON preview; the CLI repeats the current host checks. Firewall and Windows/Linux access remain unverified.
 
 ## B011 read-only backup target preflight
 
