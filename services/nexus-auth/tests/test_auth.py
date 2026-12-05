@@ -359,6 +359,48 @@ class HTTPAuthentication(unittest.TestCase):
         finally:
             self.store.remove_viewer('StatusViewer')
 
+    def test_file_job_diagnostics_owner_csrf_local_and_redacted(self):
+        route='/api/v1/private/backup/urbackup/diagnostics'
+        fields={'username':'logsreader','password':'ephemeral-diagnostic-password',
+                'client_id':17,'client_name':'WindowsQA'}
+        ready={'package_status':'installed','service_status':'active',
+               'local_web_port':{'status':'reachable_unverified'}}
+        observed={'api_version':'v1','source':'urbackup_authenticated_logs_list',
+                  'scope':'selected_client_file_job_log_counts_only',
+                  'data_simulated':False,'client_id':17,'client_name':'WindowsQA',
+                  'log_window_limited':True,'job_warnings':[],
+                  'diagnostic_state':'no_matching_warnings_in_window',
+                  'raw_messages_read':False,'raw_paths_included':False,
+                  'credentials_stored':False,'backup_completed':False,
+                  'restore_verified':False}
+        self.assertEqual(self.req('POST',route,fields)[0],401)
+        self.assertEqual(self.req('POST',route,fields,cookie=self.owner)[0],403)
+        self.assertEqual(self.req('GET',route,cookie=self.owner)[0],404)
+        self.assertEqual(self.req('POST',route,{**fields,'logid':23},
+                                  cookie=self.owner,csrf=self.csrf)[0],400)
+        with patch.object(auth,'core_urbackup_status',return_value=None), \
+             patch.object(auth,'urbackup_log_diagnostics') as probe:
+            self.assertEqual(self.req('POST',route,fields,
+                                     cookie=self.owner,csrf=self.csrf)[0],503)
+            probe.assert_not_called()
+        with patch.object(auth,'core_urbackup_status',return_value=ready), \
+             patch.object(auth,'urbackup_log_diagnostics',return_value=observed) as probe:
+            status,body,headers=self.req('POST',route,fields,
+                                         cookie=self.owner,csrf=self.csrf)
+            self.assertEqual(status,200)
+            self.assertEqual(body,observed)
+            self.assertEqual(headers.get('Cache-Control'),'no-store')
+            self.assertNotIn(fields['password'],json.dumps(body))
+            probe.assert_called_once_with('logsreader',
+                                          'ephemeral-diagnostic-password',17,'WindowsQA')
+        with patch.object(auth,'core_urbackup_status',return_value=ready), \
+             patch.object(auth,'urbackup_log_diagnostics',
+                          side_effect=auth._ub_clients.ClientStatusError('sensitive path')):
+            status,body,_=self.req('POST',route,fields,
+                                    cookie=self.owner,csrf=self.csrf)
+            self.assertEqual((status,body),(503,{'error':'urbackup_diagnostics_unavailable'}))
+            self.assertNotIn('sensitive path',str(body))
+
     def test_recent_history_owner_csrf_scoped_and_redacted(self):
         route='/api/v1/private/backup/urbackup/history'
         fields={'username':'historyreader','password':'private-temporary-history',
