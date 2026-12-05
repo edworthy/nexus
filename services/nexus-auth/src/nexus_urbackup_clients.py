@@ -49,8 +49,9 @@ def _api(action: str, values: dict[str, str], *, method: str = "GET",
                "Connection": "close"}
     if body is not None:
         headers["Content-Type"] = "application/x-www-form-urlencoded"
-    connection = connection_factory(HOST, PORT, timeout=3)
+    connection = None
     try:
+        connection = connection_factory(HOST, PORT, timeout=3)
         connection.request(method, "/x?" + query, body=body, headers=headers)
         response = connection.getresponse()
         raw = response.read(MAX_REPLY + 1)
@@ -64,7 +65,8 @@ def _api(action: str, values: dict[str, str], *, method: str = "GET",
             http.client.HTTPException) as exc:
         raise ClientStatusError("UrBackup API response unavailable") from None
     finally:
-        connection.close()
+        if connection is not None:
+            connection.close()
 
 
 def _session(value: object) -> str:
