@@ -8,9 +8,6 @@ This is NOT proof that a client, backup repository, folder or recovery works.
 from __future__ import annotations
 
 import time
-from nexus_urbackup_clients import (
-    ClientStatusError, _api, _clients, _login_session,
-)
 
 SCHEDULE_SECONDS = {
     # file incremental/full, image incremental/full
@@ -22,7 +19,7 @@ ALLOWED_MODES = ("files", "windows_image", "both")
 
 def _settings_values(mode: str, schedule: str) -> dict[str, str]:
     if mode not in ALLOWED_MODES or schedule not in SCHEDULE_SECONDS:
-        raise ClientStatusError("Invalid backup setup option")
+        raise ValueError("Invalid backup setup option")
     fi, ff, ii, im = SCHEDULE_SECONDS[schedule]
     settings = {}
     if mode in ("files", "both"):
@@ -58,13 +55,15 @@ def _verify_settings(payload: object, client_id: int,
 def save_client_schedule(
     username: str, password: str, client_id: int, client_name: str,
     client_os: str, backup_mode: str, schedule: str, confirmation: str,
-    *, api=_api, clock=time.time,
+    *, provider, api=None, clock=time.time,
 ) -> dict:
     """Save one client-scoped policy, then verify echoed settings.
 
     A policy update cannot install a client, choose live source folders,
     verify global image enablement, or establish a finished backup.
     """
+    ClientStatusError = provider.ClientStatusError
+    api = provider._api if api is None else api
     if (type(client_id) is not int or not 0 < client_id <= 2147483647 or
             not isinstance(client_name, str) or not 1 <= len(client_name) <= 100 or
             client_os not in ("windows", "linux") or
@@ -73,9 +72,9 @@ def save_client_schedule(
                              else "CONFIGURE WINDOWS BACKUPS")):
         raise ClientStatusError("Explicit client, platform and authorisation required")
     fields = _settings_values(backup_mode, schedule)
-    ses = _login_session(username, password, api)
+    ses = provider._login_session(username, password, api)
     observed = int(clock())
-    clients = _clients(api("status", {"ses": ses}), observed)
+    clients = provider._clients(api("status", {"ses": ses}), observed)
     matched = [row for row in clients
                if row["id"] == client_id and row["name"] == client_name]
     if len(matched) != 1 or matched[0]["online"] is not True:
