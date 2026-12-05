@@ -592,10 +592,51 @@ def status() -> dict:
             "filesystem_access_verified": False, "backup_restore_verified": False}
 
 
+def readiness() -> dict:
+    """Read-only local SMB prerequisite report, never a share approval.
+
+    A healthy-looking prerequisite report does NOT verify file access or make
+    a service safe to activate. Only verify-installed and real client QA can.
+    """
+    tools = {
+        "smbd": "/usr/sbin/smbd",
+        "testparm": "/usr/bin/testparm",
+        "pdbedit": "/usr/bin/pdbedit",
+        "ip": "/usr/sbin/ip",
+        "ss": "/usr/bin/ss",
+        "systemctl": "/usr/bin/systemctl",
+    }
+    found = {name: os.path.isfile(path) and os.access(path, os.X_OK)
+             for name, path in tools.items()}
+    checks = []
+    for name, present in found.items():
+        checks.append({"id": "binary_" + name,
+                       "state": "available" if present else "missing"})
+    report = status()
+    if report["configured"] is True:
+        checks.append({"id": "configuration", "state": "observed"})
+    elif report["configured"] is False:
+        checks.append({"id": "configuration", "state": "not_configured"})
+    else:
+        checks.append({"id": "configuration", "state": "unverified"})
+    checks.append({"id": "service", "state": report["status"]})
+    return {
+        "status": "prerequisites_observed" if all(found.values()) else "missing_dependencies",
+        "checks": checks, "share_names": report.get("shares", []),
+        "active": report["active"],
+        "ready_to_activate": False,
+        "filesystem_access_verified": False,
+        "client_read_write_verified": False,
+        "requires": "Local root verify-installed and separate Windows/Linux client tests",
+        "changes_performed": False,
+    }
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="EXPERIMENTAL opt-in Nexus SMB management")
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("status")
+    sub.add_parser("readiness")
     sub.add_parser("verify-installed")
     sub.add_parser("guard")
     pre = sub.add_parser("prepare")
@@ -614,6 +655,8 @@ def main(argv=None) -> int:
     try:
         if args.action == "status":
             result = status()
+        elif args.action == "readiness":
+            result = readiness()
         elif args.action == "verify-installed":
             result = verify_installed()
         elif args.action == "guard":
