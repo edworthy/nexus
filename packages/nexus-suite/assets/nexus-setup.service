@@ -1,0 +1,20 @@
+[Unit]
+Description=Nexus allowlisted setup operations
+Requires=nexus-setup.socket
+After=nexus-setup.socket
+
+[Service]
+Type=simple
+User=root
+Group=root
+ExecStart=/usr/bin/python3 -I /usr/lib/nexus-suite/nexus_setup_broker.py
+StateDirectory=nexus-setup
+StateDirectoryMode=0700
+UMask=0022
+Restart=on-failure
+RestartSec=2s
+# APT/dpkg must retain their normal package-install privileges. This service
+# has no TCP listener, generic shell endpoint or user-provided command.
+KillMode=control-group
+TimeoutStopSec=30s
+Environment=PYTHONDONTWRITEBYTECODE=1
