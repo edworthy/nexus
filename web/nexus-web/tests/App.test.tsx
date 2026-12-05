@@ -112,7 +112,7 @@ describe('B013 Windows first file-backup guide',()=>{
     fireEvent.change(screen.getByLabelText('UrBackup status account'),{target:{value:'observer'}});
     fireEvent.change(screen.getByLabelText('UrBackup password (one-time)'),{target:{value:'one-time-secret'}});
     fireEvent.click(screen.getByRole('button',{name:'Read backup client status'}));
-    await screen.findByText('Windows Test PC');
+    await screen.findByRole('option',{name:'Windows Test PC'});
     await waitFor(()=>expect(selection.disabled).toBe(false));
     fireEvent.change(selection,{target:{value:'10'}});
     expect(await screen.findByText('UrBackup reports a recent file backup')).toBeTruthy();
