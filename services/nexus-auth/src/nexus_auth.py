@@ -61,6 +61,7 @@ if _ub_clients_spec is None or _ub_clients_spec.loader is None:
 _ub_clients = module_from_spec(_ub_clients_spec)
 _ub_clients_spec.loader.exec_module(_ub_clients)
 urbackup_client_lookup = _ub_clients.fetch_clients
+urbackup_file_progress = _ub_clients.fetch_file_progress
 _urbackup_lookup_slots = threading.BoundedSemaphore(2)
 # B013: one confirmed start at a time. The cooldown also covers ambiguous
 # network outcomes, preventing repeated starts after a lost response.
@@ -889,6 +890,37 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
             supplied = self.headers.get('X-CSRF-Token', '')
             if not supplied or not hmac.compare_digest(supplied, user['csrf']):
                 return self.respond(403, {'error': 'csrf_denied'})
+            if path == '/api/v1/private/backup/urbackup/progress':
+                # Read-only, one-time progress with a separately permissioned
+                # UrBackup account. No stop_clientid/stop_id parameters.
+                if user['role'] != 'owner':
+                    return self.respond(403, {'error': 'owner_required'})
+                required = {'username', 'password', 'client_id', 'client_name'}
+                if (set(payload) != required or
+                        type(payload['client_id']) is not int or
+                        not 0 < payload['client_id'] <= 2147483647 or
+                        not all(isinstance(payload[k], str)
+                                for k in ('username', 'password', 'client_name'))):
+                    return self.respond(400, {'error': 'invalid_fields'})
+                observed = core_urbackup_status()
+                if (not isinstance(observed, dict) or
+                        observed.get('package_status') != 'installed' or
+                        observed.get('service_status') != 'active' or
+                        observed.get('local_web_port', {}).get('status') != 'reachable_unverified'):
+                    return self.respond(503, {'error': 'urbackup_local_service_unverified'})
+                if not _urbackup_lookup_slots.acquire(blocking=False):
+                    return self.respond(429, {'error': 'urbackup_lookup_busy'})
+                try:
+                    result = urbackup_file_progress(
+                        payload['username'], payload['password'],
+                        payload['client_id'], payload['client_name'])
+                    return self.respond(200, result)
+                except _ub_clients.ClientAuthenticationError:
+                    return self.respond(403, {'error': 'urbackup_login_denied'})
+                except (_ub_clients.ClientStatusError, OSError, TimeoutError, ValueError):
+                    return self.respond(503, {'error': 'urbackup_progress_unavailable'})
+                finally:
+                    _urbackup_lookup_slots.release()
             if path == '/api/v1/private/backup/urbackup/start-file':
                 # This is intentionally the only Nexus web backup-start action.
                 # Requires owner + CSRF (checked above), an exact typed
