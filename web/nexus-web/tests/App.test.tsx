@@ -365,7 +365,8 @@ describe('Alpha3-50 console-controlled backup scheduling',()=>{
       'test-csrf','configuser','one-time-password',31,'DebianLab',
       'linux','files','standard','CONFIGURE LINUX FILE BACKUPS');
     expect((within(setup).getByLabelText('Configuration password (one-time)') as HTMLInputElement).value).toBe('');
-    expect(within(setup).getByText(/does not/).textContent).toMatch(/not.*confirm your folders/);
+    expect(within(setup).getByText(/returned and read back the selected client schedule/).textContent)
+      .toContain('not confirm your folders');
   });
 
   it('offers Windows C volume image mode and refuses made-up complete recovery',async()=>{
