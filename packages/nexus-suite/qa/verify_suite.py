@@ -58,6 +58,9 @@ REQUIRED_FILES = {
     "usr/bin/nexus-suite-setup",
     "usr/bin/nexus-first-run",
     "usr/bin/nexus-rdp",
+    "usr/bin/nexus-gnome-rdp",
+    "lib/systemd/system/nexus-gnome-rdp-guard.service",
+    "lib/systemd/system/nexus-gnome-rdp-guard.timer",
     "usr/lib/nexus-suite/nexus-rdp-session",
     "usr/share/applications/nexus-first-run.desktop",
     "usr/bin/nexus-console",
@@ -109,10 +112,12 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
     if "firefox-esr" in deps or "firefox" in deps:
         raise ValueError("Firefox must not block headless or Ubuntu installation")
     recommends = output("dpkg-deb", "-f", str(package), "Recommends").decode()
+    if "avahi-daemon" not in recommends or "avahi-daemon" in deps:
+        raise ValueError("LAN name discovery must remain a recommendation")
     if "firefox-esr | firefox" not in recommends:
         raise ValueError("Expected Debian ESR or Ubuntu Firefox recommendation")
     suggests = output("dpkg-deb", "-f", str(package), "Suggests").decode()
-    for pkg in ("xrdp", "xorgxrdp", "xfce4", "dbus-x11", "xfonts-base", "smartmontools", "gnome-remote-desktop"):
+    for pkg in ("xrdp", "xorgxrdp", "xfce4", "dbus-x11", "xfonts-base", "smartmontools", "gnome-remote-desktop", "nftables"):
         if pkg not in suggests or pkg in deps or pkg in recommends:
             raise ValueError("RDP must remain explicitly opt-in: " + pkg)
     provides = output("dpkg-deb", "-f", str(package), "Provides").decode()
@@ -160,7 +165,7 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
         raise ValueError("First-run setup must recover local read-only services after modular replacement")
     if data["usr/bin/nexus-suite-setup"][0].mode & 0o111 == 0:
         raise ValueError("Setup helper not executable")
-    for name in ("usr/bin/nexus-first-run", "usr/bin/nexus-rdp", "usr/lib/nexus-suite/nexus-rdp-session"):
+    for name in ("usr/bin/nexus-first-run", "usr/bin/nexus-gnome-rdp", "usr/bin/nexus-rdp", "usr/lib/nexus-suite/nexus-rdp-session"):
         if not data[name][0].mode & 0o111:
             raise ValueError("Missing executable setup/RDP asset: " + name)
     if "--browser" not in setup or "exec /usr/bin/nexus-auth-setup" not in setup:
@@ -217,7 +222,7 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
     if "deb-systemd-invoke start nexus-setup.socket" in post and "if systemctl is-enabled --quiet nexus-setup.socket; then" not in post:
         raise ValueError("Setup socket cannot auto-start without previous explicit enablement")
     for bad in ("deb-systemd-invoke start nexus-auth", "systemctl enable --now",
-                "start nexus-helper", "start nexus-disk-probe", "nexus-rdp", "xrdp.service", "rm -rf",
+                "start nexus-helper", "start nexus-disk-probe", "nexus-rdp", "nexus-gnome-rdp", "gnome-remote-desktop.service", "xrdp.service", "rm -rf",
                 "mkfs.", "wipefs", "parted "):
         if bad in post:
             raise ValueError("Unsafe automatic postinstall action: " + bad)
