@@ -117,6 +117,17 @@ def observe_gnome_rdp(busy=False):
         return {"gnome": detected, "state": "review_required", "client_login_verified": False}
 
 
+def observe_health():
+    # Fixed read-only diagnostics; never return raw journal or secret material.
+    try:
+        result = json.loads(command("/usr/bin/nexus-doctor", "status", "--json", timeout=12))
+        if not isinstance(result, dict) or result.get("client_login_verified") is not False:
+            raise Refused("Invalid health report")
+        return result
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return None
+
+
 def validate_request(raw):
     if not isinstance(raw, dict) or set(raw) != {"action", "arguments", "confirm"}:
         raise Refused("invalid_request")
@@ -286,6 +297,7 @@ class Controller:
         return {"ok": True, "progress": progress, "hostname": socket.gethostname(),
                 "network": observe_network(), "rdp": observe_rdp(busy),
                 "gnome_rdp": observe_gnome_rdp(busy),
+                "health": observe_health(),
                 "smart": {"tools_installed": Path("/usr/sbin/smartctl").is_file(),
                           "timer": system_state(SMART)},
                 "storage_approved": False, "client_login_verified": False}
