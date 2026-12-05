@@ -21,6 +21,7 @@ MARKER = STATE / "managed.json"
 GROUP = "nexus-rdp-users"
 UNITS = ("xrdp.service", "xrdp-sesman.service")
 LAN_UNIT = "nexus-rdp-lan.service"
+LAN_PIN = Path("/etc/nexus-auth/rdp-lan.json")
 XRDP = Path("/etc/xrdp/xrdp.ini")
 SESMAN = Path("/etc/xrdp/sesman.ini")
 SESSION = "/usr/lib/nexus-suite/nexus-rdp-session"
@@ -58,6 +59,15 @@ def lan_policy():
     module = module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.read_policy()
+
+
+def pinned_lan_policy():
+    spec = spec_from_file_location("_nexus_rdp_pinned", "/usr/lib/nexus-auth/nexus_lan.py")
+    module = module_from_spec(spec)
+    spec.loader.exec_module(module)
+    selected = module.read_policy()
+    pinned = module.read_policy(LAN_PIN)
+    return selected if selected is not None and pinned == selected else None
 
 
 def expected_listeners(rows, policy):
@@ -203,6 +213,7 @@ def stop_and_mask():
     errors = []
     try:
         system("disable", "--now", LAN_UNIT)
+        LAN_PIN.unlink(missing_ok=True)
     except (OSError, subprocess.SubprocessError):
         errors.append(LAN_UNIT + " disable")
     for unit in UNITS:
@@ -326,6 +337,7 @@ def enable(user):
             # relay can accept clients. No unverified LAN connection is exposed.
             system("stop", *UNITS)
             ensure_lan_certificate(policy)
+            replace_file(LAN_PIN, json.dumps(policy).encode(), 0o644)
             system("start", "xrdp-sesman.service", "xrdp.service")
             system("enable", "--now", LAN_UNIT)
             for _ in range(20):
@@ -351,7 +363,7 @@ def status():
         return
     managed()
     rows = listeners()
-    policy = lan_policy()
+    policy = pinned_lan_policy()
     lan_active = bool(policy and expected_listeners(rows, policy) and
                       system("show", "-p", "ActiveState", "--value", LAN_UNIT).strip() == "active")
     print(json.dumps({"managed": True, "listeners": rows,
