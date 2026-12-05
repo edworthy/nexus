@@ -224,6 +224,9 @@ describe('connected Glass Console',()=>{
     expect(await screen.findByText('Host telemetry unavailable — no readings are being inferred.')).toBeTruthy();
     expect(await screen.findByText('0.1.0~alpha3-23')).toBeTruthy();
     expect(screen.getAllByText('Local API responding').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByText('CPU & graphics details'));
+    expect(await screen.findByText('No verified host sample is available.')).toBeTruthy();
+    expect(screen.queryByText('No supported graphics device was observed.')).toBeNull();
   });
   it('shows actual physical NIC rates and explicitly excludes virtual overlays',async()=>{
     loggedIn();render(<App/>);

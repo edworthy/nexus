@@ -193,7 +193,7 @@ function HostDetails({ metrics }: { metrics: HostTelemetry | null }) {
         return <div className="gpu-detail" key={gpu.device}><strong>{gpu.name || gpu.device}</strong><small>{gpu.driver || 'Driver unavailable'} · {gpu.device}</small>
           {gpu.driver==='amdgpu' ? <dl>{readings.map(([name,value])=><div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
             : <p className="small-muted">Detailed sensors are not available for this driver in this build.</p>}</div>;
-      })}</div> : <p className="small-muted">No supported graphics device was observed.</p>}
+      })}</div> : <p className="small-muted">{!valid ? 'No verified host sample is available.' : !Array.isArray(metrics.graphics) ? 'Graphics observations are unavailable.' : 'No supported graphics device was observed.'}</p>}
       <p className="detail-caption">AMD sensor availability depends on the driver and hardware. On APUs, reported SoC power can include the CPU.</p>
     </section></div>}
   </details>;
