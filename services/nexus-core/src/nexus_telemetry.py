@@ -17,7 +17,10 @@ import re
 import subprocess
 import threading
 
-UNIT_NAMES = ('nexus-core.service', 'nexus-auth.service', 'nexus-recovery.service', 'nexus-helper.service')
+_service_spec = spec_from_file_location('_nexus_service_state', Path(__file__).with_name('nexus_service_state.py'))
+_service_state = module_from_spec(_service_spec)
+_service_spec.loader.exec_module(_service_state)
+UNIT_NAMES = _service_state.UNITS
 SAFE_SENSOR_LABEL = re.compile(r'[^A-Za-z0-9 _()./+:-]')
 MAX_SENSORS = 16
 
@@ -45,13 +48,7 @@ def safe_label(text: str) -> str:
 def probe_unit(unit: str) -> str:
     if unit not in UNIT_NAMES:
         raise ValueError('Service name is not allowlisted')
-    try:
-        result = subprocess.run(['/usr/bin/systemctl', 'is-active', unit],
-                                capture_output=True, text=True, timeout=0.25, check=False)
-    except (OSError, subprocess.TimeoutExpired):
-        return 'unknown'
-    answer = result.stdout.strip()
-    return answer if answer in ('active', 'inactive', 'failed', 'activating', 'deactivating') else 'unknown'
+    return _service_state.observe()[unit.removesuffix('.service')]
 
 
 class LinuxTelemetry:
@@ -194,27 +191,34 @@ class LinuxTelemetry:
         return {'status': 'available' if readings else 'unavailable', 'readings': readings}
 
     def services(self) -> dict:
+        if self.service_probe is probe_unit:
+            return _service_state.observe()
         statuses = {}
         for unit in UNIT_NAMES:
             try:
                 state = self.service_probe(unit)
             except (OSError, ValueError, subprocess.TimeoutExpired):
                 state = 'unknown'
-            statuses[unit.removesuffix('.service')] = state if state in ('active', 'inactive', 'failed', 'activating', 'deactivating') else 'unknown'
+            statuses[unit.removesuffix('.service')] = state if state in _service_state.STATES else 'unknown'
         return statuses
 
     def system(self) -> dict:
         # Never include os.uname().nodename (hostname), machine IDs or user data.
         info = os.uname()
         pretty = 'Unavailable'
+        release = None
         try:
-            for line in self.os_release.read_text(encoding='utf-8').splitlines():
-                if line.startswith('PRETTY_NAME='):
-                    pretty = safe_label(line.partition('=')[2].strip().strip('"'))
-                    break
-        except OSError:
+            fields = dict(line.split('=', 1) for line in self.os_release.read_text(encoding='utf-8').splitlines()
+                          if '=' in line and not line.startswith('#'))
+            pretty = safe_label(fields.get('PRETTY_NAME', pretty).strip().strip('"'))
+            if fields.get('ID', '').strip('"') == 'debian':
+                version = self.os_release.with_name('debian_version').read_text(encoding='ascii').strip()
+                if re.fullmatch(r'[0-9]{1,3}(?:\.[0-9]{1,4}){1,2}', version):
+                    release = version
+        except (OSError, UnicodeError):
             pass
-        return {'os': pretty, 'kernel': safe_label(info.release), 'architecture': safe_label(info.machine)}
+        return {'os': pretty, 'debian_version': release, 'kernel': safe_label(info.release), 'architecture': safe_label(info.machine)}
+
 
     def sample(self) -> dict:
         cpu = self.cpu()
@@ -223,11 +227,21 @@ class LinuxTelemetry:
         filesystem = self.filesystem()
         temperatures = self.temperatures()
         services = self.services()
-        hardware = _host_hardware.identity(self.proc, self.sys)
-        graphics = _host_hardware.graphics(self.sys)
+        try:
+            hardware = _host_hardware.identity(self.proc, self.sys)
+        except (OSError, ValueError, RuntimeError):
+            hardware = None
+        try:
+            graphics = _host_hardware.graphics(self.sys)
+        except (OSError, ValueError, RuntimeError):
+            graphics = None
         missing = [name for name, data in [('cpu', cpu), ('memory', memory), ('uptime', uptime),
                                            ('root_filesystem', filesystem), ('temperatures', temperatures)]
                    if data['status'] == 'unavailable']
+        if hardware is None:
+            missing.append('hardware')
+        if graphics is None:
+            missing.append('graphics')
         return {'api_version': 'v1', 'source': 'linux_kernel_read_only', 'scope': 'nexus_host_only',
                 'sampled_at': timestamp(), 'system': self.system(), 'cpu': cpu, 'memory': memory, 'uptime': uptime,
                 'root_filesystem': filesystem, 'temperatures': temperatures, 'services': services,

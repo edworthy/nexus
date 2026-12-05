@@ -111,6 +111,12 @@ export default function ServerSetup({me,targets,onDashboard}: {me:Me;targets:Bac
       </section>
     </>}
     {section==='health'&&<>
+      <section className="tile"><h3>Core API readiness</h3>
+        {health?.core?<><p>Service: <strong>{health.core.unit.active}</strong> · Local API: <strong>{health.core.api.state.replaceAll('_',' ')}</strong>{health.core.api.schema_version!==null?' · Database schema '+health.core.api.schema_version:''}</p>
+          <p>{health.core.ready?'Core service and local API verified.':'Core readiness not verified. Inspect the server journal before changing state.'}{health.core.unit.exit_status?' · Last exit status: '+health.core.unit.exit_status:''}</p>
+          {health.core.unit.exit_status==='78'&&<p role="status">Configuration or database path validation failed. Existing state is retained.</p>}</>:<p>Core readiness unavailable.</p>}
+        <p>Local diagnostic: <code>sudo nexus-doctor core-check</code></p>
+      </section>
       <section className="tile"><h3>Clock and time synchronisation</h3>
         {!health?<p>System health observations unavailable. Run <code>sudo nexus-doctor</code> locally.</p>:<>
           <p>Server time: <strong>{new Date(health.clock.epoch*1000).toISOString()}</strong> · {health.clock.timezone||'Timezone unknown'}</p>

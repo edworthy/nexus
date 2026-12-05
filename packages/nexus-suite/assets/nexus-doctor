@@ -10,6 +10,7 @@ import stat
 import subprocess
 import time
 
+CORE = "nexus-core.service"
 AUTH = "nexus-auth.service"
 REDIRECT = "nexus-http-redirect.service"
 SETUP = "nexus-setup.socket"
@@ -18,7 +19,7 @@ SESMAN = "xrdp-sesman.service"
 RELAY = "nexus-rdp-lan.service"
 NATIVE = "gnome-remote-desktop.service"
 TIMER = "nexus-lan-recovery.timer"
-UNITS = (AUTH, REDIRECT, SETUP, XRDP, SESMAN, RELAY, NATIVE, TIMER)
+UNITS = (CORE, AUTH, REDIRECT, SETUP, XRDP, SESMAN, RELAY, NATIVE, TIMER)
 STATE = Path("/var/lib/nexus-auth")
 CONFIG = Path("/etc/nexus-auth/config.json")
 PIN = Path("/etc/nexus-auth/rdp-lan.json")
@@ -48,12 +49,13 @@ def unit(name):
     try:
         row = fields(command("/usr/bin/systemctl", "show", "-p", "LoadState", "-p",
                              "ActiveState", "-p", "UnitFileState", "-p",
-                             "ActiveEnterTimestampMonotonic", name))
+                             "ActiveEnterTimestampMonotonic", "-p", "Result", "-p", "ExecMainStatus", name))
         age = int(row.get("ActiveEnterTimestampMonotonic", "0")) / 1000000
         return {"active": row.get("ActiveState", "unknown"),
                 "enabled": row.get("UnitFileState", "unknown"),
                 "load": row.get("LoadState", "unknown"),
-                "age_seconds": max(0, int(time.monotonic() - age)) if age else None}
+                "age_seconds": max(0, int(time.monotonic() - age)) if age else None,
+                "result": row.get("Result"), "exit_status": row.get("ExecMainStatus")}
     except (OSError, ValueError, subprocess.SubprocessError):
         return {"active": "unknown", "enabled": "unknown", "load": "unknown", "age_seconds": None}
 
@@ -87,6 +89,18 @@ def auth_certificate(module, directory, address, names=()):
     if cert.is_file() != key.is_file() or cert.is_symlink() or key.is_symlink():
         report["state"] = "partial_or_unsafe"
     return report
+
+
+def core_check():
+    try:
+        spec = spec_from_file_location("_nexus_runtime", "/usr/lib/nexus-core/nexus_runtime.py")
+        runtime = module_from_spec(spec)
+        spec.loader.exec_module(runtime)
+        api = runtime.core_health(timeout=1.0)
+    except (OSError, ValueError, ImportError):
+        api = {"state": "unavailable", "schema_version": None}
+    state = unit(CORE)
+    return {"unit": state, "api": api, "ready": state["active"] == "active" and api["state"] == "ready"}
 
 
 def observe(include_dns=False):
@@ -133,7 +147,7 @@ def observe(include_dns=False):
             except (OSError, subprocess.SubprocessError):
                 discovery[name] = {"addresses": [], "matches_lan": False}
     observed = endpoints()
-    relevant = {80, 3389, 3390}
+    relevant = {80, 3389, 3390, 8767}
     if port is not None:
         relevant.add(port)
     if observed is not None:
@@ -141,12 +155,12 @@ def observe(include_dns=False):
     return {"clock": clock, "units": units, "lan": policy, "lan_state": policy_state,
             "port": port, "hostnames": list(names), "certificates": certificates,
             "listeners": observed, "rdp_pin_matches": matching_pin, "dns": discovery,
-            "client_login_verified": False}
+            "core": core_check(), "client_login_verified": False}
 
 
 def recovery_plan(report):
     """Only previously enabled units, valid certificates and unchanged LAN."""
-    if not report["clock"]["plausible"] or report["listeners"] is None:
+    if report["listeners"] is None:
         return []
     units, certs = report["units"], report["certificates"]
     bound = set(report["listeners"])
@@ -158,6 +172,16 @@ def recovery_plan(report):
     def inactive(name):
         return units[name]["active"] in ("inactive", "failed")
     actions = []
+    # Core is local-only and does not require a plausible TLS clock.
+    # Never reset a failed Core automatically: systemd owns bounded retries,
+    # and configuration failures must not become an endless restart loop.
+    core = units.get(CORE, {})
+    if (core.get("load") == "loaded" and core.get("enabled") in ENABLED
+            and core.get("active") == "inactive"
+            and not any(value.endswith(":8767") for value in bound)):
+        actions.append(("start", CORE))
+    if not report["clock"]["plausible"]:
+        return actions
     if enabled(AUTH) and port and ready("local"):
         local = f"127.0.0.1:{port}"
         wanted = f"{lan['address']}:{port}" if lan else None
@@ -220,6 +244,10 @@ def recover(report, quiet=False):
                     command("/usr/bin/nexus-rdp", "verify-policy", timeout=8)
                     if name == RELAY and unit(XRDP)["active"] != "active":
                         continue
+                if name == CORE:
+                    listeners = endpoints()
+                    if current["active"] != "inactive" or listeners is None or any(value.endswith(":8767") for value in listeners):
+                        continue
                 if current["active"] == "failed":
                     command("/usr/bin/systemctl", "reset-failed", name)
                 command("/usr/bin/systemctl", action, name, timeout=40)
@@ -233,7 +261,7 @@ def recover(report, quiet=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", nargs="?", default="status", choices=("status", "recover"))
+    parser.add_argument("action", nargs="?", default="status", choices=("status", "recover", "core-check"))
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--dns", action="store_true", help="optional server-side hostname resolution")
     parser.add_argument("--quiet", action="store_true")
@@ -244,6 +272,10 @@ def main():
     if args.action == "recover" and args.confirm != "RECOVER ENABLED NEXUS":
         parser.error("Explicit recovery confirmation required")
     try:
+        if args.action == "core-check":
+            result = core_check()
+            print(json.dumps(result, indent=2))
+            return 0 if result["ready"] else 1
         report = observe(include_dns=args.dns)
         if args.action == "recover":
             results = recover(report, quiet=args.quiet)

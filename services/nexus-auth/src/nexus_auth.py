@@ -585,13 +585,13 @@ def installed_build():
     return module.report()
 
 
-def broker_request(payload):
+def broker_request(payload, *, timeout=70):
     """Fixed Unix socket only; never forward HTTP URLs, headers or credentials."""
     raw = json.dumps(payload, separators=(',', ':')).encode() + b'\n'
     if len(raw) > 8192:
         raise AuthError('setup_request_too_large')
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-        conn.settimeout(70)
+        conn.settimeout(timeout)
         conn.connect('/run/nexus-setup.sock')
         conn.sendall(raw)
         with conn.makefile('rb') as reply:
@@ -602,6 +602,28 @@ def broker_request(payload):
     if not isinstance(result, dict) or type(result.get('ok')) is not bool:
         raise AuthError('setup_reply_invalid')
     return result
+
+
+def observed_service_fallback(metrics):
+    # Only the authenticated owner's live metrics may use the existing setup
+    # socket; never expose arbitrary systemd state or extend viewer privileges.
+    services = metrics.get('services')
+    allowed = ('nexus-core', 'nexus-auth', 'nexus-recovery', 'nexus-helper')
+    if not isinstance(services, dict) or not any(services.get(name) == 'unknown' for name in allowed):
+        return metrics
+    try:
+        reply = broker_request({'action': 'service-status', 'arguments': {}, 'confirm': ''}, timeout=2.0)
+        values = reply.get('services')
+        if reply.get('ok') is True and isinstance(values, dict):
+            states = {'active', 'inactive', 'failed', 'activating', 'deactivating', 'reloading', 'maintenance', 'not_installed'}
+            metrics = dict(metrics)
+            metrics['services'] = dict(services)
+            for name in allowed:
+                if services.get(name) == 'unknown' and values.get(name) in states:
+                    metrics['services'][name] = values[name]
+    except (OSError, ValueError, TypeError):
+        pass
+    return metrics
 
 
 def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
@@ -904,6 +926,8 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
                         return self.respond(503, {'error': 'build_info_unavailable'}, head=head)
                 if path == '/api/v1/private/metrics':
                     metrics = core_telemetry('/api/v1/metrics')
+                    if metrics is not None and user['role'] == 'owner':
+                        metrics = observed_service_fallback(metrics)
                     return self.respond(200, metrics, head=head) if metrics is not None else self.respond(503, {'error': 'metrics_unavailable'}, head=head)
                 if path == '/api/v1/private/diagnostics':
                     if user['role'] != 'owner':

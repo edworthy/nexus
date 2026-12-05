@@ -12,6 +12,8 @@ trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 mkdir -p "$DEST" "$WORK/DEBIAN" "$WORK/usr/lib/nexus-core" "$WORK/usr/bin" \
   "$WORK/lib/systemd/system" "$WORK/etc/nexus-core" "$WORK/usr/share/doc/nexus-core"
 install -m 0644 "$ROOT/src/nexus_core.py" "$WORK/usr/lib/nexus-core/nexus_core.py"
+install -m 0644 "$ROOT/src/nexus_runtime.py" "$WORK/usr/lib/nexus-core/nexus_runtime.py"
+install -m 0644 "$ROOT/src/nexus_service_state.py" "$WORK/usr/lib/nexus-core/nexus_service_state.py"
 install -m 0644 "$ROOT/src/nexus_telemetry.py" "$WORK/usr/lib/nexus-core/nexus_telemetry.py"
 install -m 0644 "$ROOT/src/nexus_host_hardware.py" "$WORK/usr/lib/nexus-core/nexus_host_hardware.py"
 install -m 0644 "$ROOT/src/nexus_network.py" "$WORK/usr/lib/nexus-core/nexus_network.py"
@@ -52,12 +54,17 @@ cat > "$WORK/lib/systemd/system/nexus-core.service" <<'EOF'
 Description=Project Nexus Core local API (read-only pre-alpha)
 Documentation=https://github.com/edworthy/nexus/blob/main/services/nexus-core/README.md
 After=network.target
+StartLimitIntervalSec=120s
+StartLimitBurst=3
 
 [Service]
-Type=simple
+Type=notify
+NotifyAccess=main
+TimeoutStartSec=30s
 ExecStart=/usr/bin/python3 -I /usr/lib/nexus-core/nexus_core.py --config /etc/nexus-core/config.json
 Restart=on-failure
-RestartSec=3s
+RestartSec=10s
+RestartPreventExitStatus=78
 DynamicUser=yes
 StateDirectory=nexus-core
 StateDirectoryMode=0700
@@ -273,23 +280,28 @@ cat > "$WORK/DEBIAN/postinst" <<'EOF'
 set -e
 if [ "$1" = configure ]; then
   if command -v deb-systemd-helper >/dev/null 2>&1; then
-    deb-systemd-helper unmask nexus-core.service >/dev/null || true
     if [ -z "${2:-}" ]; then
+      deb-systemd-helper unmask nexus-core.service >/dev/null || true
       deb-systemd-helper enable nexus-core.service >/dev/null || true
-    elif deb-systemd-helper --quiet was-enabled nexus-core.service; then
+    elif systemctl is-enabled --quiet nexus-core.service; then
       deb-systemd-helper enable nexus-core.service >/dev/null || true
     else
       deb-systemd-helper update-state nexus-core.service >/dev/null || true
     fi
   fi
-  # Live-build chroots must not start services. Upgrades never force-start a
-  # stopped service. Respect policy-rc.d through the standard Debian helper.
+  # Restore enabled Core after upgrades, including when the old process failed.
+  # Do not enable disabled/masked services; respect Debian policy-rc.d.
   if [ -d /run/systemd/system ] && command -v deb-systemd-invoke >/dev/null 2>&1; then
     command -v systemctl >/dev/null 2>&1 && systemctl --system daemon-reload >/dev/null 2>&1 || true
     if [ -z "${2:-}" ]; then
-      deb-systemd-invoke start nexus-core.service >/dev/null || true
+      deb-systemd-invoke start nexus-core.service || echo "Nexus Core failed startup; inspect systemctl status nexus-core" >&2
+    elif systemctl is-enabled --quiet nexus-core.service; then
+      if systemctl is-failed --quiet nexus-core.service; then
+        systemctl reset-failed nexus-core.service || true
+      fi
+      deb-systemd-invoke restart nexus-core.service || echo 'Nexus Core failed startup; inspect systemctl status nexus-core' >&2
     else
-      deb-systemd-invoke try-restart nexus-core.service >/dev/null || true
+      deb-systemd-invoke try-restart nexus-core.service || echo 'Nexus Core restart failed' >&2
     fi
   fi
 fi

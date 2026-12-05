@@ -13,11 +13,36 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('nexus_auth', HERE / 'src/nexus_auth.py')
 auth = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(auth)
+
+
+class ObservedServices(unittest.TestCase):
+    def test_fixed_fallback_only_replaces_unknown_states(self):
+        metrics = {'services': {'nexus-core': 'active', 'nexus-auth': 'unknown', 'nexus-helper': 'unknown'}}
+        with patch.object(auth, 'broker_request', return_value={'ok': True, 'services': {
+                'nexus-core': 'failed', 'nexus-auth': 'active', 'nexus-helper': 'not_installed',
+                'outside-service': 'active'}}) as broker:
+            result = auth.observed_service_fallback(metrics)
+        self.assertEqual(result['services'], {'nexus-core': 'active', 'nexus-auth': 'active',
+                                            'nexus-helper': 'not_installed'})
+        self.assertEqual(metrics['services']['nexus-auth'], 'unknown')
+        broker.assert_called_once_with({'action': 'service-status', 'arguments': {}, 'confirm': ''}, timeout=2.0)
+
+    def test_unreachable_broker_remains_unknown(self):
+        metrics = {'services': {'nexus-core': 'unknown'}}
+        with patch.object(auth, 'broker_request', side_effect=OSError('fixture unavailable')):
+            self.assertEqual(auth.observed_service_fallback(metrics), metrics)
+
+    def test_known_states_do_not_call_broker(self):
+        metrics = {'services': {'nexus-core': 'active', 'nexus-helper': 'inactive'}}
+        with patch.object(auth, 'broker_request') as broker:
+            self.assertEqual(auth.observed_service_fallback(metrics), metrics)
+            broker.assert_not_called()
 
 
 class PrivateState(unittest.TestCase):

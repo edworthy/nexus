@@ -23,6 +23,8 @@ EXPECTED_CONF = {
 REQUIRED_FILES = {
     "usr/lib/nexus-recovery/nexus_recovery.py",
     "usr/lib/nexus-core/nexus_core.py",
+    "usr/lib/nexus-core/nexus_runtime.py",
+    "usr/lib/nexus-core/nexus_service_state.py",
     "usr/lib/nexus-core/nexus_network.py",
     "usr/lib/nexus-core/nexus_telemetry.py",
     "usr/lib/nexus-core/nexus_host_hardware.py",
@@ -232,6 +234,11 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
         raise ValueError("Unexpected automatic power or network mutation")
     if "deb-systemd-invoke start nexus-core.service nexus-recovery.service" not in post:
         raise ValueError("Core/Recovery first-install startup missing")
+    core_unit = data["lib/systemd/system/nexus-core.service"][1].decode()
+    if not all(token in core_unit for token in ("Type=notify", "NotifyAccess=main", "RestartPreventExitStatus=78", "StartLimitBurst=3", "DynamicUser=yes", "StateDirectoryMode=0700", "PrivateDevices=yes")):
+        raise ValueError("Core readiness or private-state protection missing")
+    if "/usr/bin/nexus-doctor core-check" not in post or 'deb-systemd-invoke restart "$unit"' not in post:
+        raise ValueError("Core readiness check or enabled service restoration missing")
     if "try-restart nexus-auth.service" not in post:
         raise ValueError("Active Auth upgrade restart missing")
     if "deb-systemd-invoke start nexus-setup.socket" in post and "if systemctl is-enabled --quiet nexus-setup.socket; then" not in post:

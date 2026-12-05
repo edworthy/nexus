@@ -26,6 +26,9 @@ from urllib.request import urlopen
 # The Debian unit runs Python with -I: script directories are deliberately not
 # on sys.path. Load the read-only companion from this fixed package location.
 from importlib.util import module_from_spec, spec_from_file_location
+_runtime_spec = spec_from_file_location('_nexus_runtime', Path(__file__).with_name('nexus_runtime.py'))
+_runtime = module_from_spec(_runtime_spec)
+_runtime_spec.loader.exec_module(_runtime)
 _telemetry_file = Path(__file__).with_name('nexus_telemetry.py')
 _telemetry_spec = spec_from_file_location('_nexus_telemetry', _telemetry_file)
 if _telemetry_spec is None or _telemetry_spec.loader is None:
@@ -119,19 +122,16 @@ def load_config(filename: str | None = None) -> dict:
     db = result['database_path']
     if not isinstance(db, str) or not db or not Path(db).is_absolute() or '\x00' in db:
         raise ValueError('database_path must be an absolute filesystem path')
+    result['database_path'] = str(_runtime.database_path(db))
     return result
 
 
 def _assert_path(path: Path) -> None:
-    if path.is_symlink() or path.parent.is_symlink():
-        raise ValueError('Refusing to open a symlinked database path')
-    if path.exists() and not path.is_file():
-        raise ValueError('Database target must be a regular file')
-    if path.parent.exists() and not path.parent.is_dir():
-        raise ValueError('Database parent must be a directory')
+    _runtime.validate_database_path(path)
 
 
 def _open_db(path: Path, *, readonly: bool = False) -> sqlite3.Connection:
+    path = _runtime.database_path(path)
     _assert_path(path)
     if readonly:
         uri = 'file:' + quote(str(path), safe='/') + '?mode=ro'
@@ -167,7 +167,7 @@ def verify_schema(conn: sqlite3.Connection) -> int:
 
 
 def initialize_database(database_path: str) -> dict:
-    path = Path(database_path)
+    path = _runtime.database_path(database_path)
     _assert_path(path)
     path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
     _assert_path(path)
@@ -248,14 +248,15 @@ def discover_capabilities(recovery_probe=None) -> list[dict]:
 def make_server(config: dict, recovery_probe=None, telemetry=None, network=None) -> ThreadingHTTPServer:
     if config['bind_host'] != '127.0.0.1':
         raise ValueError('Nexus Core API is loopback-only until B006')
-    db = config['database_path']
+    db = str(_runtime.database_path(config['database_path']))
     port = config['bind_port']
     collector = telemetry if telemetry is not None else LinuxTelemetry()
     if network is not None:
         network_monitor = network
     else:
         try:
-            network_monitor = NetworkMonitor(Path(db).with_name('network-history.sqlite3'))
+            history_path = _runtime.validate_database_path(Path(db).with_name('network-history.sqlite3'))
+            network_monitor = NetworkMonitor(history_path)
         except (OSError, ValueError, sqlite3.Error) as exc:
             LOG.warning('Network history unavailable; Core remains read-only and available: %s', exc)
             network_monitor = DisabledNetworkMonitor()
@@ -385,6 +386,8 @@ def main(argv=None) -> int:
             print(json.dumps(result, sort_keys=True))
             return 0
         logging.basicConfig(level=logging.INFO, format='%(levelname)s %(message)s')
+        if not database_status(cfg['database_path']):
+            raise ValueError('Core database failed readiness verification')
         server = make_server(cfg)
         LOG.info('Nexus Core bound to http://127.0.0.1:%d; authentication and writes disabled', cfg['bind_port'])
         stopped = threading.Event()
@@ -398,6 +401,9 @@ def main(argv=None) -> int:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
+            if cfg['bind_port'] == _runtime.SERVICE_PORT and _runtime.core_health(timeout=3)['state'] != 'ready':
+                raise OSError('Core local API failed readiness verification')
+            _runtime.notify_ready()
             stopped.wait()
         finally:
             server.shutdown()
@@ -405,7 +411,10 @@ def main(argv=None) -> int:
             server.network_monitor.stop()
             thread.join(timeout=2)
         return 0
-    except (OSError, ValueError, sqlite3.Error) as exc:
+    except ValueError as exc:
+        LOG.error('Nexus Core configuration/state validation failed: %s', exc)
+        return _runtime.CONFIG_EXIT
+    except (OSError, sqlite3.Error) as exc:
         LOG.error('Nexus Core startup failed: %s', exc)
         return 1
 
