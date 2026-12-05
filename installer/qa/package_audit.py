@@ -83,6 +83,8 @@ def audit_package(path):
     if conffiles != {'/' + x for x in etc_files}:
         raise ValueError(f'Conffiles do not match /etc payload for {name}: {sorted(conffiles)}')
     if name == 'nexus-core':
+        if debian_version_at_least(version, '0.1.0-16') and 'usr/lib/nexus-core/nexus_host_hardware.py' not in data:
+            raise ValueError('Missing host graphics/identity reader')
         if 'lib/systemd/system/nexus-core.service' not in data:
             raise ValueError('Missing Core systemd service')
         if 'usr/lib/nexus-core/nexus_core.py' not in data:
@@ -153,6 +155,8 @@ def audit_package(path):
         if settings.get('admin_host') != '127.0.0.1' or settings.get('boot_host') != '127.0.0.1':
             raise ValueError('Recovery listeners must remain loopback-only by default')
     if name == 'nexus-auth':
+        if debian_version_at_least(version, '0.1.0-15') and 'usr/lib/nexus-auth/nexus_build_info.py' not in data:
+            raise ValueError('Missing installed package observer')
         required = ('lib/systemd/system/nexus-auth.service', 'usr/lib/nexus-auth/nexus_auth.py',
                     'usr/bin/nexus-auth-setup', 'usr/lib/nexus-auth/nexus_lan.py')
         if any(path not in data for path in required):
