@@ -71,7 +71,7 @@ printf '[2/4] Building and testing Classic Glass (locked npm dependencies)...\n'
     npm test
   else
     # Keep the fast loop quick but test the new B013 decision logic.
-    npm test -- tests/windowsFirstBackup.test.ts tests/App.test.tsx
+    npm test -- tests/windowsFirstBackup.test.ts tests/restoreComparison.test.ts tests/App.test.tsx
   fi
   npm run build
 )
