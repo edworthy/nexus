@@ -93,3 +93,5 @@
 .sidebar-tag small{display:block;margin-top:2px;font-size:9px;font-weight:500;letter-spacing:0;color:#a7cce3}
 @media(max-width:650px){.glass-host-panel .telemetry-bottom{grid-template-columns:1fr}.glass-host-panel .host-card-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:0 10px 12px}.glass-host-panel .host-metric{padding:10px;min-height:132px}.host-metric-reading{flex-wrap:wrap;gap:0}.host-sparkline{max-width:100%;width:66px;height:26px}.glass-host-panel .host-metric .telemetry-value{font-size:21px}.glass-host-panel .host-metric .host-unavailable{font-size:14px}.host-identity{margin:12px}.glass-host-panel>.host-heading{padding:12px}}
 @media(max-width:360px){.glass-host-panel .host-card-grid{grid-template-columns:1fr}}
+
+.mobile-build{display:none}.sidebar-tag{flex-direction:column;align-items:flex-start}@media(max-width:600px){.mobile-build{display:block;font-size:10px;color:var(--muted);overflow-wrap:anywhere;margin-top:4px}}
