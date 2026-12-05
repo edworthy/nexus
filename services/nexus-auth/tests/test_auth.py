@@ -318,7 +318,15 @@ class HTTPAuthentication(unittest.TestCase):
         self.assertEqual(self.req('GET',route,cookie=self.owner)[0],404)
         self.assertEqual(self.req('POST',route,{'username':'observer'},
                                   cookie=self.owner,csrf=self.csrf)[0],400)
-        with patch.object(auth,'urbackup_client_lookup',return_value=report) as probe:
+        present={'package_status':'installed','service_status':'active',
+                 'local_web_port':{'status':'reachable_unverified'}}
+        with patch.object(auth,'core_urbackup_status',return_value=None), \
+             patch.object(auth,'urbackup_client_lookup') as probe:
+            self.assertEqual(self.req('POST',route,fields,
+                            cookie=self.owner,csrf=self.csrf)[0],503)
+            probe.assert_not_called()
+        with patch.object(auth,'core_urbackup_status',return_value=present), \
+             patch.object(auth,'urbackup_client_lookup',return_value=report) as probe:
             status, body, headers=self.req('POST',route,fields,
                                            cookie=self.owner,csrf=self.csrf)
             self.assertEqual(status,200)
@@ -326,11 +334,13 @@ class HTTPAuthentication(unittest.TestCase):
             self.assertEqual(headers.get('Cache-Control'),'no-store')
             self.assertNotIn(fields['password'],json.dumps(body))
             probe.assert_called_once_with('observer',fields['password'])
-        with patch.object(auth,'urbackup_client_lookup',
+        with patch.object(auth,'core_urbackup_status',return_value=present), \
+             patch.object(auth,'urbackup_client_lookup',
                           side_effect=auth._ub_clients.ClientAuthenticationError('denied')):
             status, body, _=self.req('POST',route,fields,cookie=self.owner,csrf=self.csrf)
             self.assertEqual((status,body), (403,{'error':'urbackup_login_denied'}))
-        with patch.object(auth,'urbackup_client_lookup',
+        with patch.object(auth,'core_urbackup_status',return_value=present), \
+             patch.object(auth,'urbackup_client_lookup',
                           side_effect=auth._ub_clients.ClientStatusError('secret token value')):
             status, body, _=self.req('POST',route,fields,cookie=self.owner,csrf=self.csrf)
             self.assertEqual((status,body), (503,{'error':'urbackup_clients_unavailable'}))
