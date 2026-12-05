@@ -25,8 +25,7 @@ class Alpha350ConsoleBackupGate(unittest.TestCase):
         self.assertIn("client_settings_readback",policy)
         self.assertIn("automatic_backups_active",policy)
         self.assertIn('"restore_verified": False',policy)
-        self.assertIn('"image_letters":',policy) if False else None
-        self.assertIn('"image_letters"',policy)
+        self.assertIn('image_letters="C"',policy)
         self.assertIn('HOST = "127.0.0.1"',adapter)
 
     def test_transport_is_client_only_and_never_changes_global_storage(self):
