@@ -176,10 +176,10 @@ def install():
     # Mask before APT so Debian maintainer scripts cannot start systemd units.
     system("mask", *UNITS)
     STATE.mkdir(mode=0o700)
-    os.umask(0o077)
     try:
         subprocess.run(["/usr/bin/apt-get", "--no-install-recommends", "install", *PACKAGES],
                        check=True, env=ENV)
+        os.umask(0o077)
         if listeners():
             raise Refused("Unexpected RDP listener after installation")
         for unit in UNITS:
