@@ -64,6 +64,19 @@ class ClientAdapterTests(unittest.TestCase):
             "salt": "salt", "rnd": "rnd", "pbkdf2_rounds": 20}),
             hashlib.md5(("rnd" + derived).encode()).hexdigest())
 
+    def test_pbkdf_rounds_string_and_backup_issues_do_not_falsely_report_success(self):
+        reference = module._hash_password("pass", {"salt": "salt", "rnd": "rnd",
+                                                   "pbkdf2_rounds": 20})
+        self.assertEqual(reference, module._hash_password("pass", {
+            "salt": "salt", "rnd": "rnd", "pbkdf2_rounds": "20"}))
+        api, _ = self.api_fixture([{
+            "id": 8, "name": "WarningPC", "online": True, "lastbackup": 1734000000,
+            "file_ok": True, "last_filebackup_issues": 3
+        }])
+        report = module.fetch_clients("monitor", "password", api=api,
+                                      clock=lambda: 1796497200)
+        self.assertEqual(report["clients"][0]["file_status"], "reported_not_ok")
+
     def test_denied_login_has_no_status_call(self):
         api, calls = self.api_fixture([], login=False)
         with self.assertRaises(module.ClientAuthenticationError):
