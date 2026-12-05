@@ -5,13 +5,63 @@ import json
 import os
 import re
 import socket
+import ssl
+import time
 from pathlib import Path
 import stat
 import subprocess
 import tempfile
 
 POLICY = Path("/etc/nexus-auth/lan.json")
+BUILD_CLOCK_FLOOR = 1796169600  # Suite release build epoch; not a substitute for NTP.
 PRIVATE = tuple(ipaddress.ip_network(cidr) for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+
+
+def clock_plausible(now=None):
+    """Reject a clock older than this release before minting TLS identities."""
+    return (time.time() if now is None else now) >= BUILD_CLOCK_FLOOR
+
+
+def certificate_report(path, address, *, names=(), now=None):
+    """Report only public certificate metadata; no key or subprocess stderr."""
+    now = time.time() if now is None else now
+    path = Path(path)
+    report = {"state": "missing", "not_before": None, "not_after": None,
+              "days_remaining": None, "fingerprint": None}
+    if not path.is_file():
+        return report
+    env = {**os.environ, "LC_ALL": "C"}
+    try:
+        process = subprocess.run(["/usr/bin/openssl", "x509", "-in", str(path),
+                                  "-noout", "-dates", "-fingerprint", "-sha256"],
+                                 capture_output=True, text=True, timeout=5, check=True, env=env)
+        fields = dict(line.split("=", 1) for line in process.stdout.splitlines() if "=" in line)
+        start = int(ssl.cert_time_to_seconds(fields["notBefore"]))
+        end = int(ssl.cert_time_to_seconds(fields["notAfter"]))
+        fp = next(value for key, value in fields.items() if key.lower() == "sha256 fingerprint")
+        if not re.fullmatch(r"(?:[A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2}", fp):
+            raise ValueError("Invalid fingerprint")
+        report.update(not_before=start, not_after=end,
+                      days_remaining=int((end - now) // 86400), fingerprint=fp.upper())
+        if now < start:
+            report["state"] = "not_yet_valid"
+            return report
+        if now >= end:
+            report["state"] = "expired"
+            return report
+        checks = [("-verify_ip", str(ipaddress.IPv4Address(address)))]
+        checks.extend(("-verify_hostname", name) for name in names)
+        for flag, expected in checks:
+            checked = subprocess.run(["/usr/bin/openssl", "verify", "-attime", str(int(now)),
+                                      "-CAfile", str(path), flag, expected, str(path)],
+                                     capture_output=True, text=True, timeout=5, env=env)
+            if checked.returncode:
+                report["state"] = "ip_or_chain_invalid" if flag == "-verify_ip" else "hostname_or_chain_invalid"
+                return report
+        report["state"] = "valid"
+    except (OSError, ValueError, KeyError, StopIteration, subprocess.SubprocessError):
+        report["state"] = "unreadable"
+    return report
 
 
 def candidates():
@@ -115,8 +165,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lan")
     parser.add_argument("--local-only", action="store_true")
+    parser.add_argument("--auto-default", action="store_true", help="noninteractive first-install default; never overwrite a saved policy")
     args = parser.parse_args()
-    if os.geteuid() != 0 or (args.lan and args.local_only):
+    if os.geteuid() != 0 or sum(bool(x) for x in (args.lan, args.local_only, args.auto_default)) > 1:
         parser.error("Local root setup required")
     if args.local_only:
         write_policy({"local_only": True})
@@ -144,6 +195,9 @@ def main():
                                           capture_output=True, text=True, timeout=5, check=True).stdout)
         selected = default_candidate(rows, routes)
         if not selected:
+            if args.auto_default:
+                print("No unambiguous management LAN; keeping loopback. Run sudo nexus-suite-setup --lan IP.")
+                return 0
             print("Multiple eligible interfaces; choose the management LAN explicitly.")
             for row in rows:
                 print(f"  {row['address']} ({row['interface']}, {row['network']})")
