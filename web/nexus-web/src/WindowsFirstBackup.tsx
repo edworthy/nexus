@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, type UrBackupClientsReply, type UrBackupStartFileReply, type UrBackupStatus } from './api';
 import { assessFirstFileBackup } from './windowsFirstBackup';
 import BackupProgressAndRestore from './BackupProgressAndRestore';
-import LinuxClientSetup from './LinuxClientSetup';
+import LinuxEasyBackup from './LinuxEasyBackup';
 
 type Props = { clients: UrBackupClientsReply | null; server: UrBackupStatus | null;
   csrf: string; selectedClientId: string; onSelectClient: (id:string)=>void;
@@ -44,13 +44,13 @@ export default function WindowsFirstBackup({ clients, server, csrf, selectedClie
     Date.now()/1000 - snapshotEpoch >= -300;
   const canStart = Boolean(serviceObserved && freshSnapshot && chosen?.online === true &&
     !requesting && !attempted && startUsername.trim() && startPassword &&
-    (!isLinux || linuxMachineConfirmed) && confirmation === startConfirmation);
+    (isLinux ? linuxMachineConfirmed : confirmation === startConfirmation));
 
   async function submitStart(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!chosen || !serviceObserved || !freshSnapshot || chosen.online !== true ||
-        requesting || attempted || (isLinux && !linuxMachineConfirmed) ||
-        confirmation !== startConfirmation) return;
+        requesting || attempted ||
+        (isLinux ? !linuxMachineConfirmed : confirmation !== startConfirmation)) return;
     const passwordOnce = startPassword;
     setStartPassword('');setConfirmation('');setAttempted(true);
     setStartResult(null);setStartError(null);setRequesting(true);
@@ -82,7 +82,7 @@ export default function WindowsFirstBackup({ clients, server, csrf, selectedClie
   return <section className="content-stack" aria-label={platformLabel+' first file backup'}>
     <h3>{platformLabel} first file backup</h3>
     <p className="small-muted">A guided first test for one {platformLabel} computer. Nexus reads UrBackup status and can request one explicitly authorised full file backup; it does not install clients, access backup data or claim a successful restore.</p>
-    {isLinux ? <LinuxClientSetup/> : <ol>
+    {isLinux ? <LinuxEasyBackup server={server} clients={clients} client={chosen}/> : <ol>
       <li>On the Nexus server, set a dedicated backup destination in UrBackup and secure its administrator account. Nexus has not verified your repository.</li>
       <li>Install the <a href="https://www.urbackup.org/download.html" target="_blank" rel="noopener noreferrer">official Windows UrBackup client</a> on a test computer on the same private LAN.</li>
       <li>Select a folder containing a disposable test file in the Windows client, then allow UrBackup to discover it.</li>
@@ -108,13 +108,13 @@ export default function WindowsFirstBackup({ clients, server, csrf, selectedClie
       </div>
     </div>
     <div className="backup-review">
-      <h4>Request one full file backup</h4>
+      <h4>{isLinux?'Start your first Linux file backup':'Request one full file backup'}</h4>
       <p className="small-muted">Only for a test computer you own or administer. Use a dedicated UrBackup account with <code>status</code> and <code>start_backup</code> permissions. UrBackup grants start_backup at server scope, so keep this account restricted and do not save its password.</p>
       {isLinux && <label>
         <input type="checkbox" checked={linuxMachineConfirmed}
           disabled={!chosen || chosen.online !== true}
           onChange={event=>setLinuxMachineConfirmed(event.target.checked)}/>
-        I confirm the selected UrBackup client is the Linux machine I administer.
+        I confirm this is my Linux machine and authorise one full file-backup request.
       </label>}
       <form onSubmit={event=>void submitStart(event)} aria-label={'Confirmed '+platformLabel+' file backup start'}>
         <label htmlFor="urbackup-start-user">UrBackup backup-start account</label>
@@ -123,11 +123,13 @@ export default function WindowsFirstBackup({ clients, server, csrf, selectedClie
         <label htmlFor="urbackup-start-password">Backup-start password (one-time)</label>
         <input id="urbackup-start-password" type="password" required autoComplete="off"
           value={startPassword} onChange={event=>setStartPassword(event.target.value)}/>
-        <label htmlFor="urbackup-start-confirm">Type {startConfirmation} to confirm</label>
-        <input id="urbackup-start-confirm" required autoComplete="off"
-          value={confirmation} onChange={event=>setConfirmation(event.target.value)}/>
+        {!isLinux && <>
+          <label htmlFor="urbackup-start-confirm">Type {startConfirmation} to confirm</label>
+          <input id="urbackup-start-confirm" required autoComplete="off"
+            value={confirmation} onChange={event=>setConfirmation(event.target.value)}/>
+        </>}
         <button type="submit" className="btn btn-primary" disabled={!canStart}>
-          {requesting?'Sending request…':'Request full file backup'}
+          {requesting?'Sending request…':isLinux?'Start first Linux backup':'Request full file backup'}
         </button>
       </form>
       {startResult && <p role="status">{startResult.request_state==='accepted_unverified'
@@ -137,7 +139,7 @@ export default function WindowsFirstBackup({ clients, server, csrf, selectedClie
           : 'UrBackup rejected the start request. No successful backup is claimed.'}</p>}
       {startError && <p role="alert">{startError}</p>}
       {attempted && <p className="small-muted">For another attempt, refresh the one-time client list above. Nexus also limits repeat requests on the server.</p>}
-      <p className="small-muted">A request is not proof of a completed backup. Restore a disposable file to a different folder and compare contents before accepting the workflow.</p>
+      <p className="small-muted">A request is not proof of a completed backup. Restore a disposable file to a different folder and compare contents before accepting the workflow. Subsequent backups are scheduled by UrBackup if configured and connected, not by repeatedly pressing Start here.</p>
     </div>
     <BackupProgressAndRestore key={platform+':'+(chosen?String(chosen.id)+':'+chosen.name+':'+String(observedEpoch):'none')}
       platform={platform} client={chosen} csrf={csrf} serviceObserved={serviceObserved}/>
