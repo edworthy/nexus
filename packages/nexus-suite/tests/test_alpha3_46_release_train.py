@@ -118,13 +118,17 @@ class Alpha346IntegrationGate(unittest.TestCase):
 
     def test_fast_build_gates_real_feature_tests_and_full_build_remains_default(self):
         script = read("build-next-deb.sh")
+        # Run the actual Auth suite, rather than checking for an obsolete
+        # file-specific test selector removed when Alpha3-46 expanded coverage.
+        self.assertNotIn("test_b012_urbackup_clients.py", script)
+        self.assertIn("python3 -m unittest discover -s services/nexus-auth/tests -v", script)
         for needle in (
             'MODE="${1:---full}"',
             'npm run typecheck',
             'tests/backupFleetOverview.test.ts',
             'tests/BackupFleetOverview.test.tsx',
             'tests/BackupJobDiagnostics.test.tsx',
-            'test_b012_urbackup_clients.py',
+            'python3 -m unittest discover -s services/nexus-auth/tests -q',
             'sha256sum -c',
             'cmp --',
         ):
