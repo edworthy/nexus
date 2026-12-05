@@ -291,8 +291,8 @@ Priority: optional
 Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
 Depends: python3 (>= 3.11), openssl, systemd, init-system-helpers, xdg-utils, bash, iproute2, passwd
-Recommends: firefox-esr | firefox
-Suggests: samba, samba-common-bin, acl, util-linux, xrdp, xorgxrdp, xfce4, dbus-x11, xfonts-base, smartmontools, gnome-remote-desktop, nftables, avahi-daemon, libnss-mdns
+Recommends: firefox-esr | firefox, avahi-daemon
+Suggests: samba, samba-common-bin, acl, util-linux, xrdp, xorgxrdp, xfce4, dbus-x11, xfonts-base, smartmontools, gnome-remote-desktop, nftables, libnss-mdns
 Provides: {provides}
 Conflicts: {conflicts}
 Replaces: {conflicts}
