@@ -1,0 +1,40 @@
+name: Nexus fast basic-build gate
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/fast-basic-build.yml'
+      - 'services/**'
+      - 'packages/**'
+      - 'web/**'
+      - 'installer/**'
+      - 'build-next-deb.sh'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/fast-basic-build.yml'
+      - 'services/**'
+      - 'packages/**'
+      - 'web/**'
+      - 'installer/**'
+      - 'build-next-deb.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fast-source-and-suite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fast Python, TypeScript, targeted UI tests and Suite package audit
+        run: bash ./build-next-deb.sh --fast
+      - name: Inspect generated artifact metadata
+        run: |
+          source installer/packaging/versions.env
+          dpkg-deb --field "out/nexus-suite/nexus-suite_${NEXUS_SUITE_VERSION}_all.deb" Package Version Architecture
