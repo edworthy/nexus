@@ -16,7 +16,7 @@ export default function ServerSetup({me,targets,onDashboard}: {me:Me;targets:Bac
   const [rdpUser,setRdpUser]=useState('');
   const [mount,setMount]=useState('');
   const [minimum,setMinimum]=useState(100);
-  const [section,setSection]=useState<'network'|'services'|'health'|'storage'|'review'>('network');
+  const [section,setSection]=useState<'network'|'services'|'health'|'power'|'storage'|'review'>('network');
   const refreshing=useRef(false);
   const refresh=useCallback(async()=>{
     if(refreshing.current)return;
@@ -61,6 +61,7 @@ export default function ServerSetup({me,targets,onDashboard}: {me:Me;targets:Bac
   const xrdpIdle=rd?.state==='disabled'||rd?.state==='not_installed';
   const smart=status?.smart;
   const health=status?.health;
+  const power=status?.power;
   const observed=(value:boolean|null|undefined)=>value===true?'Yes':value===false?'No':'Unknown';
   const selected=iface||progress?.network_review?.interface||'';
   const selectedMode=iface?mode:progress?.network_review?.mode||mode;
@@ -70,13 +71,43 @@ export default function ServerSetup({me,targets,onDashboard}: {me:Me;targets:Bac
       <h2>{progress?.finished?'Manage your Nexus':'Make Nexus yours.'}</h2>
       <p>Configure your host, select optional services and review existing storage. Progress is saved on the server; you can close this page and resume later.</p>
       <div className="setup-tabs" aria-label="Setup sections">
-        {(['network','services','health','storage','review'] as const).map((key,i)=><button key={key} type="button" aria-pressed={section===key} className={'btn '+(section===key?'btn-primary':'')} onClick={()=>setSection(key)}>{i+1}. {key==='network'?'Server & network':key==='services'?'Optional services':key==='health'?'System health':key==='storage'?'Storage review':'Finish'}</button>)}
+        {(['network','services','health','power','storage','review'] as const).map((key,i)=><button key={key} type="button" aria-pressed={section===key} className={'btn '+(section===key?'btn-primary':'')} onClick={()=>setSection(key)}>{i+1}. {key==='network'?'Server & network':key==='services'?'Optional services':key==='health'?'System health':key==='power'?'Power management':key==='storage'?'Storage review':'Finish'}</button>)}
       </div>
       <button className="text-action" onClick={()=>void refresh()}>Refresh observed status</button>
     </section>
     {error&&<div role="alert" className="error-note">{error}</div>}
     {!status?<section className="tile"><h3>Waiting for the setup controller</h3><p>Run the Nexus Setup launcher once after upgrading to authorise the local controller. Existing owner credentials are preserved.</p></section>:<>
     {job&&<section className="tile setup-job" aria-live="polite"><strong>Last action: {job.action.replaceAll('-',' ')} · {job.state}</strong><p>{job.message}</p>{job.state==='running'&&<progress aria-label="Setup action running"/>}</section>}
+    {section==='power'&&<>
+      <section className="tile"><h3>Server power policy</h3>
+        <p>Always on is the Nexus default. Systemd sleep and hibernation are blocked while the display can still blank or lock. Shutdown and restart remain available.</p>
+        {!power?<p>Power status unavailable. Run <code>sudo nexus-power status</code> locally.</p>:<>
+          <p>Requested policy: <strong>{power.sleep.requested.replaceAll('_',' ')}</strong> · Effective configuration: {power.sleep.blocked?'Sleep blocked':'Not verified as blocked'}</p>
+          <button className="btn btn-primary" disabled={!!busy} onClick={()=>prepare('power-always-on',{},'Block systemd suspend, hibernate and hybrid sleep. No immediate suspend, reboot or display change.')}>Keep server awake</button>
+          <button className="btn" disabled={!!busy} onClick={()=>prepare('power-allow-os-sleep',{},'Return sleep decisions to the operating system. This may make the server unreachable while idle. Existing administrator masks remain untouched. Use only with reliable local access.')}>Allow OS sleep policy</button>
+          {Object.values(power.sleep.masked_targets).some(value=>value===true)&&<p className="small-muted">Existing systemd sleep target masks were observed. Nexus will not unmask them, even when OS sleep policy is selected.</p>}
+          {power.sleep.requested==='always_on'&&!power.sleep.blocked&&<p role="status">An administrator override or incomplete observation needs local review. Do not assume the host is protected against sleep.</p>}
+          <p className="small-muted">The effective configuration is observed; actual suspend was not attempted.</p>
+        </>}
+      </section>
+      <section className="tile"><h3>Wake-on-LAN (optional)</h3>
+        <p>Magic packets only, on compatible wired Ethernet with an active NetworkManager profile. This is independent of the always-on policy. Nexus does not wake on ordinary network traffic or configure Wake-on-WLAN.</p>
+        {power&&<>
+          {!power.wol.ethtool_installed&&<p>Install the optional ethtool package locally to inspect driver support.</p>}
+          {!power.wol.networkmanager_installed&&<p>No NetworkManager control observed; use local network administration for persistent Wake-on-LAN.</p>}
+          {power.wol.interfaces.length===0&&<p>No physical wired or wireless adapter observed.</p>}
+          {power.wol.interfaces.map(adapter=><div key={adapter.interface} className="setup-network-list">
+            <p><strong>{adapter.interface}</strong> · {adapter.kind==='wifi'?'Wi-Fi (not managed)':'Wired Ethernet'}</p>
+            {adapter.kind==='wired'&&<><p>Magic-packet support: {observed(adapter.magic_supported)} · Driver mode: {adapter.driver_mode||'Unknown'} · Saved profile: {adapter.profile_mode||'Unknown'}</p>
+              {adapter.configurable?<><button className="btn" disabled={!!busy||adapter.profile_mode==='magic'} onClick={()=>prepare('wol-enable',{interface:adapter.interface},'Save magic-packet Wake-on-LAN for '+adapter.interface+' in its existing active Ethernet profile. Applies on later activation; no network reconnect is triggered.')}>Enable Wake-on-LAN</button>
+              <button className="btn" disabled={!!busy||adapter.profile_mode==='disabled'} onClick={()=>prepare('wol-disable',{interface:adapter.interface},'Save disabled Wake-on-LAN for '+adapter.interface+'. Applies on later activation; no network reconnect is triggered.')}>Disable Wake-on-LAN</button></>:<p className="small-muted">No compatible unambiguous Ethernet profile, or existing custom wake triggers require local review.</p>}
+            </>}
+          </div>)}
+          {power.wol.truncated&&<p>Adapter observations are incomplete.</p>}
+          <p className="small-muted">Saved configuration is applied on a later connection activation. Firmware, standby power and actual wake remain unverified. Keep the server awake until tested.</p>
+        </>}
+      </section>
+    </>}
     {section==='health'&&<>
       <section className="tile"><h3>Clock and time synchronisation</h3>
         {!health?<p>System health observations unavailable. Run <code>sudo nexus-doctor</code> locally.</p>:<>
