@@ -67,7 +67,7 @@ export type SetupStatus = {ok:true;hostname:string;
   progress:{version:1;finished:boolean;network_review:{interface:string;mode:string;applied:false;note:string}|null;
     backup_review:{selected_mountpoint:string;minimum_free_gib:number;observed_available_bytes:number|null;status:string;warnings:string[];changes_performed:false;eligible_for_automated_backup:false}|null;job:SetupJob|null};
   network:{available:boolean;interfaces:{name:string;state:string;addresses:string[];default_gateway:string|null}[]};
-  rdp:{state:'busy'|'unmanaged'|'not_installed'|'disabled'|'active_loopback'|'review_required';managed:boolean;unit:UnitState;listeners:string[];client_login_verified:false;certificate_fingerprint?:string};
+  rdp:{state:'busy'|'unmanaged'|'not_installed'|'disabled'|'active_loopback'|'active_lan'|'review_required';managed:boolean;unit:UnitState;listeners:string[];client_login_verified:false;certificate_fingerprint?:string;lan_address?:string|null;lan_subnet?:string|null};
   smart:{tools_installed:boolean;timer:UnitState};storage_approved:false;client_login_verified:false};
 
 export class ApiError extends Error {
