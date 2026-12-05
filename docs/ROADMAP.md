@@ -6,6 +6,15 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Alpha3-40 — one confirmed Windows file-backup start
+
+A Nexus owner may request one `full_file` backup for an explicitly selected
+online client with one-time UrBackup credentials and exact confirmation. The
+backend verifies current provider identity and adds a short cooldown.
+**Acceptance and independent restore remain unverified**; status reports
+request acceptance only. See
+[Alpha3-40 implementation and QA](ALPHA3_40_CONFIRMED_BACKUP_START.md).
+
 ## Alpha3-39 — Windows first-file-backup basic workflow
 
 The Windows first-backup guide is in source, alongside the B012 UrBackup
