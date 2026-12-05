@@ -297,6 +297,8 @@ def assemble(components: Path, staging: Path, repo: Path, versions: dict[str, st
         (assets / "assets/nexus-first-run.desktop").read_bytes())
     put(staging, "usr/bin/nexus-gnome-rdp",
         (assets / "assets/nexus-gnome-rdp").read_bytes(), 0o755)
+    put(staging, "usr/bin/nexus-hardware",
+        (assets / "assets/nexus-hardware").read_bytes(), 0o755)
     put(staging, "usr/bin/nexus-power",
         (assets / "assets/nexus-power").read_bytes(), 0o755)
     put(staging, "usr/bin/nexus-doctor",
@@ -329,7 +331,7 @@ Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
 Depends: python3 (>= 3.11), openssl, systemd, init-system-helpers, xdg-utils, bash, iproute2, passwd, systemd-timesyncd | time-daemon, util-linux-extra, ca-certificates
 Recommends: firefox-esr | firefox, avahi-daemon, libnss-mdns, ethtool
-Suggests: samba, samba-common-bin, acl, util-linux, xrdp, xorgxrdp, xfce4, dbus-x11, xfonts-base, smartmontools, gnome-remote-desktop, nftables
+Suggests: samba, samba-common-bin, acl, util-linux, xrdp, xorgxrdp, xfce4, dbus-x11, xfonts-base, smartmontools, gnome-remote-desktop, nftables, power-profiles-daemon
 Provides: {provides}
 Conflicts: {conflicts}
 Replaces: {conflicts}
