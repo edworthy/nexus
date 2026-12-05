@@ -30,6 +30,16 @@ The [UrBackup download page](https://www.urbackup.org/download.html#linux_all_bi
 - **Fedora:** recommend portable Linux installer, with supported snapshot selection; verify its systemd integration and SELinux contexts. Do not claim a Fedora-native RPM exists without verifying its source and maintenance.
 - For both: detect Btrfs/ext4/LVM/LUKS and kernel differences. File backups can operate without full image support; never silently claim that entire-system recovery works.
 
+## Alpha3-49 easy Linux first-run update
+
+The Linux screen now provides a small quick-setup view, copy-once
+local privileged command for fixed safe folder presets, LAN/VLAN
+discovery assistance and a single checkbox for the first file-backup
+start. It **does not automatically install a client**, find an
+unreachable server, validate scheduled server configuration, or
+certify a recovered file. See
+[Alpha3-49 scope and QA](ALPHA3_49_LINUX_EASY_SETUP.md).
+
 ## Alpha3-48 Linux basic-first implementation
 
 The implemented **Computer Backups → Linux backups** mode guides a
