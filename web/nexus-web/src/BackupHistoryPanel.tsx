@@ -44,10 +44,17 @@ export default function BackupHistoryPanel({ client, csrf, serviceObserved }: Pr
         observation.data_simulated === false &&
         observation.client_id === client.id && observation.client_name === client.name &&
         Number.isSafeInteger(observation.observed_epoch) &&
+        observation.observed_epoch > 946684800 &&
+        observation.observed_epoch <= Date.now()/1000+86400 &&
+        (observation.client_online===null || typeof observation.client_online==='boolean') &&
+        (observation.last_file_backup_epoch===null ||
+          (Number.isSafeInteger(observation.last_file_backup_epoch) &&
+           observation.last_file_backup_epoch>=946684800 &&
+           observation.last_file_backup_epoch<=observation.observed_epoch+86400)) &&
         ['reported_ok', 'reported_not_ok', 'unknown'].includes(observation.last_file_status) &&
         (observation.last_file_issue_count === null ||
           (Number.isSafeInteger(observation.last_file_issue_count) &&
-          observation.last_file_issue_count >= 0)) &&
+          observation.last_file_issue_count >= 0 && observation.last_file_issue_count <= 1000000)) &&
         observation.activity_window_limited === true &&
         observation.backup_integrity_verified === false &&
         observation.restore_verified === false &&
