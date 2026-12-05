@@ -96,7 +96,7 @@ export type UrBackupFileHistoryReply = {
   last_file_backup_epoch:number|null;
   last_file_status:'reported_ok'|'reported_not_ok'|'unknown';
   last_file_issue_count:number|null;
-  activity_window_limited:true;provider_activity_count:number;
+  activity_window_limited:true;
   recent_file_records:Array<{record_id:number;
     kind:'full_file'|'incremental_file';
     size_bytes:number|null;duration_seconds:number|null;
