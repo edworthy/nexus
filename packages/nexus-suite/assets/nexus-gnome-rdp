@@ -246,15 +246,16 @@ def guard_start():
 
 
 def guard_check():
-    if unit(GRD)["ActiveState"] not in ("active", "activating"):
+    if unit(GRD)["ActiveState"] != "active":
         return
     try:
         record = marker()
         require_no_xrdp()
         if not table_exists() or table_hash() != record["table_hash"]:
             raise Refused("Native RDP firewall policy missing or changed")
-        if native_status()["port"] != 3389:
-            raise Refused("Native RDP port changed")
+        native = native_status()
+        if native["port"] != 3389 or not native["certificate_fingerprint"] or not native["credentials_configured"] or sharing_listeners():
+            raise Refused("Native RDP configuration changed or Desktop Sharing is active")
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         system("stop", GRD)
         raise Refused("Native RDP stopped because the LAN guard could not be verified")
@@ -313,7 +314,7 @@ def disable():
         raise Refused("Invalid native RDP marker")
     system("disable", "--now", GRD)
     grd("rdp", "disable")
-    if unit(GRD)["ActiveState"] != "inactive":
+    if unit(GRD)["ActiveState"] != "inactive" or any("gnome-remote-de" in row for row in listeners()):
         raise Refused("Native RDP shutdown not verified")
     # Retain the scoped guard and GNOME configuration for later re-enable.
 
@@ -340,7 +341,9 @@ def status():
             detail["lan_address"] = record["policy"]["address"]
             detail["lan_subnet"] = record["policy"]["network"]
             rows = listeners()
-            if service["ActiveState"] == "active" and rows and all("gnome-remote-de" in row for row in rows) and detail["guard_verified"]:
+            if (service["ActiveState"] == "active" and rows and all("gnome-remote-de" in row for row in rows)
+                    and detail["guard_verified"] and detail["credentials_configured"] and detail["port"] == 3389
+                    and detail["certificate_fingerprint"] and not sharing_listeners()):
                 detail["state"] = "active_lan"
             elif service["ActiveState"] == "inactive" and not rows:
                 detail["state"] = "prepared"
@@ -349,7 +352,7 @@ def status():
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
             detail["state"] = "review_required"
     else:
-        detail["state"] = "unmanaged_active" if service["ActiveState"] != "inactive" or listeners() else "unmanaged"
+        detail["state"] = "unmanaged_active" if service["ActiveState"] != "inactive" or any("gnome-remote-de" in row for row in listeners() + sharing_listeners()) else "unmanaged"
         if STATE.exists() or DROPIN.exists():
             detail["state"] = "review_required"
     return detail
