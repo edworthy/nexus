@@ -25,6 +25,44 @@ export default function WindowsFirstBackup({ clients, server, csrf }: Props) {
     server.service_status === 'active' &&
     server.local_web_port?.status === 'reachable_unverified';
 
+  const freshSnapshot = clients?.observed_epoch !== undefined &&
+    Number.isSafeInteger(clients.observed_epoch) &&
+    Date.now()/1000 - clients.observed_epoch <= 300 &&
+    Date.now()/1000 - clients.observed_epoch >= -300;
+  const canStart = Boolean(serviceObserved && freshSnapshot && chosen?.online === true &&
+    !requesting && !attempted && startUsername.trim() && startPassword &&
+    confirmation === 'START WINDOWS FILE BACKUP');
+
+  async function submitStart(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!chosen || !serviceObserved || !freshSnapshot || chosen.online !== true ||
+        requesting || attempted || confirmation !== 'START WINDOWS FILE BACKUP') return;
+    const passwordOnce = startPassword;
+    setStartPassword('');setConfirmation('');setAttempted(true);
+    setStartResult(null);setStartError(null);setRequesting(true);
+    try {
+      if (Date.now()/1000 - (clients?.observed_epoch ?? 0) > 300)
+        throw new Error('Stale client status');
+      const reply = await api.urbackupStartFile(
+        csrf,startUsername,passwordOnce,chosen.id,chosen.name,'START WINDOWS FILE BACKUP');
+      if(reply?.api_version!=='v1' || reply.scope!=='one_client_full_file_only' ||
+         reply.source!=='urbackup_start_backup_api' || reply.client_id!==chosen.id ||
+         reply.client_name!==chosen.name || reply.requested_type!=='full_file' ||
+         reply.backup_completed!==false || reply.restore_verified!==false ||
+         reply.credentials_stored!==false ||
+         !['accepted_unverified','rejected','outcome_unknown'].includes(reply.request_state)){
+        throw new Error('Invalid backup request acknowledgement');
+      }
+      setStartResult(reply);
+    } catch (error) {
+      setStartError(error instanceof ApiError && error.status===429
+        ? 'Backup-start cooldown active. Read client status again before retrying.'
+        : error instanceof ApiError && error.status===403
+          ? 'UrBackup denied the request. Verify the account has status and start_backup permission.'
+          : 'Start result unavailable. The request may have reached UrBackup: check its status before attempting again.');
+    } finally {setRequesting(false);}
+  }
+
   return <section className="content-stack" aria-label="Windows first file backup">
     <h3>Windows first file backup</h3>
     <p className="small-muted">A guided first test for one Windows computer. Nexus reads UrBackup status but does not install clients, initiate jobs, write backup data or claim a successful restore.</p>
