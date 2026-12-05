@@ -483,6 +483,50 @@ class HTTPAuthentication(unittest.TestCase):
             self.assertEqual((status,body),(503,{'error':'urbackup_progress_unavailable'}))
             probe.assert_called_once()
 
+    def test_linux_full_file_start_requires_owner_csrf_and_exact_phrase(self):
+        route = '/api/v1/private/backup/urbackup/start-file'
+        fields = {'username': 'linuxoperator', 'password': 'one-time-linux-secret',
+                  'client_id': 31, 'client_name': 'DebianLab',
+                  'confirmation': 'START LINUX FILE BACKUP'}
+        service = {'package_status': 'installed', 'service_status': 'active',
+                   'local_web_port': {'status': 'reachable_unverified'}}
+        ack = {'api_version': 'v1', 'source': 'urbackup_start_backup_api',
+               'scope': 'one_client_full_file_only', 'data_simulated': False,
+               'client_id': 31, 'client_name': 'DebianLab',
+               'requested_type': 'full_file', 'request_state': 'accepted_unverified',
+               'backup_completed': False, 'restore_verified': False,
+               'credentials_stored': False, 'note': 'Request accepted only'}
+        self.assertEqual(self.req('POST', route, fields)[0], 401)
+        self.assertEqual(self.req('POST', route, fields, cookie=self.owner)[0], 403)
+        for bad in ('START LINUX IMAGE BACKUP', 'START FILE BACKUP',
+                    'start linux file backup'):
+            self.assertEqual(self.req(
+                'POST', route, {**fields, 'confirmation': bad},
+                cookie=self.owner, csrf=self.csrf)[0], 400)
+        old = auth._urbackup_start_last[0]
+        auth._urbackup_start_last[0] = 0
+        try:
+            with patch.object(auth, 'core_urbackup_status', return_value=service), \
+                 patch.object(auth, 'urbackup_start_full_file',
+                              return_value=ack) as start:
+                code, body, headers = self.req(
+                    'POST', route, fields, cookie=self.owner, csrf=self.csrf)
+                self.assertEqual(code, 202)
+                self.assertEqual(body['request_state'], 'accepted_unverified')
+                self.assertIs(body['backup_completed'], False)
+                self.assertIs(body['restore_verified'], False)
+                self.assertEqual(headers.get('Cache-Control'), 'no-store')
+                self.assertNotIn(fields['password'], json.dumps(body))
+                start.assert_called_once_with(
+                    'linuxoperator', 'one-time-linux-secret', 31,
+                    'DebianLab', 'START LINUX FILE BACKUP')
+                self.assertEqual(self.req(
+                    'POST', route, fields,
+                    cookie=self.owner, csrf=self.csrf)[0], 429)
+                start.assert_called_once()
+        finally:
+            auth._urbackup_start_last[0] = old
+
     def test_confirmed_file_backup_is_owner_only_and_rate_limited(self):
         route='/api/v1/private/backup/urbackup/start-file'
         fields={'username':'backupoperator','password':'private-ephemeral-pass',
