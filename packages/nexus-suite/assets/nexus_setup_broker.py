@@ -79,15 +79,17 @@ def observe_rdp(busy=False):
     unit = system_state("xrdp.service")
     partial = Path("/var/lib/nexus-rdp").exists()
     managed = Path("/var/lib/nexus-rdp/managed.json").is_file()
-    status = "busy" if busy else "unmanaged" if not managed and (partial or unit["load"] not in ("not-found", "masked")) else "not_installed"
+    status = "busy" if busy else "unmanaged" if not managed and (partial or unit["load"] != "not-found") else "not_installed"
     detail = {"state": status, "unit": unit, "managed": managed, "listeners": [],
               "client_login_verified": False}
     if managed and not busy:
         try:
-            raw = json.loads(command("/usr/bin/nexus-rdp", "status", timeout=4))
+            raw = json.loads(command("/usr/bin/nexus-rdp", "status", timeout=8))
             detail["listeners"] = raw["listeners"]
             if raw["loopback_listener_observed"] is True and unit["active"] == "active":
-                detail["state"] = "active_loopback"
+                detail["state"] = "active_lan" if raw.get("lan_listener_observed") is True else "active_loopback"
+                detail["lan_address"] = raw.get("lan_address")
+                detail["lan_subnet"] = raw.get("lan_subnet")
             elif not raw["listeners"] and unit["active"] == "inactive":
                 detail["state"] = "disabled"
             else:
