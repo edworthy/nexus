@@ -135,6 +135,8 @@ describe('B013 recent file-backup records and warnings',()=>{
     expect(within(panel).getByText('UrBackup reports a nonzero file-backup issue count.')).toBeTruthy();
     expect(within(panel).getByText(/Record #55/)).toBeTruthy();
     expect(within(panel).getByText(/File integrity and recovery remain unverified/)).toBeTruthy();
+    expect(await screen.findByText('Review status: provider warning')).toBeTruthy();
+    expect(screen.getByRole('option',{name:/Record #55.*Full file/})).toBeTruthy();
     expect(query).toHaveBeenCalledWith('test-csrf','historyreader',
       'temporary-history-secret',17,'Windows History Test');
     expect((screen.getByLabelText('History password (one-time)') as HTMLInputElement).value).toBe('');
@@ -162,6 +164,7 @@ describe('B013 recent file-backup records and warnings',()=>{
     fireEvent.click(screen.getByRole('button',{name:'Read recent file-backup history'}));
     expect(await screen.findByText(/Recent backup history unavailable/)).toBeTruthy();
     expect(screen.queryByLabelText('Observed file-backup history')).toBeNull();
+    expect(screen.getByText('Review status: history missing')).toBeTruthy();
   });
 });
 describe('B013 one-time progress and local restore check',()=>{
