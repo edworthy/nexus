@@ -48,10 +48,16 @@ export function reviewObservedTarget(
     mountpoint.split('/').slice(1).every(segment => segment.length > 0 && segment !== '.' && segment !== '..');
   if (!canonicalPath) warnings.push('invalid_selected_mount');
   if (!validThreshold) warnings.push('invalid_minimum_free_space');
-  if (!report || report.status !== 'available') warnings.push('root_mount_identity_unavailable');
+  const trustedReport = report?.api_version === 'v1' &&
+    report.source === 'linux_mountinfo_statvfs_read_only' &&
+    report.scope === 'nexus_host_local_mounts' && report.data_simulated === false &&
+    report.privileged_actions === false && report.repository_status === 'not_configured' &&
+    report.smb_status === 'not_configured' && report.status === 'available' &&
+    Array.isArray(report.mounts) && report.mounts.length <= 128;
+  if (!trustedReport) warnings.push('root_mount_identity_unavailable');
 
   // Never use a free-text path: only match one path in the live, authenticated report.
-  const matches = (report?.mounts ?? []).filter(mount => mount.mountpoint === mountpoint);
+  const matches = (trustedReport ? report.mounts : []).filter(mount => mount.mountpoint === mountpoint);
   const selected = matches.length === 1 ? matches[0] : null;
   if (!selected) warnings.push('mount_not_uniquely_observed');
   const available = safeBytes(selected?.available_bytes);

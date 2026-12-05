@@ -176,9 +176,9 @@ Get a usable Debian installation with secure Core, local administration, real te
 
 #### B011 — Safe backup destination and basic SMB shares
 
-**Depends on:** B006,B010 · **Tracking:** [#8](https://github.com/edworthy/nexus/issues/8) · **Status:** Planned
+**Depends on:** B006,B010 · **Tracking:** [#8](https://github.com/edworthy/nexus/issues/8) · **Status:** In progress (experimental source implementation)
 
-**Deliver:** Select already-mounted data target, bootstrap Samba with limited-share ACL and define a backup repository outside active OS data.
+**Deliver:** Select an already-mounted data target, bootstrap Samba with a limited-share ACL, and define a backup repository outside active OS data. Alpha3-30 adds a live-observation Shared Folders planning flow; independent-disk, service and Windows/Linux acceptance remain open.
 
 **Pass gate:** Windows/Linux access checks pass; no silent formatter; permission and capacity failures are actionable.
 
