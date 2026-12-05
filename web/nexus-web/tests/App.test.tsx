@@ -7,7 +7,7 @@ afterEach(()=>{cleanup();vi.restoreAllMocks();});
 const owner:Me={username:'TestOwner',role:'owner',csrf:'test-csrf',expires:1796220000};
 const hostSample:HostTelemetry={
   api_version:'v1',source:'linux_kernel_read_only',scope:'nexus_host_only',sampled_at:'2026-12-02T20:10:00+00:00',data_simulated:false,privileged_actions:false,
-  hardware:{cpu_model:'AMD Ryzen 5 4600H',manufacturer:'Fixture manufacturer',product:'Fixture host'},
+  hardware:{cpu_model:'AMD Ryzen 5 4600H',cpu_vendor:'AMD',manufacturer:'Fixture manufacturer',product:'Fixture host'},
   graphics:[{device:'card0',name:'AMD Renoir Radeon Graphics',vendor_id:'0x1002',device_id:'0x1636',driver:'amdgpu',usage_percent:7,status:'available',load_source:'drm_gpu_busy_percent',reported_vram_total_bytes:536870912,reported_vram_used_bytes:134217728}],
   system:{os:'Debian GNU/Linux 13',debian_version:'13.8',kernel:'6.12.0-test',architecture:'x86_64'},cpu:{status:'available',usage_percent:18.3,logical_cores:8},
   memory:{status:'available',usage_percent:62.5,used_bytes:5368709120,total_bytes:8589934592},
@@ -137,6 +137,7 @@ describe('connected Glass Console',()=>{
     expect(await screen.findByText('18.3%')).toBeTruthy();
     expect(screen.getByText('62.5%')).toBeTruthy();
     expect(screen.getByText('AMD Ryzen 5 4600H')).toBeTruthy();
+    expect(screen.getByText('Team Red',{exact:false})).toBeTruthy();
     expect(screen.getByText('Release 13.8',{exact:false})).toBeTruthy();
     expect(screen.getByText('AMD Renoir Radeon Graphics')).toBeTruthy();
     expect(screen.getByText('7.0%')).toBeTruthy();
@@ -151,6 +152,14 @@ describe('connected Glass Console',()=>{
     expect(await screen.findByText('Sampling…')).toBeTruthy();
     expect(screen.getByText('No accessible temperature sensors.',{exact:false})).toBeTruthy();
     expect(screen.queryByText('0.0°C')).toBeNull();
+  });
+  it('shows Team Blue for an Intel processor even when graphics is AMD',async()=>{
+    loggedIn();
+    vi.spyOn(api,'metrics').mockResolvedValue({...hostSample,hardware:{...hostSample.hardware!,cpu_model:'Intel Core',cpu_vendor:'Intel'}});
+    render(<App/>);
+    expect(await screen.findByText('Team Blue',{exact:false})).toBeTruthy();
+    expect(screen.queryByText('Team Red',{exact:false})).toBeNull();
+    expect(screen.getByText('AMD Renoir Radeon Graphics')).toBeTruthy();
   });
   it('shows unknown graphics counters without zero or fabricated build version',async()=>{
     loggedIn();vi.spyOn(api,'buildInfo').mockResolvedValue({status:'unavailable',source:'dpkg_database',package:null,version:null});

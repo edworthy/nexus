@@ -18,15 +18,15 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/nexus-core-build"
           services/nexus-core/packaging/build-deb.sh "$RUNNER_TEMP/nexus-core-build"
-          python3 installer/qa/package_audit.py "$RUNNER_TEMP/nexus-core-build/nexus-core_0.1.0-17_all.deb"
+          python3 installer/qa/package_audit.py "$RUNNER_TEMP/nexus-core-build/nexus-core_0.1.0-18_all.deb"
       - name: Verify reproducible Core Debian package
         run: |
           mkdir -p "$RUNNER_TEMP/nexus-core-repeat"
           services/nexus-core/packaging/build-deb.sh "$RUNNER_TEMP/nexus-core-repeat"
-          cmp "$RUNNER_TEMP/nexus-core-build/nexus-core_0.1.0-17_all.deb" "$RUNNER_TEMP/nexus-core-repeat/nexus-core_0.1.0-17_all.deb"
+          cmp "$RUNNER_TEMP/nexus-core-build/nexus-core_0.1.0-18_all.deb" "$RUNNER_TEMP/nexus-core-repeat/nexus-core_0.1.0-18_all.deb"
       - name: Upload Debian package for disposable VM install
         uses: actions/upload-artifact@v4
         with:
-          name: nexus-core-B011-alpha3-24
-          path: ${{ runner.temp }}/nexus-core-build/nexus-core_0.1.0-17_all.deb
+          name: nexus-core-B011-alpha3-25
+          path: ${{ runner.temp }}/nexus-core-build/nexus-core_0.1.0-18_all.deb
           if-no-files-found: error

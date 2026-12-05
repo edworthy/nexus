@@ -16,7 +16,7 @@ export type InstalledBuild = {status:'installed'|'unavailable';source:'dpkg_data
 export type HostTelemetry = { api_version: 'v1'; source: 'linux_kernel_read_only'; scope: 'nexus_host_only';
   sampled_at: string; data_simulated: false; system: { os: string; debian_version?: string | null; kernel: string; architecture: string }; cpu: HostReading; memory: HostReading; uptime: HostReading;
   root_filesystem: HostReading; temperatures: { status: 'available' | 'unavailable'; readings: { label: string; celsius: number; source: string }[] };
-  hardware?:{cpu_model:string|null;manufacturer:string|null;product:string|null}|null; graphics?:GraphicsReading[]|null;
+  hardware?:{cpu_model:string|null;cpu_vendor?:'AMD'|'Intel'|null;manufacturer:string|null;product:string|null}|null; graphics?:GraphicsReading[]|null;
   services: Record<string, string>; unavailable: string[]; privileged_actions: false };
 export type TrafficInterface = {name:string;kind:'physical'|'wireless'|'bridge'|'vlan'|'bond'|'virtual';physical_total:boolean;
   status:'available'|'warming_up'|'unavailable'|'stale';rx_mbps:number|null;tx_mbps:number|null};

@@ -36,17 +36,30 @@ class HostHardwareTests(unittest.TestCase):
         return path
 
     def test_actual_identity_not_serial(self):
-        (self.proc / 'cpuinfo').write_text('model name : AMD Ryzen 5 4600H\nSerial : forbidden\n')
+        (self.proc / 'cpuinfo').write_text('vendor_id : AuthenticAMD\nmodel name : AMD Ryzen 5 4600H\nSerial : forbidden\n')
         dmi = self.sys / 'class/dmi/id'
         dmi.mkdir(parents=True)
         (dmi / 'sys_vendor').write_text('Fixture vendor\n')
         (dmi / 'product_name').write_text('Fixture mini PC\n')
         (dmi / 'product_serial').write_text('forbidden')
-        self.assertEqual(hardware.identity(self.proc, self.sys), {'cpu_model': 'AMD Ryzen 5 4600H', 'manufacturer': 'Fixture vendor', 'product': 'Fixture mini PC'})
+        self.assertEqual(hardware.identity(self.proc, self.sys), {'cpu_model': 'AMD Ryzen 5 4600H', 'cpu_vendor': 'AMD', 'manufacturer': 'Fixture vendor', 'product': 'Fixture mini PC'})
 
     def test_absent_identity_remains_unknown(self):
-        self.assertEqual(hardware.identity(self.proc, self.sys), {'cpu_model': None, 'manufacturer': None, 'product': None})
+        self.assertEqual(hardware.identity(self.proc, self.sys), {'cpu_model': None, 'cpu_vendor': None, 'manufacturer': None, 'product': None})
         self.assertEqual(hardware.graphics(self.sys), [])
+
+    def test_processor_vendor_not_inferred_from_model_or_graphics(self):
+        for text, expected in (
+            ('vendor_id: GenuineIntel\nmodel name: Intel Core\n', 'Intel'),
+            ('model name: AMD Ryzen\nvendor_id: AuthenticAMD\n', 'AMD'),
+            ('vendor_id: GenuineIntel\nvendor_id: GenuineIntel\n', 'Intel'),
+            ('model name: AMD Ryzen\n', None),
+            ('vendor_id: OtherCPU\nmodel name: Intel Core\n', None),
+            ('vendor_id: AuthenticAMD\nvendor_id: GenuineIntel\n', None),
+        ):
+            with self.subTest(text=text):
+                (self.proc / 'cpuinfo').write_text(text)
+                self.assertEqual(hardware.identity(self.proc, self.sys)['cpu_vendor'], expected)
 
     def test_amd_gpu_busy_and_vram(self):
         card = self.card()

@@ -70,3 +70,17 @@ live systemd/ID-mapped mount, browser, upgrade or reboot verification in this
 sandbox. Test both default and direct-path config on Debian, with existing
 SQLite settings and network history retained. No merge or host mutation.
 Advanced telemetry/history and B011 storage acceptance remain separate.
+
+## Follow-up: alpha3-25 CPU team identity (dashboard refinement)
+
+The host identity row includes a compact Team Red / AMD or Team Blue / Intel
+badge and matching CPU-card accent, derived exclusively from the kernel's
+observed CPU vendor_id (AuthenticAMD or GenuineIntel). Missing, mixed or
+unrecognized values leave the badge absent. Graphics vendor is independent;
+no setting changes, no model-name guessing, no new support-bundle identifier.
+The rest of the Classic Glass theme is unchanged. Both themes have dedicated
+badge contrast colors. Eight hardware tests and nine Node presentation tests
+passed on byte-matched committed files (hardware source 1fa0e5ccc8a181e6c00b39bb715d3552fb18a742,
+fixture 530abe78a8bb9e0396a36b5a437e72e8dbe7e37a; presentation source
+8fbf34017466a94a8f2d16453b4c13fd049dbdf0, fixture e707a42f5205bbdc1b52da495738ebf9d9475c16).
+React integration and rendered light/dark responsive appearance still need verification.

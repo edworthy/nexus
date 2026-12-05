@@ -54,3 +54,10 @@ export function buildLabel(value:unknown):string {
   if(r.package==='nexus-web')return 'Glass '+r.version;
   return 'Build unavailable';
 }
+
+/** Server team is based only on the observed processor vendor. */
+export function cpuTeam(vendor:unknown):{name:string;vendor:'AMD'|'Intel';tone:'red'|'blue'}|null {
+  if(vendor==='AMD')return {name:'Team Red',vendor:'AMD',tone:'red'};
+  if(vendor==='Intel')return {name:'Team Blue',vendor:'Intel',tone:'blue'};
+  return null;
+}
