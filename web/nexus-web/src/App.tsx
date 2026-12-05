@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   api, ApiError, confidence, capabilityLabel,
-  type ActivityRecord, type Capability, type Me, type UserRecord, type HostTelemetry, type NetworkLive, type NetworkHistory, type DiskInventory, type BackupTargets, type SmbServiceStatus
+  type ActivityRecord, type Capability, type Me, type UserRecord, type HostTelemetry, type NetworkLive, type NetworkHistory, type DiskInventory, type BackupTargets, type SmbServiceStatus, type InstalledBuild
 } from './api';
 import { reviewObservedTarget } from './backupReview';
 import ServerSetup from './ServerSetup';
+import { addHostPoint, trendPath, observedPercent, gpuKey, buildLabel, type HostPoint } from './hostReadings';
 
 type Page = 'overview' | 'backups' | 'recovery' | 'storage' | 'network' | 'apps' | 'virtualisation' | 'users' | 'settings' | 'server-setup';
-type IconName = 'grid' | 'backup' | 'recovery' | 'storage' | 'network' | 'app' | 'vm' | 'users' | 'settings' | 'shield' | 'logout' | 'refresh' | 'lock' | 'moon' | 'sun' | 'alert' | 'check' | 'clock' | 'arrow' | 'server' | 'sparkles';
+type IconName = 'grid' | 'backup' | 'recovery' | 'storage' | 'network' | 'app' | 'vm' | 'users' | 'settings' | 'shield' | 'logout' | 'refresh' | 'lock' | 'moon' | 'sun' | 'alert' | 'check' | 'clock' | 'arrow' | 'server' | 'sparkles' | 'cpu' | 'memory' | 'gpu';
 const PAGES: { id: Page; name: string; icon: IconName; group: string }[] = [
   { id: 'overview', name: 'Server overview', icon: 'grid', group: 'CONSOLE' },
   { id: 'backups', name: 'Computer backups', icon: 'backup', group: 'PROTECTION' },
@@ -54,6 +55,9 @@ function Icon({ name, size = 19 }: { name: IconName; size?: number }) {
     check: <path d="m5 12 5 5L20 7"/>, clock: <><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></>,
     arrow: <path d="M5 12h14m-6-6 6 6-6 6"/>,
     server: <><rect x="3" y="3" width="18" height="8" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 7h.01M7 18h.01"/></>,
+    cpu: <><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9" y="9" width="6" height="6" rx=".5"/><path d="M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3"/></>,
+    memory: <><rect x="3" y="6" width="18" height="11" rx="2"/><path d="M6 17v3m4-3v3m4-3v3m4-3v3M7 9v5m5-5v5m5-5v5"/></>,
+    gpu: <><rect x="3" y="5" width="18" height="13" rx="2"/><circle cx="10" cy="11.5" r="3.5"/><path d="M15 9h3m-3 4h3M6 18v3m4-3v3m4-3v3"/></>,
     sparkles: <><path d="m12 2 2.4 7.6L22 12l-7.6 2.4L12 22l-2.4-7.6L2 12l7.6-2.4z"/></>
   };
   return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" {...common}>{paths[name]}</svg>;
@@ -162,26 +166,59 @@ function durationText(seconds: number | null | undefined): string {
 function HostSnapshot({ metrics, message, owner, onDownload }: { metrics: HostTelemetry | null;
   message: string | null; owner: boolean; onDownload: () => void }) {
   const valid = metrics?.source === 'linux_kernel_read_only' && metrics.scope === 'nexus_host_only' && metrics.data_simulated === false;
+  const [history,setHistory]=useState<HostPoint[]>([]);
+  useEffect(()=>{setHistory(points=>addHostPoint(points,valid?metrics:null));},[metrics,valid]);
   const cpu = valid ? metrics.cpu : undefined;
   const memory = valid ? metrics.memory : undefined;
   const uptime = valid ? metrics.uptime : undefined;
   const storage = valid ? metrics.root_filesystem : undefined;
-  const tiles = [
-    { name: 'CPU load', label: cpu ? percentage(cpu.usage_percent, cpu.status) : 'Unavailable', note: cpu?.logical_cores ? `${cpu.logical_cores} logical cores` : 'Live kernel sample' },
-    { name: 'Memory used', label: memory ? percentage(memory.usage_percent, memory.status) : 'Unavailable', note: memory?.status === 'available' ? `${sizeText(memory.used_bytes)} of ${sizeText(memory.total_bytes)}` : 'Memory reading unavailable' },
-    { name: 'Uptime', label: uptime?.status === 'available' ? durationText(uptime.seconds) : 'Unavailable', note: 'Since last OS boot' },
-    { name: 'System filesystem', label: storage?.status === 'available' ? percentage(storage.usage_percent, storage.status) : 'Unavailable', note: storage?.status === 'available' ? `${sizeText(storage.available_bytes)} available on /` : 'Root filesystem only' }
+  const hardware = valid ? metrics.hardware : undefined;
+  const graphics = valid && Array.isArray(metrics.graphics) ? metrics.graphics : [];
+  const machine = [hardware?.manufacturer,hardware?.product].filter(Boolean).join(' · ');
+  type ReadingCard={key:string;name:string;icon:IconName;tone:string;label:string;note:string;detail?:string;value:number|null};
+  const cards:ReadingCard[] = [
+    {key:'cpu',name:'CPU load',icon:'cpu',tone:'blue',label:cpu?percentage(cpu.usage_percent,cpu.status):'Unavailable',
+      note:hardware?.cpu_model||'Processor model unavailable',detail:cpu?.logical_cores?cpu.logical_cores+' logical CPUs':'',value:observedPercent(cpu?.usage_percent,cpu?.status)},
+    {key:'memory',name:'Memory used',icon:'memory',tone:'violet',label:memory?percentage(memory.usage_percent,memory.status):'Unavailable',
+      note:memory?.status==='available'?sizeText(memory.used_bytes)+' / '+sizeText(memory.total_bytes):'Memory reading unavailable',
+      detail:memory?.status==='available'&&memory.swap_total_bytes!=null?'Swap '+sizeText(memory.swap_used_bytes)+' / '+sizeText(memory.swap_total_bytes):'',value:observedPercent(memory?.usage_percent,memory?.status)}
   ];
-  return <Tile className="telemetry-panel"><div className="tile-title"><span><Icon name="server"/> Live host readings</span><span className="tag">B008 · Read-only Linux data</span></div>
+  if(graphics.length){
+    for(const gpu of graphics){
+      cards.push({key:gpuKey(gpu),name:'GPU load',icon:'gpu',tone:'teal',label:percentage(gpu.usage_percent,gpu.status),
+        note:gpu.name||gpu.device,detail:[gpu.driver,gpu.reported_vram_total_bytes!=null&&gpu.reported_vram_used_bytes!=null?'Reported VRAM '+sizeText(gpu.reported_vram_used_bytes)+' / '+sizeText(gpu.reported_vram_total_bytes):null].filter(Boolean).join(' · '),
+        value:observedPercent(gpu.usage_percent,gpu.status)});
+    }
+  }else{
+    cards.push({key:'graphics',name:'GPU load',icon:'gpu',tone:'teal',label:'Unavailable',note:valid&&Array.isArray(metrics.graphics)?'No supported DRM graphics device observed':'Graphics telemetry unavailable',value:null});
+  }
+  cards.push(
+    {key:'storage',name:'System filesystem',icon:'storage',tone:'blue',label:storage?percentage(storage.usage_percent,storage.status):'Unavailable',
+      note:storage?.status==='available'?sizeText(storage.available_bytes)+' available on /':'Root filesystem only',detail:storage?.status==='available'?sizeText(storage.total_bytes)+' total':'',value:observedPercent(storage?.usage_percent,storage?.status)},
+    {key:'uptime',name:'Uptime',icon:'clock',tone:'teal',label:uptime?.status==='available'?durationText(uptime.seconds):'Unavailable',note:'Since last OS boot',value:null}
+  );
+  return <Tile className="telemetry-panel glass-host-panel"><div className="tile-title host-heading"><span><Icon name="server"/> Live host readings</span><span className="tag">{valid?'Linux · Latest sample':'No verified sample'}</span></div>
     {message ? <div className="error-note" role="status"><Icon name="alert" size={16}/>{message}</div> : null}
-    <div className="telemetry-grid" aria-label="Live host telemetry">{tiles.map(tile=><div className="telemetry-tile" key={tile.name}><span className="telemetry-label">{tile.name}</span><strong className="telemetry-value">{tile.label}</strong><small>{tile.note}</small></div>)}</div>
-    <p className="telemetry-system small-muted">{valid ? `${metrics.system?.os || 'OS unavailable'} · Kernel ${metrics.system?.kernel || 'unavailable'} · ${metrics.system?.architecture || 'architecture unknown'}` : 'Operating system details unavailable'}</p>
+    <div className="host-identity"><div className="host-identity-icon"><Icon name="server" size={24}/></div><div><strong>{machine||'Nexus host'}</strong><p>{valid ? `${metrics.system?.os || 'OS unavailable'} · Kernel ${metrics.system?.kernel || 'unavailable'} · ${metrics.system?.architecture || 'architecture unknown'}` : 'Operating system details unavailable'}</p></div></div>
+    <div className="telemetry-grid host-card-grid" aria-label="Live host telemetry">{cards.map(card=>{
+      const path=card.value!==null?trendPath(history,card.key):'';
+      return <div className={'telemetry-tile host-metric host-'+card.tone} key={card.key}>
+        <div className="host-metric-label"><Icon name={card.icon} size={17}/><span>{card.name}</span></div>
+        <div className="host-metric-reading"><strong className={'telemetry-value'+(card.label==='Unavailable'?' host-unavailable':'')}>{card.label}</strong>
+          {path&&<svg className="host-sparkline" viewBox="0 0 96 32" aria-hidden="true"><path d="M3 29H93M3 16H93M3 3H93" className="host-spark-grid"/><path d={path} className="host-spark-path"/></svg>}
+        </div>
+        <div className="host-metric-note" title={card.note}>{card.note}</div>
+        {card.detail&&<small className="host-metric-detail">{card.detail}</small>}
+        {card.value!==null&&<svg className="host-meter" viewBox="0 0 100 5" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="5" rx="2" className="host-meter-track"/><rect width={card.value} height="5" rx="2" className="host-meter-fill"/></svg>}
+        {card.value!==null&&!path&&<small className="host-metric-detail">Collecting trend</small>}
+      </div>;
+    })}</div>
     <div className="telemetry-bottom"><div className="telemetry-sensors"><strong>Temperatures</strong>{valid && metrics.temperatures?.status === 'available' && metrics.temperatures.readings.length > 0
-      ? <div className="telemetry-readings">{metrics.temperatures.readings.slice(0,6).map((sensor,i)=><span key={`${sensor.label}-${i}`}>{sensor.label}: <strong>{Number.isFinite(sensor.celsius) ? sensor.celsius.toFixed(1) + '°C' : 'Unavailable'}</strong></span>)}</div>
+      ? <div className="telemetry-readings host-sensor-readings">{metrics.temperatures.readings.slice(0,8).map((sensor,i)=><span key={`${sensor.label}-${i}`}>{sensor.label}: <strong>{Number.isFinite(sensor.celsius) ? sensor.celsius.toFixed(1) + '°C' : 'Unavailable'}</strong></span>)}</div>
       : <p className="small-muted">No accessible temperature sensors. This does not imply a cool or healthy system.</p>}</div>
-      <div className="telemetry-services"><strong>Nexus services</strong>{valid ? <div className="telemetry-readings">{Object.entries(metrics.services || {}).map(([name,state])=><span key={name}>{name}: <strong>{state === 'active' ? 'Running' : state === 'inactive' ? 'Inactive' : state === 'failed' ? 'Failed' : 'Unknown'}</strong></span>)}</div>
+      <div className="telemetry-services"><strong>Nexus services</strong>{valid ? <div className="telemetry-readings host-service-readings">{Object.entries(metrics.services || {}).map(([name,state])=><span key={name}><i className={'host-service-dot host-service-'+(state==='active'?'active':state==='failed'?'failed':'other')}/>{name}: <strong>{state === 'active' ? 'Running' : state === 'inactive' ? 'Inactive' : state === 'failed' ? 'Failed' : 'Unknown'}</strong></span>)}</div>
         : <p className="small-muted">Service status unavailable.</p>}</div></div>
-    <div className="telemetry-foot"><span>{valid ? `Host-only sample · ${metrics.sampled_at}` : 'No verified host readings'} · No SMART or drive identities until B010</span>
+    <div className="telemetry-foot"><span>{valid ? `Host-only sample · ${metrics.sampled_at}` : 'No verified host readings'} · Refresh ~5s · Trends from this browser session only</span>
       {owner && <button type="button" className="btn btn-subtle btn-small" onClick={onDownload}>Download redacted support report</button>}
     </div>
   </Tile>;
@@ -438,6 +475,9 @@ export default function App(){
   const [dark,setDark]=useState(false);
   const [modules,setModules]=useState<Capability[]|null>(null);
   const [telemetry,setTelemetry]=useState<HostTelemetry|null>(null);
+  const [installedBuild,setInstalledBuild]=useState<InstalledBuild|null>(null);
+  const liveRefresh=useRef<()=>void>(()=>{});
+  const buildRefresh=useRef<()=>void>(()=>{});
   const [telemetryError,setTelemetryError]=useState<string|null>(null);
   const [network,setNetwork]=useState<NetworkLive|null>(null);
   const [disks,setDisks]=useState<DiskInventory|null>(null);
@@ -471,17 +511,11 @@ export default function App(){
   const refresh=useCallback(async()=>{
     setRefreshing(true);
     try {
-      const [caps, metrics, net, historic, diskResult, targetResult, smbResult] = await Promise.allSettled([api.capabilities(), api.metrics(), api.networkLive(), api.networkHistory(networkPeriod), api.disks(), api.backupTargets(), api.smbStatus()]);
+      const [caps, net, historic, diskResult, targetResult, smbResult] = await Promise.allSettled([api.capabilities(), api.networkLive(), api.networkHistory(networkPeriod), api.disks(), api.backupTargets(), api.smbStatus()]);
       if (caps.status === 'fulfilled' && Array.isArray(caps.value.data)) {
         setModules(caps.value.data); setChecked(new Date()); setApiError(null);
       } else {
         setModules(null);setChecked(null);setApiError('Nexus Core is unavailable. No module status can be verified.');
-      }
-      if (metrics.status === 'fulfilled' && metrics.value && typeof metrics.value === 'object' && metrics.value.source === 'linux_kernel_read_only' &&
-          metrics.value.scope === 'nexus_host_only' && metrics.value.data_simulated === false) {
-        setTelemetry(metrics.value);setTelemetryError(null);
-      } else {
-        setTelemetry(null);setTelemetryError('Host telemetry unavailable — no readings are being inferred.');
       }
       if (net.status === 'fulfilled' && networkAvailable(net.value)) {
         setNetwork(net.value);setNetworkError(null);
@@ -503,7 +537,6 @@ export default function App(){
         setSmbStatus(smbResult.value);setSmbStatusError(null);
       } else { setSmbStatus(null);setSmbStatusError('SMB service status unavailable; no configuration or safe access is being inferred.'); }
       if ((caps.status === 'rejected' && caps.reason instanceof ApiError && caps.reason.status === 401) ||
-          (metrics.status === 'rejected' && metrics.reason instanceof ApiError && metrics.reason.status === 401) ||
           (net.status === 'rejected' && net.reason instanceof ApiError && net.reason.status === 401) ||
           (historic.status === 'rejected' && historic.reason instanceof ApiError && historic.reason.status === 401) ||
           (diskResult.status === 'rejected' && diskResult.reason instanceof ApiError && diskResult.reason.status === 401) ||
@@ -514,6 +547,49 @@ export default function App(){
     } finally { setRefreshing(false); }
   },[networkPeriod]);
   useEffect(()=>{if(phase!=='ready')return;void refresh();const timer=window.setInterval(()=>void refresh(),30000);return()=>window.clearInterval(timer);},[phase,refresh]);
+  // Fast host readings are independent of the slower disk/network history calls.
+  useEffect(()=>{
+    if(phase!=='ready'||page!=='overview'||!session){setTelemetry(null);return;}
+    let alive=true,inFlight=false;
+    async function read(){
+      if(!alive||inFlight)return;
+      inFlight=true;
+      try{
+        const sample=await api.metrics();
+        if(!alive)return;
+        if(sample?.source!=='linux_kernel_read_only'||sample.scope!=='nexus_host_only'||sample.data_simulated!==false)throw Error('invalid sample');
+        setTelemetry(sample);setTelemetryError(null);
+      }catch(e){
+        if(!alive)return;
+        setTelemetry(null);setTelemetryError('Host telemetry unavailable — no readings are being inferred.');
+        if(e instanceof ApiError&&e.status===401){setSession(null);setPhase('login');}
+      }finally{inFlight=false;}
+    }
+    liveRefresh.current=()=>void read();
+    void read();
+    const timer=window.setInterval(()=>void read(),5000);
+    return()=>{alive=false;liveRefresh.current=()=>{};window.clearInterval(timer);};
+  },[phase,page,session?.username]);
+  // This endpoint is served by Auth; the package label survives Core outages.
+  useEffect(()=>{
+    if(phase!=='ready'||!session){setInstalledBuild(null);return;}
+    let alive=true,inFlight=false;
+    setInstalledBuild(null);
+    async function read(){
+      if(!alive||inFlight)return;
+      inFlight=true;
+      try{
+        const result=await api.buildInfo();
+        if(alive)setInstalledBuild(buildLabel(result)!=='Build unavailable'?result:null);
+      }catch(e){
+        if(alive){setInstalledBuild(null);if(e instanceof ApiError&&e.status===401){setSession(null);setPhase('login');}}
+      }finally{inFlight=false;}
+    }
+    buildRefresh.current=()=>void read();
+    void read();
+    const timer=window.setInterval(()=>void read(),30000);
+    return()=>{alive=false;buildRefresh.current=()=>{};window.clearInterval(timer);};
+  },[phase,session?.username]);
   async function login(user:string,password:string){await api.login(user,password);const me=await api.me();setSession(me);setPhase('ready');setPage('overview');}
   async function downloadSupport(){
     if (session?.role !== 'owner') return;
@@ -541,14 +617,14 @@ export default function App(){
   return <div className={`shell ${dark?'theme-dark':''}`}>
     <a className="skip-link" href="#main-content">Skip to main content</a>
     <aside className="sidebar"><div className="brand"><span className="brand-mark"><Icon name="sparkles" size={24}/></span><span>NEXUS<span className="brand-separator">/</span><small>CONSOLE</small></span></div>
-      <div className="sidebar-tag"><span className="signal"/> GENESIS PRE-ALPHA</div>
+      <div className="sidebar-tag"><span>GENESIS PRE-ALPHA</span><strong className="installed-build" aria-label="Installed Nexus build">{buildLabel(installedBuild)}</strong><small>Installed package · dpkg</small></div>
       <nav aria-label="Main navigation">{PAGES.filter(item=>item.id!=='server-setup'||session.role==='owner').map(item=>{const header=lastGroup!==item.group;lastGroup=item.group;return <div key={item.id}>{header&&<div className="nav-group">{item.group}</div>}<button type="button" className={`nav-button ${page===item.id?'selected':''}`} aria-current={page===item.id?'page':undefined} onClick={()=>setPage(item.id)}><Icon name={item.icon} size={18}/><span>{item.name}</span>{page===item.id&&<span className="nav-active-dot"/>}</button></div>;})}</nav>
       <div className="sidebar-foot"><span className="mini-avatar">{session.username.charAt(0).toUpperCase()}</span><div><strong>{session.username}</strong><small>{session.role} account</small></div><button className="icon-button" onClick={()=>void logout()} aria-label="Sign out" title="Sign out"><Icon name="logout"/></button></div>
     </aside>
-    <div className="workspace"><header className="topbar"><div className="topbar-text"><span className="eyebrow">NEXUS / {current.group}</span><h1>{current.name}</h1></div><div className="topbar-actions"><span className="secure-indicator"><Icon name="lock" size={15}/> SECURE HTTPS</span><button className="icon-button" onClick={()=>setDark(x=>!x)} aria-label={dark?'Switch to light theme':'Switch to dark theme'}><Icon name={dark?'sun':'moon'}/></button><button className="btn btn-light" disabled={refreshing} onClick={()=>void refresh()}><Icon name="refresh" size={17}/><span>{refreshing?'Checking…':'Refresh'}</span></button></div></header>
+    <div className="workspace"><header className="topbar"><div className="topbar-text"><span className="eyebrow">NEXUS / {current.group}</span><h1>{current.name}</h1></div><div className="topbar-actions"><span className="secure-indicator"><Icon name="lock" size={15}/> SECURE HTTPS</span><button className="icon-button" onClick={()=>setDark(x=>!x)} aria-label={dark?'Switch to light theme':'Switch to dark theme'}><Icon name={dark?'sun':'moon'}/></button><button className="btn btn-light" disabled={refreshing} onClick={()=>{void refresh();liveRefresh.current();buildRefresh.current();}}><Icon name="refresh" size={17}/><span>{refreshing?'Checking…':'Refresh'}</span></button></div></header>
       <main id="main-content" tabIndex={-1} className="main-content">
         {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='server-setup'?<ServerSetup me={session} targets={backupTargets} onDashboard={()=>setPage('overview')}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap}/></>}
-      </main><footer className="footer"><span><Icon name="shield" size={15}/> Project Nexus · Local console · No sample data presented as live</span><span>Build B011 preflight · Connection {checked?'checked':'unverified'}</span></footer>
+      </main><footer className="footer"><span><Icon name="shield" size={15}/> Project Nexus · Local console · No sample data presented as live</span><span>Connection {checked?'checked':'unverified'}</span></footer>
     </div>
   </div>;
 }
