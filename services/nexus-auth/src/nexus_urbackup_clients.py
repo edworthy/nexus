@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Opt-in, one-shot UrBackup client status from its authenticated local API.
+"""Opt-in UrBackup client status and explicit, owner-confirmed file start.
 
-Credentials are accepted only in-memory for this single request. No session
-tokens, IP addresses, client auth keys, raw UrBackup replies or passwords are
-persisted or returned to Nexus. Only salt, login and status API actions exist.
+Credentials are accepted only in memory. No session tokens, client auth keys,
+raw UrBackup responses or passwords are persisted/returned to Nexus. The
+start-backup operation uses a distinct fixed localhost POST and never implies
+the backup has finished or is restorable.
 """
 from __future__ import annotations
 
@@ -150,8 +151,8 @@ def _clients(data: object, current_time: int) -> list[dict]:
     return sorted(results, key=lambda row: (row["name"].casefold(), row["id"]))
 
 
-def fetch_clients(username: str, password: str, *, api=_api, clock=time.time) -> dict:
-    """One read-only status lookup with explicit UrBackup account credentials."""
+def _login_session(username: str, password: str, api=_api) -> str:
+    """Authenticate with one-time credentials; do not return them to Nexus."""
     if (not isinstance(username, str) or not USERNAME.fullmatch(username) or
             not isinstance(password, str) or not 1 <= len(password) <= 1024 or
             "\x00" in password):
@@ -164,9 +165,15 @@ def fetch_clients(username: str, password: str, *, api=_api, clock=time.time) ->
     authenticated = api("login", {"ses": ses, "username": username,
                                   "password": hashed}, method="POST")
     if not isinstance(authenticated, dict) or authenticated.get("success") not in (True, 1):
-        raise ClientAuthenticationError("UrBackup status login denied")
+        raise ClientAuthenticationError("UrBackup login denied")
     if "ses" in authenticated:
         ses = _session(authenticated["ses"])
+    return ses
+
+
+def fetch_clients(username: str, password: str, *, api=_api, clock=time.time) -> dict:
+    """One read-only status lookup with explicit UrBackup account credentials."""
+    ses = _login_session(username, password, api)
     response = api("status", {"ses": ses})
     observed = int(clock())
     entries = _clients(response, observed)
@@ -179,6 +186,91 @@ def fetch_clients(username: str, password: str, *, api=_api, clock=time.time) ->
         "restore_verified": False, "privileged_actions": False,
         "note": "UrBackup-reported backup state; no files or restores checked by Nexus.",
     }
+
+
+def _post_full_file_start(ses: str, client_id: int, *,
+                          connection_factory=http.client.HTTPConnection) -> str:
+    """The only permitted state-changing UrBackup action; no other backup modes.
+
+    Do not retry a failed TCP/HTTP request: the provider might have processed it.
+    The response describes command acceptance only, not backup completion.
+    """
+    ses = _session(ses)
+    if type(client_id) is not int or not 0 < client_id <= 2147483647:
+        raise ClientStatusError("Invalid client identifier")
+    body = urlencode({"ses": ses, "start_client": str(client_id),
+                      "start_type": "full_file"}).encode("ascii")
+    connection = None
+    try:
+        connection = connection_factory(HOST, PORT, timeout=5)
+        connection.request("POST", "/x?a=start_backup", body=body, headers={
+            "Accept": "application/json",
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Cache-Control": "no-store",
+            "Connection": "close",
+        })
+        response = connection.getresponse()
+        raw = response.read(4097)
+        if response.status != 200 or len(raw) > 4096:
+            return "outcome_unknown"
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict) or not isinstance(data.get("result"), list):
+            return "outcome_unknown"
+        rows = data["result"]
+        if len(rows) != 1 or not isinstance(rows[0], dict):
+            return "outcome_unknown"
+        accepted = rows[0].get("start_ok")
+        if accepted is True or (type(accepted) is int and accepted == 1):
+            return "accepted_unverified"
+        if accepted is False or (type(accepted) is int and accepted == 0):
+            return "rejected"
+        return "outcome_unknown"
+    except (OSError, TimeoutError, UnicodeError, json.JSONDecodeError,
+            http.client.HTTPException):
+        return "outcome_unknown"
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+def request_full_file_backup(username: str, password: str, client_id: int,
+                             client_name: str, confirmation: str, *,
+                             api=_api, start=_post_full_file_start,
+                             clock=time.time) -> dict:
+    """One explicitly confirmed full-file start for one recently observed client.
+
+    A fresh authenticated status response is required *for these credentials*,
+    preventing a prior browser snapshot from authorising a different client.
+    """
+    if (type(client_id) is not int or not 0 < client_id <= 2147483647 or
+            not isinstance(client_name, str) or not 1 <= len(client_name) <= 100 or
+            confirmation != "START WINDOWS FILE BACKUP"):
+        raise ClientStatusError("Explicit client identity and confirmation required")
+    ses = _login_session(username, password, api)
+    observed = int(clock())
+    entries = _clients(api("status", {"ses": ses}), observed)
+    matching = [client for client in entries
+                if client["id"] == client_id and client["name"] == client_name]
+    if len(matching) != 1 or matching[0]["online"] is not True:
+        raise ClientStatusError("Selected client not visible or not online")
+    result = start(ses, client_id)
+    if result not in ("accepted_unverified", "rejected", "outcome_unknown"):
+        raise ClientStatusError("Invalid provider start response")
+    return {
+        "api_version": "v1",
+        "source": "urbackup_start_backup_api",
+        "scope": "one_client_full_file_only",
+        "data_simulated": False,
+        "client_id": client_id,
+        "client_name": client_name,
+        "requested_type": "full_file",
+        "request_state": result,
+        "backup_completed": False,
+        "restore_verified": False,
+        "credentials_stored": False,
+        "note": "UrBackup start request only; re-read status to check whether any backup completed.",
+    }
+
 
 
 def main(argv=None) -> int:
