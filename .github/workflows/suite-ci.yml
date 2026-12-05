@@ -32,7 +32,7 @@ jobs:
           python3 -m unittest discover -s services/nexus-core/tests -v
           python3 -m unittest discover -s services/nexus-auth/tests -v
           python3 -m unittest discover -s services/nexus-recovery/tests -v
-          (cd web/nexus-web && npm ci --no-audit --no-fund && npm run typecheck && npm test && npm run build)
+          (cd web/nexus-web && npm ci --no-audit --no-fund && npm run typecheck && npm test && node --experimental-strip-types --test qa/check-host-readings.mjs && npm run build)
 
       - name: Build one-file package with full module and Debian policy audit
         shell: bash
@@ -85,7 +85,8 @@ jobs:
               test -x /usr/bin/nexus-hardware
               test -f /usr/lib/nexus-core/nexus_host_hardware.py
               test -f /usr/lib/nexus-auth/nexus_build_info.py
-              test "$(dpkg-query -W -f='${Version}' nexus-suite)" = 0.1.0~alpha3-23
+              python3 -I -c "import runpy; r=runpy.run_path(\"/usr/lib/nexus-auth/nexus_build_info.py\")[\"report\"](); assert r[\"status\"]==\"installed\" and r[\"package\"]==\"nexus-suite\" and r[\"version\"]==\"0.1.0~alpha3-23\""
+              test "$(dpkg-query -W -f="\${Version}" nexus-suite)" = 0.1.0~alpha3-23
               test -f /usr/lib/systemd/sleep.conf.d/40-nexus-server.conf
               test -f /lib/systemd/system/nexus-lan-recovery.timer
               test -f /lib/systemd/system/nexus-gnome-rdp-guard.timer
