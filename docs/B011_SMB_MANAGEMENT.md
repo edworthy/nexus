@@ -16,7 +16,7 @@ service state and operator instructions; it cannot perform privileged actions.
 - No conflicting live system Samba daemon on TCP 445.
 - Explicit manual installation of Samba dependencies:
 
-    sudo apt install samba samba-common-bin acl iproute2 smbclient
+    sudo apt install samba samba-common-bin acl iproute2 util-linux smbclient
 
 WARNING: Installing Debian's Samba package may itself start Debian's system
 smbd/nmbd services. On a **dedicated disposable test host**, check active units
@@ -150,3 +150,9 @@ automatically removed.
 
 Until these pass, **B011 stays in progress**. B012 UrBackup integration is
 not authorised as complete merely because an empty repository exists.
+
+## Alpha3-15 persistent storage identity
+
+Only directly mounted ext4/XFS targets with unique hardware identifiers and filesystem UUIDs are supported. The physical disk WWN and available model/serial are recorded in a version 2 manifest, and the filesystem type and UUID are checked using a direct blkid probe. Linux names, major/minor numbers, /dev/disk/by-path, PARTUUID and filesystem UUID alone are not physical identities. Hardware IDs exposed through by-id links are useful for operator inspection but aliases are not independent evidence and are not accepted as a substitute for a unique WWN or model/serial. Missing or changed recorded identifiers, collisions and changed filesystems block startup and ACL operations. Inspect hardware and filesystem identifiers on a disposable host with lsblk -o NAME,TYPE,WWN,SERIAL,MODEL,UUID,FSTYPE and /dev/disk/by-id before preparation.
+
+Version 1 manifests cannot be activated, extended or restored by rollback. Disable SMB explicitly, archive the private configuration securely, independently verify the intended disk and filesystem, remove all legacy share definitions using the existing offline remove-share command, then stage/re-prepare each intended share explicitly. This does not delete data or accounts. Never auto-enrol the disk currently at the old Linux name. Legacy empty-repository markers are also refused for inspection/deletion; manually review them offline rather than deleting or rewriting automatically. No migration or activation is performed at package installation. Identifiers can be spoofed and polling cannot prevent all unplug/replacement races.
