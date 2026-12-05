@@ -6,8 +6,8 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 cd "$ROOT"
 
 MODE="${1:---full}"
-if [[ "$MODE" != "--full" && "$MODE" != "--fast" ]]; then
-  printf 'Usage: %s [--fast|--full]\n' "$0" >&2
+if [[ "$MODE" != "--full" && "$MODE" != "--fast" && "$MODE" != "--preflight" ]]; then
+  printf 'Usage: %s [--preflight|--fast|--full]\n' "$0" >&2
   exit 2
 fi
 
@@ -15,7 +15,9 @@ if (( EUID == 0 )); then
   printf 'Run as your normal user; do not use sudo to build the DEB.\n' >&2
   exit 2
 fi
-for required in bash node npm python3 dpkg-deb sha256sum; do
+# Preflight requires only bash and Python. Do not gate quick source checks on
+# NPM, Node.js or Debian packaging tooling.
+for required in bash python3; do
   command -v "$required" >/dev/null 2>&1 || {
     printf 'Missing build dependency: %s\n' "$required" >&2
     exit 2
@@ -50,6 +52,21 @@ python3 -m unittest discover -s packages/nexus-suite/tests -p 'test_alpha3_46_re
 
 # Keep the duplicate-source and asset-regex guard in --fast mode too.
 python3 -m unittest discover -s services/nexus-auth/tests -p 'test_source_integrity.py' -q
+
+if [[ "$MODE" == "--preflight" ]]; then
+  printf 'PREFLIGHT PASSED: Python source, integrated backup modules, and Auth source integrity.\n'
+  printf 'No Node modules were installed, no DEB was created, and no services were changed.\n'
+  printf 'Continue with: bash ./build-next-deb.sh --fast\n'
+  exit 0
+fi
+
+# Build dependencies are required only after the cheap source gate passes.
+for required in node npm dpkg-deb sha256sum; do
+  command -v "$required" >/dev/null 2>&1 || {
+    printf 'Missing build dependency: %s\n' "$required" >&2
+    exit 2
+  }
+done
 
 printf '[1/4] Running Nexus checks (%s)...\n' "$MODE"
 python3 -m unittest discover -s services/nexus-core/tests -q
