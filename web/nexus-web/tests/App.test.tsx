@@ -348,11 +348,16 @@ describe('B015 Linux UrBackup first file backup',()=>{
     // the generated one-time command, not both snippets in the DOM.
     expect(within(screen.getByLabelText('Easy Linux backup setup'))
       .getByText(/^mkdir -p "\$HOME\/NexusBackupTest" && sudo urbackupclientctl add-backupdir --path/)).toBeTruthy();
-    // Advanced forms stay collapsed in the default set-and-forget view.
-    expect(screen.queryByRole('heading',{name:'Compare a Linux test-file restore'})).toBeNull();
-    fireEvent.click(screen.getByText('Advanced: backup progress, history, errors and restore checks'));
-    expect(screen.getByRole('heading',{name:'Compare a Linux test-file restore'})).toBeTruthy();
-    expect(screen.getByRole('button',{name:'Read file-backup progress'})).toBeTruthy();
+    // <details> keeps its children in the DOM while collapsed. Test the
+    // actual disclosure state, not whether queryByRole can find a child.
+    const advancedSummary=screen.getByText('Advanced: backup progress, history, errors and restore checks');
+    const advancedDetails=advancedSummary.closest('details') as HTMLDetailsElement;
+    expect(advancedDetails).toBeTruthy();
+    expect(advancedDetails.open).toBe(false);
+    fireEvent.click(advancedSummary);
+    expect(advancedDetails.open).toBe(true);
+    expect(within(advancedDetails).getByRole('heading',{name:'Compare a Linux test-file restore'})).toBeTruthy();
+    expect(within(advancedDetails).getByRole('button',{name:'Read file-backup progress'})).toBeTruthy();
     const choice=screen.getByLabelText('Choose your Linux test computer (operator selected)') as HTMLSelectElement;
     expect(choice.disabled).toBe(true);
     fireEvent.change(screen.getByLabelText('UrBackup status account'),
