@@ -582,7 +582,7 @@ def broker_request(payload):
     if len(raw) > 8192:
         raise AuthError('setup_request_too_large')
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-        conn.settimeout(50)
+        conn.settimeout(70)
         conn.connect('/run/nexus-setup.sock')
         conn.sendall(raw)
         with conn.makefile('rb') as reply:
@@ -771,7 +771,8 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
                     return self.respond(400, {'error': 'invalid_fields'})
                 if payload['action'] not in {'hostname', 'network-review', 'backup-review', 'rdp-install', 'rdp-enable',
                                               'rdp-disable', 'gnome-rdp-install', 'gnome-rdp-prepare', 'gnome-rdp-enable',
-                                              'gnome-rdp-disable', 'smart-install', 'smart-enable', 'smart-disable', 'finish'}:
+                                              'gnome-rdp-disable', 'power-always-on', 'power-allow-os-sleep', 'wol-enable', 'wol-disable',
+                                              'smart-install', 'smart-enable', 'smart-disable', 'finish'}:
                     return self.respond(400, {'error': 'invalid_action'})
                 if payload['action'] not in {'network-review', 'backup-review', 'finish'}:
                     try:
