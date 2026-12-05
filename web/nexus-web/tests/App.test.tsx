@@ -305,7 +305,7 @@ describe('Alpha3-49 one-time Linux setup helper',()=>{
     fireEvent.click(screen.getByRole('button',{name:'Linux backups'}));
     const easy=screen.getByLabelText('Easy Linux backup setup');
     expect(within(easy).getByText(/Client says/)).toBeTruthy();
-    expect(within(easy).getByText(/not yet verified/)).toBeTruthy();
+    expect(within(easy).getByText(/Server-managed/)).toBeTruthy();
     fireEvent.click(within(easy).getByRole('button',{name:'Copy one-time setup command'}));
     await waitFor(()=>expect(clipboard).toHaveBeenCalledTimes(1));
     expect(clipboard.mock.calls[0][0]).toContain(
