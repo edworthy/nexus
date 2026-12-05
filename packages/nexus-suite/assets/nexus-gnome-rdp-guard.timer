@@ -1,0 +1,11 @@
+[Unit]
+Description=Monitor native GNOME RDP LAN policy
+
+[Timer]
+OnBootSec=15s
+OnUnitActiveSec=5s
+AccuracySec=1s
+Unit=nexus-gnome-rdp-guard.service
+
+[Install]
+WantedBy=timers.target
