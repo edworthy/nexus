@@ -86,6 +86,20 @@ export type UrBackupClientsReply = {
     last_image_backup_epoch:number|null;file_status:'reported_ok'|'reported_not_ok'|'unknown';
     image_status:'reported_ok'|'reported_not_ok'|'unknown'}>;
 };
+export type UrBackupJobDiagnosticReply = {
+  api_version:'v1';
+  source:'urbackup_authenticated_logs_list';
+  scope:'selected_client_file_job_log_counts_only';
+  data_simulated:false;
+  client_id:number; client_name:string; observed_epoch:number;
+  log_window_limited:true;
+  diagnostic_state:'warnings_observed'|'no_matching_warnings_in_window';
+  job_warnings:Array<{job_log_id:number;kind:'full_file'|'incremental_file';
+    errors:number; warnings:number;severity:'errors_reported'|'warnings_reported';
+    raw_messages_read:false;backup_completed:false;restore_verified:false}>;
+  raw_messages_read:false;raw_paths_included:false;credentials_stored:false;
+  backup_completed:false;restore_verified:false;note:string;
+};
 export type UrBackupFileHistoryReply = {
   api_version:'v1';
   source:'urbackup_status_and_lastacts';
@@ -230,6 +244,10 @@ export const api = {
   urbackupStatus: () => request<UrBackupStatus>('private/backup/urbackup'),
   urbackupClients: (csrf:string,username:string,password:string) =>
     request<UrBackupClientsReply>('private/backup/urbackup/clients','POST',{username,password},csrf),
+  urbackupJobDiagnostics: (csrf:string,username:string,password:string,
+                            client_id:number,client_name:string) =>
+    request<UrBackupJobDiagnosticReply>('private/backup/urbackup/diagnostics','POST',
+      {username,password,client_id,client_name},csrf),
   urbackupFileHistory: (csrf:string,username:string,password:string,
                          client_id:number,client_name:string) =>
     request<UrBackupFileHistoryReply>('private/backup/urbackup/history','POST',
