@@ -24,16 +24,23 @@ export default function LinuxClientSetup() {
     </ol>
     <pre><code>{`urbackupclientctl status
 urbackupclientctl add-backupdir --help
-urbackupclientctl add-backupdir --path /home/YOUR_USER/NexusBackupTest
+sudo urbackupclientctl add-backupdir --path /home/YOUR_USER/NexusBackupTest
 urbackupclientctl list-backupdirs`}</code></pre>
     <p className="small-muted">Replace <code>YOUR_USER</code> with the account
       on the Linux computer and create a disposable test file in that
       directory first. Do not point a first test at <code>/</code>,
       your entire home directory, databases or live virtual machine disks.
       These commands are examples for the Linux client terminal, not
-      commands that Nexus runs.</p>
+      commands that Nexus runs. Adding a directory may require
+      <code>sudo</code> because the UrBackup change-password file is
+      protected; read-only status and folder listing may not. If the
+      directory is already listed, don't add it again.</p>
     <ol start={4}>
       <li>Check Linux client connectivity with <code>urbackupclientctl status</code>.
+        A client reporting <code>servers: []</code> has not discovered
+        its backup server. If the machines are on different subnets or VLANs,
+        use the server's own Status page → Add new client → Discover via
+        IP/hostname hint, and verify the local firewall permits discovery.
         On a trusted local network, UrBackup can discover the client. For a
         client outside the LAN, enrol it using UrBackup's own approved
         Internet-client setup rather than opening the server API publicly.</li>
