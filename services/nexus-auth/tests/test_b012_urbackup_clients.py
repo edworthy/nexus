@@ -299,5 +299,83 @@ class FullFileStartTests(unittest.TestCase):
             self.assertEqual(state, expected)
 
 
+
+class ProgressReadOnlyTests(unittest.TestCase):
+    def fixture(self, actions=None):
+        requests=[]
+        def api(action, values, method="GET"):
+            requests.append((action, dict(values), method))
+            if action=="salt":
+                return {"ses":"example_ses","salt":"salt","rnd":"rnd"}
+            if action=="login":
+                return {"success": True}
+            if action=="status":
+                return {"status":[{"id":7,"name":"WindowsQA","online":True},
+                                  {"id":8,"name":"OtherPC","online":True}]}
+            if action=="progress":
+                return {"progress":actions if actions is not None else [
+                    {"clientid":7,"id":11,"action":2,"pcdone":55},
+                    {"clientid":8,"id":12,"action":1,"pcdone":95},
+                    {"clientid":7,"id":14,"action":3,"pcdone":67},
+                    {"clientid":7,"id":15,"action":1,"pcdone":-1}]}
+            raise AssertionError("Unexpected provider action")
+        return api,requests
+
+    def test_filters_progress_to_selected_client_file_actions(self):
+        api,requests=self.fixture()
+        report=module.fetch_file_progress("reader","private-password",7,"WindowsQA",
+                                          api=api,clock=lambda:1796500000)
+        self.assertEqual([item["action_id"] for item in report["actions"]],[11,15])
+        self.assertEqual(report["actions"][0]["percent"],55.0)
+        self.assertIsNone(report["actions"][1]["percent"])
+        self.assertEqual(report["actions"][0]["kind"],"full_file")
+        self.assertEqual(report["progress_state"],"active_file_actions")
+        self.assertFalse(report["backup_completed"])
+        self.assertFalse(report["restore_verified"])
+        self.assertFalse(report["credentials_stored"])
+        self.assertNotIn("private-password",str(report))
+        self.assertNotIn("example_ses",str(report))
+        self.assertEqual([action for action,_,_ in requests],
+                         ["salt","login","status","progress"])
+        self.assertEqual(requests[-1][1],{"ses":"example_ses"})
+
+    def test_no_progress_is_not_backup_completion(self):
+        api,_=self.fixture([])
+        report=module.fetch_file_progress("reader","pw",7,"WindowsQA",api=api)
+        self.assertEqual(report["progress_state"],"none_reported")
+        self.assertEqual(report["actions"],[])
+        self.assertFalse(report["backup_completed"])
+
+    def test_wrong_client_is_denied_before_progress_read(self):
+        api,requests=self.fixture()
+        with self.assertRaises(module.ClientStatusError):
+            module.fetch_file_progress("reader","pw",7,"Different",api=api)
+        self.assertNotIn("progress",[action for action,_,_ in requests])
+
+    def test_malformed_progress_never_reports_success(self):
+        bad_payloads=[
+            {"status":[]}, {"progress":"none"},
+            {"progress":[{"clientid":7,"id":1,"action":2,"pcdone":101}]},
+            {"progress":[{"clientid":7,"id":1,"action":2,"pcdone":"99"}]},
+            {"progress":[{"clientid":7,"id":1,"action":2,"pcdone":float("nan")}]},
+            {"progress":[{"clientid":7,"id":1,"action":2,"pcdone":100},
+                         {"clientid":7,"id":1,"action":2,"pcdone":30}]},
+        ]
+        for payload in bad_payloads:
+            with self.subTest(payload=payload):
+                api, _=self.fixture()
+                def invalid(action,values,method="GET"):
+                    return payload if action=="progress" else api(action,values,method)
+                with self.assertRaises(module.ClientStatusError):
+                    module.fetch_file_progress("reader","pw",7,"WindowsQA",api=invalid)
+
+    def test_progress_action_rejects_stop_and_post_parameters(self):
+        with self.assertRaises(module.ClientStatusError):
+            module._api("progress",{"ses":"example","stop_clientid":"7"})
+        with self.assertRaises(module.ClientStatusError):
+            module._api("progress",{"ses":"example"},method="POST")
+
+
+
 if __name__ == "__main__":
     unittest.main()
