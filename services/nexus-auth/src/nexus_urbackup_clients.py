@@ -59,7 +59,8 @@ def _api(action: str, values: dict[str, str], *, method: str = "GET",
         save_image = read_keys | {"update_freq_image_incr", "update_freq_image_full", "image_letters"}
         save_both = save_file | save_image
         valid_id = values.get("t_clientid", "")
-        if (not valid_id.isascii() or not valid_id.isdecimal() or
+        if (not 1 <= len(valid_id) <= 10 or not valid_id.isascii() or
+                not valid_id.isdecimal() or
                 not 0 < int(valid_id) <= 2147483647):
             raise ClientStatusError("Invalid per-client settings identity")
         if method == "GET":
@@ -70,7 +71,8 @@ def _api(action: str, values: dict[str, str], *, method: str = "GET",
             raise ClientStatusError("Only bounded selected-client schedule saves are allowed")
         if method == "POST":
             frequency_keys = set(values) - read_keys - {"image_letters"}
-            if any(not values[k].isascii() or not values[k].isdecimal() or
+            if any(not 1 <= len(values[k]) <= 8 or
+                   not values[k].isascii() or not values[k].isdecimal() or
                    not 3600 <= int(values[k]) <= 7776000
                    for k in frequency_keys):
                 raise ClientStatusError("Invalid schedule interval")
