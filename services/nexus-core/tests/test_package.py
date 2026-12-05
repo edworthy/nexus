@@ -87,6 +87,7 @@ class PackageTests(unittest.TestCase):
                       self.data['usr/bin/nexus-backup-targets'].decode())
         self.assertIn('usr/lib/nexus-core/nexus_core.py', self.data)
         self.assertIn('usr/lib/nexus-core/nexus_telemetry.py', self.data)
+        self.assertIn('usr/lib/nexus-core/nexus_host_detail.py', self.data)
         self.assertIn('usr/lib/nexus-core/nexus_network.py', self.data)
         self.assertNotIn('var/lib/nexus-core/state.sqlite3', self.data)
         self.assertIn('usr/lib/nexus-core/nexus_disks.py', self.data)

@@ -28,6 +28,10 @@ _host_spec = spec_from_file_location('_nexus_host_hardware', Path(__file__).with
 _host_hardware = module_from_spec(_host_spec)
 _host_spec.loader.exec_module(_host_hardware)
 
+_detail_spec = spec_from_file_location('_nexus_host_detail', Path(__file__).with_name('nexus_host_detail.py'))
+_host_detail = module_from_spec(_detail_spec)
+_detail_spec.loader.exec_module(_host_detail)
+
 
 def timestamp() -> str:
     return datetime.now(timezone.utc).isoformat(timespec='seconds')
@@ -63,6 +67,7 @@ class LinuxTelemetry:
         self.os_release = Path(os_release)
         self.lock = threading.Lock()
         self.previous_cpu = None
+        self.thread_sampler = _host_detail.ThreadSampler(self.proc, self.sys)
 
     def cpu(self) -> dict:
         try:
@@ -235,6 +240,22 @@ class LinuxTelemetry:
             graphics = _host_hardware.graphics(self.sys)
         except (OSError, ValueError, RuntimeError):
             graphics = None
+        # Each optional observation fails independently. Never suppress the
+        # existing host readings when per-thread or GPU details are missing.
+        try:
+            cpu_threads = self.thread_sampler.sample()
+        except (OSError, ValueError, RuntimeError, UnicodeError):
+            cpu_threads = {'status': 'unavailable', 'threads': [], 'truncated': False,
+                           'frequency_source': 'scaling_cur_freq'}
+        if graphics is not None:
+            for gpu in graphics:
+                card = gpu.get('device')
+                if gpu.get('driver') != 'amdgpu' or not isinstance(card, str) or not re.fullmatch(r'card[0-9]+', card):
+                    continue
+                try:
+                    gpu['sensors'] = _host_detail.gpu_sensors(self.sys / 'class/drm' / card / 'device', 'amdgpu')
+                except (OSError, ValueError, RuntimeError, UnicodeError):
+                    gpu['sensors'] = None
         missing = [name for name, data in [('cpu', cpu), ('memory', memory), ('uptime', uptime),
                                            ('root_filesystem', filesystem), ('temperatures', temperatures)]
                    if data['status'] == 'unavailable']
@@ -245,7 +266,7 @@ class LinuxTelemetry:
         return {'api_version': 'v1', 'source': 'linux_kernel_read_only', 'scope': 'nexus_host_only',
                 'sampled_at': timestamp(), 'system': self.system(), 'cpu': cpu, 'memory': memory, 'uptime': uptime,
                 'root_filesystem': filesystem, 'temperatures': temperatures, 'services': services,
-                'hardware': hardware, 'graphics': graphics,
+                'hardware': hardware, 'graphics': graphics, 'cpu_threads': cpu_threads,
                 'unavailable': missing, 'data_simulated': False, 'privileged_actions': False}
 
 
@@ -255,6 +276,7 @@ def support_bundle(sample: dict) -> dict:
     # Keep the pre-existing support bundle allowlist: inventory is live UI only.
     redacted.pop('hardware', None)
     redacted.pop('graphics', None)
+    redacted.pop('cpu_threads', None)
     for i, sensor in enumerate(redacted.get('temperatures', {}).get('readings', []), 1):
         sensor['label'] = f'Sensor {i}'
     return {'format': 'nexus-redacted-support-bundle-v1', 'generated_at': timestamp(),

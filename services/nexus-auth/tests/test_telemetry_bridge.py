@@ -105,5 +105,15 @@ class AuthenticatedMetrics(unittest.TestCase):
             self.assertIsNone(auth.core_telemetry('/api/v1/metrics'))
             connection.request.assert_called_once_with('GET','/api/v1/metrics',headers={'Host':'127.0.0.1:8767'})
 
+    def test_observed_details_survive_the_existing_proxy(self):
+        sample={**DATA,'cpu_threads':{'status':'available','truncated':False,'frequency_source':'scaling_cur_freq',
+            'threads':[{'cpu':0,'status':'available','usage_percent':0.0,'scaling_khz':800000,'governor':'powersave','driver':'amd-pstate'}]},
+            'graphics':[{'device':'card0','driver':'amdgpu','sensors':{'reported_soc_power_w':7.5}}]}
+        response=mock.MagicMock();response.status=200
+        response.read.return_value=json.dumps(sample).encode();response.getheader.return_value='application/json'
+        connection=mock.MagicMock();connection.getresponse.return_value=response
+        with mock.patch.object(auth.http.client,'HTTPConnection',return_value=connection):
+            self.assertEqual(auth.core_telemetry('/api/v1/metrics'),sample)
+
 
 if __name__=='__main__':unittest.main()
