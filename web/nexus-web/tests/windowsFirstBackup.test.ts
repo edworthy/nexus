@@ -6,13 +6,13 @@ const good: FileClientObservation = {
   id: 11, name: 'Win11 Test', online: true,
   last_file_backup_epoch: now - 300, file_status: 'reported_ok'
 };
-const check = (client: FileClientObservation | null, observed = now, current = now) =>
+const check = (client: FileClientObservation | null, observed: number | null = now, current = now) =>
   assessFirstFileBackup(client, observed, current);
 
 describe('B013 first Windows file-backup status assessment', () => {
   it('requires a real client selection and a recent API snapshot', () => {
     expect(check(null).state).toBe('not_selected');
-    expect(check(good, null as unknown as number).state).toBe('snapshot_unavailable');
+    expect(check(good, null).state).toBe('snapshot_unavailable');
     expect(check(good, now - 1900).state).toBe('snapshot_old');
     expect(check(good, now + 600).state).toBe('snapshot_unavailable');
   });
