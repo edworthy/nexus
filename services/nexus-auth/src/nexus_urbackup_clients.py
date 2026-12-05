@@ -281,9 +281,8 @@ def _recent_file_history(payload: object, client_id: int,
         if cid != client_id:
             continue
         record_id = entry.get("id")
-        if type(record_id) is not int or record_id <= 0 or record_id in seen:
-            raise ClientStatusError("Invalid or repeated UrBackup activity identifier")
-        seen.add(record_id)
+        if type(record_id) is not int or record_id <= 0:
+            raise ClientStatusError("Invalid UrBackup activity identifier")
         if entry.get("name") != client_name:
             raise ClientStatusError("Mismatched UrBackup history client identity")
         image = _flag(entry.get("image"))
@@ -293,6 +292,11 @@ def _recent_file_history(payload: object, client_id: int,
             raise ClientStatusError("Invalid activity kind")
         if image or deleted or restore:
             continue
+        # Different UrBackup record tables may reuse numeric IDs. Only
+        # duplicate *file* activity IDs are rejected in this small view.
+        if record_id in seen:
+            raise ClientStatusError("Repeated file activity identifier")
+        seen.add(record_id)
         incremental = entry.get("incremental")
         if type(incremental) is not int or incremental not in (0, 1):
             raise ClientStatusError("Invalid file-backup type")
