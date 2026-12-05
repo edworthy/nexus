@@ -64,9 +64,7 @@ export function buildRecoveryEvidence(
     observedAt <= nowEpoch + 300 && nowEpoch - observedAt <= 1800;
   const warning = observed !== null &&
     (observed.last_file_status !== 'reported_ok' ||
-      observed.warning_codes.some(code =>
-        ['provider_file_warning', 'provider_issues_nonzero',
-          'file_result_unknown', 'no_file_backup_reported', 'last_file_backup_old'].includes(code)));
+      observed.warning_codes.length > 0);
 
   let state: RecoveryReviewState = 'choose_client';
   if (client === null) state = 'choose_client';
