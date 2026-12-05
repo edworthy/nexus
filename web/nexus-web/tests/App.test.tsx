@@ -140,7 +140,7 @@ describe('connected Glass Console',()=>{
     expect(screen.getByText('No server activity feed is connected on this page.')).toBeTruthy();
     expect(screen.queryByText('All systems healthy')).toBeNull();
     fireEvent.click(within(nav).getByRole('button',{name:/Shared Folders/}));
-    expect(await screen.findByRole('heading',{name:'Shared folders'})).toBeTruthy();
+    expect(await screen.findByRole('heading',{level:2,name:'Shared folders'})).toBeTruthy();
     expect(screen.getByText('Review an observed mount and prepare a read-only SMB plan.')).toBeTruthy();
     expect(screen.getByText('Read-only status')).toBeTruthy();
     expect(within(nav).getByRole('button',{name:/Shared Folders/}).getAttribute('aria-current')).toBe('page');
