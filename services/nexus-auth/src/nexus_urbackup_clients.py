@@ -24,7 +24,7 @@ MAX_REPLY = 131072
 MAX_CLIENTS = 128
 USERNAME = re.compile(r"[A-Za-z0-9_.@-]{1,64}\Z", re.ASCII)
 SESSION = re.compile(r"[A-Za-z0-9_-]{1,128}\Z", re.ASCII)
-ALLOWED_ACTIONS = {"salt", "login", "status"}
+ALLOWED_ACTIONS = {"salt", "login", "status", "progress"}
 
 
 class ClientStatusError(ValueError):
@@ -42,6 +42,10 @@ def _api(action: str, values: dict[str, str], *, method: str = "GET",
         raise ClientStatusError("Unsupported UrBackup API operation")
     if any(not isinstance(k, str) or not isinstance(v, str) for k, v in values.items()):
         raise ClientStatusError("Invalid request parameters")
+    # The progress API also has an unsafe stop-action variant. Only a bare
+    # session token is ever allowed for this read-only request.
+    if action == "progress" and (method != "GET" or set(values) != {"ses"}):
+        raise ClientStatusError("Only read-only progress queries are permitted")
     query = urlencode({"a": action, **(values if method == "GET" else
                                      {"ses": values["ses"]})})
     body = (urlencode({k: v for k, v in values.items() if k != "ses"}).encode("ascii")
@@ -185,6 +189,68 @@ def fetch_clients(username: str, password: str, *, api=_api, clock=time.time) ->
         "credentials_stored": False, "client_ips_included": False,
         "restore_verified": False, "privileged_actions": False,
         "note": "UrBackup-reported backup state; no files or restores checked by Nexus.",
+    }
+
+
+def _file_actions(payload: object, selected_id: int) -> list[dict]:
+    """Filter provider progress to the selected client's file-backup actions."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("progress"), list):
+        raise ClientStatusError("UrBackup progress unavailable or permission denied")
+    entries = payload["progress"]
+    if len(entries) > 128:
+        raise ClientStatusError("Oversized progress response")
+    actions = []
+    seen = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ClientStatusError("Invalid progress item")
+        cid, aid, kind = entry.get("clientid"), entry.get("id"), entry.get("action")
+        if type(cid) is not int or cid <= 0 or type(aid) is not int or aid < 0 or type(kind) is not int:
+            raise ClientStatusError("Invalid progress identity")
+        if cid != selected_id or kind not in (1, 2, 5, 6):
+            continue
+        if aid in seen:
+            raise ClientStatusError("Duplicate action identifier")
+        seen.add(aid)
+        percent = entry.get("pcdone", entry.get("progress_percent", -1))
+        if type(percent) not in (int, float) or percent != percent or percent < -1 or percent > 100:
+            raise ClientStatusError("Invalid progress percentage")
+        if percent < 0:
+            percent = None
+        actions.append({
+            "action_id": aid,
+            "kind": "full_file" if kind in (2, 6) else "incremental_file",
+            "percent": float(percent) if percent is not None else None,
+        })
+    return sorted(actions, key=lambda item: item["action_id"])
+
+
+def fetch_file_progress(username: str, password: str, client_id: int,
+                        client_name: str, *, api=_api, clock=time.time) -> dict:
+    """One-shot, read-only progress for a client visible to this account."""
+    if (type(client_id) is not int or not 0 < client_id <= 2147483647 or
+            not isinstance(client_name, str) or not 1 <= len(client_name) <= 100):
+        raise ClientStatusError("Invalid selected client")
+    ses = _login_session(username, password, api)
+    observed = int(clock())
+    visible = _clients(api("status", {"ses": ses}), observed)
+    if not any(row["id"] == client_id and row["name"] == client_name for row in visible):
+        raise ClientStatusError("Selected client is not visible to account")
+    actions = _file_actions(api("progress", {"ses": ses}), client_id)
+    return {
+        "api_version": "v1",
+        "source": "urbackup_authenticated_progress_api",
+        "scope": "selected_client_file_actions_only",
+        "data_simulated": False,
+        "client_id": client_id,
+        "client_name": client_name,
+        "observed_epoch": observed,
+        "progress_state": "active_file_actions" if actions else "none_reported",
+        "actions": actions,
+        "backup_completed": False,
+        "restore_verified": False,
+        "credentials_stored": False,
+        "note": "Instantaneous UrBackup progress; a missing action or 100% is not proof of completion.",
     }
 
 
