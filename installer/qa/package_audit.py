@@ -92,6 +92,7 @@ def audit_package(path):
         if debian_version_at_least(version, '0.1.0-13'):
             expected = (
                 'usr/lib/nexus-core/nexus_smb_runtime.py',
+                'usr/lib/nexus-core/nexus_smb_identity.py',
                 'usr/lib/nexus-core/nexus_smb_access.py',
                 'usr/lib/nexus-core/nexus_smb_repository.py',
                 'usr/lib/nexus-core/nexus_smb_status.py',
