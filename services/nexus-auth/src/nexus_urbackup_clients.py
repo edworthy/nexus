@@ -81,6 +81,8 @@ def _hash_password(password: str, salt: dict) -> str:
                v.isascii() and v.isprintable() for v in (text_salt, rnd)):
         raise ClientStatusError("Unsupported UrBackup authentication challenge")
     rounds = salt.get("pbkdf2_rounds", 0)
+    if isinstance(rounds, str) and 1 <= len(rounds) <= 6 and rounds.isascii() and rounds.isdecimal():
+        rounds = int(rounds)
     if type(rounds) is not int or not 0 <= rounds <= 500000:
         raise ClientStatusError("Unsupported UrBackup authentication rounds")
     first = hashlib.md5((text_salt + password).encode("utf-8")).digest()
@@ -131,6 +133,12 @@ def _clients(data: object, current_time: int) -> list[dict]:
         file_at = _timestamp(row.get("lastbackup"), current_time)
         image_at = _timestamp(row.get("lastbackup_image"), current_time)
         file_flag, image_flag = _flag(row.get("file_ok")), _flag(row.get("image_ok"))
+        issues = row.get("last_filebackup_issues", 0)
+        if type(issues) is not int or not 0 <= issues <= 1000000:
+            raise ClientStatusError("Invalid UrBackup file backup issues")
+        if issues > 0 and file_flag is True:
+            # Provider issue count takes precedence over a green file_ok flag.
+            file_flag = False
         results.append({
             "id": identifier, "name": name,
             "online": _flag(row.get("online")),
