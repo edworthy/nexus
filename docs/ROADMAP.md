@@ -6,6 +6,24 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Alpha3-45 — consolidated Computer Backups overview
+
+Replace the duplicate status client list with a compact, authenticated,
+one-time fleet overview showing selected-client drilldown, provider-reported
+recent file backups, client attention, unknown states and 30-minute
+snapshot expiry. All classifications are **UrBackup observations only**;
+history/logs/restore evidence remain separate, owner-authorised checks.
+No backend privileges, automatic polling or backup success claims.
+See [Alpha3-45 implementation and QA](ALPHA3_45_BACKUP_FLEET_OVERVIEW.md).
+**Source implemented, complete build and Windows restore still unverified.**
+
+### Integration gate before additional backup features
+
+Alpha3-40 through Alpha3-45 are stacked source branches. Before declaring
+Computer Backups complete, merge in dependency order with full package
+CI and real Debian 13 + Windows client backup and independent restore
+acceptance. Keep B011 storage/SMB checks open until physically tested.
+
 ## Alpha3-44 — privacy-filtered job warnings and errors
 
 The Computer Backups page can now request selected-client UrBackup
