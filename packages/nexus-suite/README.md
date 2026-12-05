@@ -2,7 +2,7 @@
 
 This single Debian package combines the current Nexus Core, Recovery, HTTPS Auth, Secure Helper, compiled Classic Glass Console and Welcome into a genuine dpkg-owned `.deb`, without installing nested packages or preconfigured credentials.
 
-**Current source revision (candidate; package build awaiting validation):** `nexus-suite_0.1.0~alpha3-14_all.deb` — B011 read-only SMB planning and explicitly staged, inactive previews (no active share or repository). Other included components are Core `0.1.0-14`, Auth `0.1.0-7`, Web `0.1.0-7`. All are pre-alpha; the current release does **not** implement working UrBackup jobs, an approved backup repository, active SMB shares, Drive Extender or Guardian replication.
+**Current source revision (candidate; package build awaiting validation):** `nexus-suite_0.1.0~alpha3-15_all.deb` — B011 read-only SMB planning and explicitly staged, inactive previews (no active share or repository). Other included components are Core `0.1.0-15`, Auth `0.1.0-7`, Web `0.1.0-7`. All are pre-alpha; the current release does **not** implement working UrBackup jobs, an approved backup repository, active SMB shares, Drive Extender or Guardian replication.
 
 ## Build one DEB locally
 
@@ -12,7 +12,7 @@ On Ubuntu 26.04 or Debian 13 with Node.js 22, npm, Python 3 and `dpkg-deb` avail
 git clone https://github.com/edworthy/nexus.git
 cd nexus
 git fetch origin
-git switch --track origin/build/b011-smb-hardening-alpha3-14
+git switch --track origin/build/b011-smb-identity-alpha3-15
 bash build-next-deb.sh
 ```
 
@@ -21,9 +21,9 @@ The script tests the local Core/Auth/Recovery code, builds and tests the locked 
 Output after successful local testing:
 
 ```text
-out/nexus-suite/nexus-suite_0.1.0~alpha3-14_all.deb
-out/nexus-suite/nexus-suite_0.1.0~alpha3-14_all.deb.sha256
-out/nexus-suite/nexus-suite_0.1.0~alpha3-14_all.deb.qa.json
+out/nexus-suite/nexus-suite_0.1.0~alpha3-15_all.deb
+out/nexus-suite/nexus-suite_0.1.0~alpha3-15_all.deb.sha256
+out/nexus-suite/nexus-suite_0.1.0~alpha3-15_all.deb.qa.json
 ```
 
 The GitHub Suite CI workflow can be started **manually** if Actions is enabled on the repository. If Actions is disabled, no remote artifact is produced; build locally using the above command.
@@ -34,13 +34,13 @@ From the folder containing the built DEB, after separately backing up any existi
 
 ```bash
 sudo apt update
-sudo apt -s install ./nexus-suite_0.1.0~alpha3-14_all.deb
+sudo apt -s install ./nexus-suite_0.1.0~alpha3-15_all.deb
 ```
 
 Read the simulated APT transaction. The Suite `Conflicts/Replaces` existing modular `nexus-core`, `nexus-auth`, `nexus-web` and other split Nexus DEBs, so APT may propose removing them. **Stop if it would remove unrelated packages.** On an isolated clean test machine, proceed:
 
 ```bash
-sudo apt install ./nexus-suite_0.1.0~alpha3-14_all.deb
+sudo apt install ./nexus-suite_0.1.0~alpha3-15_all.deb
 sudo nexus-suite-setup
 nexus-console
 ```
