@@ -64,6 +64,18 @@ urbackup_client_lookup = _ub_clients.fetch_clients
 urbackup_file_progress = _ub_clients.fetch_file_progress
 urbackup_file_history = _ub_clients.fetch_file_history
 urbackup_log_diagnostics = _ub_clients.fetch_file_log_diagnostics
+# B016: a separate tightly bounded per-client schedule configurator.
+_ub_policy_path = Path(__file__).with_name('nexus_backup_policy.py')
+_ub_policy_spec = spec_from_file_location('_nexus_backup_policy', _ub_policy_path)
+if _ub_policy_spec is None or _ub_policy_spec.loader is None:
+    raise RuntimeError('UrBackup scheduling adapter missing')
+_ub_policy = module_from_spec(_ub_policy_spec)
+_ub_policy_spec.loader.exec_module(_ub_policy)
+urbackup_policy_save = lambda *args: _ub_policy.save_client_schedule(
+    *args, provider=_ub_clients)
+_urbackup_policy_guard = threading.Lock()
+_urbackup_policy_last = [0.0]
+
 _urbackup_lookup_slots = threading.BoundedSemaphore(2)
 # B013: one confirmed start at a time. The cooldown also covers ambiguous
 # network outcomes, preventing repeated starts after a lost response.
@@ -986,6 +998,61 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
                     return self.respond(503, {'error': 'urbackup_progress_unavailable'})
                 finally:
                     _urbackup_lookup_slots.release()
+            if path == '/api/v1/private/backup/urbackup/configure-schedule':
+                # Owner+CSRF (checked earlier), one selected online client,
+                # restricted UrBackup client_settings account and exact intent.
+                if user['role'] != 'owner':
+                    return self.respond(403, {'error': 'owner_required'})
+                expected = {'username', 'password', 'client_id', 'client_name',
+                            'client_os', 'backup_mode', 'schedule', 'confirmation'}
+                if (set(payload) != expected or
+                        type(payload['client_id']) is not int or
+                        not 0 < payload['client_id'] <= 2147483647 or
+                        not all(isinstance(payload[k], str) for k in
+                                expected - {'client_id'}) or
+                        payload['client_os'] not in ('windows', 'linux') or
+                        payload['backup_mode'] not in _ub_policy.ALLOWED_MODES or
+                        payload['schedule'] not in _ub_policy.SCHEDULE_SECONDS or
+                        (payload['client_os']=='linux' and
+                         payload['backup_mode']!='files') or
+                        payload['confirmation'] != (
+                            'CONFIGURE LINUX FILE BACKUPS'
+                            if payload['client_os']=='linux'
+                            else 'CONFIGURE WINDOWS BACKUPS')):
+                    return self.respond(400, {'error': 'invalid_backup_schedule_request'})
+                observed = core_urbackup_status()
+                if (not isinstance(observed, dict) or
+                        observed.get('package_status') != 'installed' or
+                        observed.get('service_status') != 'active' or
+                        observed.get('local_web_port',{}).get('status') != 'reachable_unverified'):
+                    return self.respond(503, {'error': 'urbackup_local_service_unverified'})
+                if not _urbackup_policy_guard.acquire(blocking=False):
+                    return self.respond(429, {'error': 'backup_schedule_busy'})
+                try:
+                    now = time.monotonic()
+                    if now - _urbackup_policy_last[0] < 60:
+                        return self.respond(429, {'error': 'backup_schedule_cooldown'})
+                    # Mark before the provider call; a timeout may have applied.
+                    _urbackup_policy_last[0] = now
+                    try:
+                        answer = urbackup_policy_save(
+                            payload['username'], payload['password'],
+                            payload['client_id'], payload['client_name'],
+                            payload['client_os'], payload['backup_mode'],
+                            payload['schedule'], payload['confirmation'])
+                    except _ub_clients.ClientAuthenticationError:
+                        return self.respond(403, {'error': 'urbackup_login_denied'})
+                    except (_ub_clients.ClientStatusError, OSError, TimeoutError, ValueError):
+                        return self.respond(503, {'error': 'backup_schedule_outcome_unverified'})
+                    if (not isinstance(answer,dict) or
+                            answer.get('policy_saved') is not True or
+                            answer.get('policy_readback_verified') is not True or
+                            answer.get('backup_completed') is not False or
+                            answer.get('restore_verified') is not False):
+                        return self.respond(503, {'error': 'backup_schedule_outcome_unverified'})
+                    return self.respond(200, answer)
+                finally:
+                    _urbackup_policy_guard.release()
             if path == '/api/v1/private/backup/urbackup/start-file':
                 # This is intentionally the only Nexus web backup-start action.
                 # Requires owner + CSRF (checked above), an exact typed
