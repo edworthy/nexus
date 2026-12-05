@@ -112,7 +112,12 @@ if [ "$1" = configure ]; then
       deb-systemd-invoke start nexus-core.service nexus-recovery.service >/dev/null || true
     else
       deb-systemd-invoke try-restart nexus-core.service nexus-recovery.service >/dev/null || true
-      deb-systemd-invoke try-restart nexus-auth.service >/dev/null || true
+      # Restore previously enabled Auth even if the previous upgrade stopped it.
+      if systemctl is-enabled --quiet nexus-auth.service; then
+        deb-systemd-invoke restart nexus-auth.service >/dev/null || true
+      else
+        deb-systemd-invoke try-restart nexus-auth.service >/dev/null || true
+      fi
       # Only restore a socket the operator previously explicitly enabled.
       if systemctl is-enabled --quiet nexus-setup.socket; then
         deb-systemd-invoke start nexus-setup.socket >/dev/null || true
@@ -120,7 +125,7 @@ if [ "$1" = configure ]; then
     fi
   fi
   echo 'Nexus installed. Click Nexus Setup or run: sudo nexus-suite-setup'
-  echo 'Console: https://127.0.0.1:8768/console/'
+  echo 'Console: https://127.0.0.1:8768/console/ (after setup, http://SERVER-IP redirects on LAN)'
 fi
 exit 0
 """
@@ -151,7 +156,7 @@ if command -v deb-systemd-helper >/dev/null 2>&1; then
     deb-systemd-helper mask nexus-core.service nexus-recovery.service >/dev/null || true
   fi
   if [ "$1" = purge ]; then
-    for unit in nexus-rdp-lan.service nexus-setup.socket nexus-setup.service nexus-smb-guard.timer nexus-smb-guard.service \
+    for unit in nexus-http-redirect.service nexus-rdp-lan.service nexus-setup.socket nexus-setup.service nexus-smb-guard.timer nexus-smb-guard.service \
       nexus-smb.service \
       nexus-disk-probe.timer nexus-disk-probe.service \
       nexus-helper.service nexus-auth.service nexus-core.service \
@@ -237,6 +242,8 @@ def assemble(components: Path, staging: Path, repo: Path, versions: dict[str, st
             (assets / "assets/nexus-console.desktop").read_bytes())
     for source, target in (
         ("nexus_setup_broker.py", "usr/lib/nexus-suite/nexus_setup_broker.py"),
+        ("nexus_http_redirect.py", "usr/lib/nexus-suite/nexus_http_redirect.py"),
+        ("nexus-http-redirect.service", "lib/systemd/system/nexus-http-redirect.service"),
         ("nexus_rdp_lan.py", "usr/lib/nexus-suite/nexus_rdp_lan.py"),
         ("nexus-rdp-lan.service", "lib/systemd/system/nexus-rdp-lan.service"),
         ("nexus-setup.socket", "lib/systemd/system/nexus-setup.socket"),
@@ -276,7 +283,7 @@ Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
 Depends: python3 (>= 3.11), openssl, systemd, init-system-helpers, xdg-utils, bash, iproute2, passwd
 Recommends: firefox-esr | firefox
-Suggests: samba, samba-common-bin, acl, util-linux, xrdp, xorgxrdp, xfce4, dbus-x11, xfonts-base, smartmontools
+Suggests: samba, samba-common-bin, acl, util-linux, xrdp, xorgxrdp, xfce4, dbus-x11, xfonts-base, smartmontools, gnome-remote-desktop
 Provides: {provides}
 Conflicts: {conflicts}
 Replaces: {conflicts}
@@ -291,7 +298,10 @@ Description: Nexus all-in-one local server console (pre-alpha)
         "".join(path + "\n" for path in sorted(conffiles)).encode())
     scripts(staging)
 
+    # Archive directory modes must be deterministic and safe, independent of
+    # the caller's umask. These are package payload paths, not runtime state.
     for directory, dirs, files in os.walk(staging):
+        Path(directory).chmod(0o755)
         for name in dirs + files:
             os.utime(Path(directory) / name, (epoch, epoch))
     os.utime(staging, (epoch, epoch))
