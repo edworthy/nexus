@@ -25,6 +25,7 @@ REQUIRED_FILES = {
     "usr/lib/nexus-core/nexus_core.py",
     "usr/lib/nexus-core/nexus_network.py",
     "usr/lib/nexus-core/nexus_telemetry.py",
+    "usr/lib/nexus-core/nexus_host_hardware.py",
     "usr/lib/nexus-core/nexus_disks.py",
     "usr/lib/nexus-core/nexus_backup_targets.py",
     "usr/lib/nexus-core/nexus_smb_plan.py",
@@ -40,6 +41,7 @@ REQUIRED_FILES = {
     "usr/lib/nexus-core/nexus_disk_probe.py",
     "usr/lib/nexus-auth/nexus_auth.py",
     "usr/lib/nexus-auth/nexus_lan.py",
+    "usr/lib/nexus-auth/nexus_build_info.py",
     "usr/lib/nexus-suite/nexus_setup_broker.py",
     "usr/lib/nexus-suite/nexus_http_redirect.py",
     "lib/systemd/system/nexus-http-redirect.service",
@@ -118,7 +120,7 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
     if "firefox-esr" in deps or "firefox" in deps:
         raise ValueError("Firefox must not block headless or Ubuntu installation")
     recommends = output("dpkg-deb", "-f", str(package), "Recommends").decode()
-    if not all(name in recommends and name not in deps for name in ("avahi-daemon", "libnss-mdns", "ethtool")):
+    if not all(name in recommends and name not in deps for name in ("avahi-daemon", "libnss-mdns", "ethtool", "pci.ids")):
         raise ValueError("LAN name discovery must remain a recommendation")
     if "firefox-esr | firefox" not in recommends:
         raise ValueError("Expected Debian ESR or Ubuntu Firefox recommendation")
