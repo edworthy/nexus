@@ -1,11 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, type UrBackupClientsReply, type UrBackupStartFileReply, type UrBackupStatus } from './api';
 import { assessFirstFileBackup } from './windowsFirstBackup';
+import BackupProgressAndRestore from './BackupProgressAndRestore';
 
-type Props = { clients: UrBackupClientsReply | null; server: UrBackupStatus | null; csrf: string };
+type Props = { clients: UrBackupClientsReply | null; server: UrBackupStatus | null;
+  csrf: string; selectedClientId: string; onSelectClient: (id:string)=>void };
 
-export default function WindowsFirstBackup({ clients, server, csrf }: Props) {
-  const [selectedId, setSelectedId] = useState('');
+export default function WindowsFirstBackup({ clients, server, csrf, selectedClientId, onSelectClient }: Props) {
+  const selectedId = selectedClientId;
   const [startUsername, setStartUsername] = useState('');
   const [startPassword, setStartPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
@@ -16,7 +18,10 @@ export default function WindowsFirstBackup({ clients, server, csrf }: Props) {
 
   // A new one-time login/status snapshot requires the operator to reselect
   // the computer, preventing a stale selection from silently carrying over.
-  useEffect(() => { setSelectedId(''); setAttempted(false); setStartResult(null); setStartError(null); }, [clients]);
+  useEffect(() => {
+    setStartPassword(''); setConfirmation(''); setAttempted(false);
+    setStartResult(null); setStartError(null);
+  }, [clients, selectedId]);
 
   const chosen = clients?.clients.find(client => String(client.id) === selectedId) ?? null;
   const observedEpoch = clients?.observed_epoch ?? null;
@@ -81,7 +86,7 @@ export default function WindowsFirstBackup({ clients, server, csrf }: Props) {
       : 'Local UrBackup availability is not confirmed. Inspect its service, admin login and destination before testing.'}</p>
     <label htmlFor="windows-first-client">Choose your Windows test computer (operator selected)</label>
     <select id="windows-first-client" value={selectedId}
-      onChange={event => setSelectedId(event.target.value)}
+      onChange={event => onSelectClient(event.target.value)}
       disabled={!clients?.clients.length}>
       <option value="">Select a client from the latest UrBackup status</option>
       {clients?.clients.map(client => <option key={client.id} value={String(client.id)}>{client.name}</option>)}
@@ -120,6 +125,7 @@ export default function WindowsFirstBackup({ clients, server, csrf }: Props) {
       {attempted && <p className="small-muted">For another attempt, refresh the one-time client list above. Nexus also limits repeat requests on the server.</p>}
       <p className="small-muted">A request is not proof of a completed backup. Restore a disposable file to a different folder and compare contents before accepting the workflow.</p>
     </div>
+    <BackupProgressAndRestore key={chosen?String(chosen.id)+':'+chosen.name+':'+String(observedEpoch):'none'} client={chosen} csrf={csrf} serviceObserved={serviceObserved}/>
     <p className="small-muted">Nexus cannot determine the client's operating system from this filtered status. Select only the Windows machine you are testing. All states are UrBackup-reported observations; no independent backup or restore verification is recorded.</p>
   </section>;
 }

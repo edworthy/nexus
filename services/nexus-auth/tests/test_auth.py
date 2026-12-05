@@ -359,6 +359,130 @@ class HTTPAuthentication(unittest.TestCase):
         finally:
             self.store.remove_viewer('StatusViewer')
 
+    def test_file_job_diagnostics_owner_csrf_local_and_redacted(self):
+        route='/api/v1/private/backup/urbackup/diagnostics'
+        fields={'username':'logsreader','password':'ephemeral-diagnostic-password',
+                'client_id':17,'client_name':'WindowsQA'}
+        ready={'package_status':'installed','service_status':'active',
+               'local_web_port':{'status':'reachable_unverified'}}
+        observed={'api_version':'v1','source':'urbackup_authenticated_logs_list',
+                  'scope':'selected_client_file_job_log_counts_only',
+                  'data_simulated':False,'client_id':17,'client_name':'WindowsQA',
+                  'log_window_limited':True,'job_warnings':[],
+                  'diagnostic_state':'no_matching_warnings_in_window',
+                  'raw_messages_read':False,'raw_paths_included':False,
+                  'credentials_stored':False,'backup_completed':False,
+                  'restore_verified':False}
+        self.assertEqual(self.req('POST',route,fields)[0],401)
+        self.assertEqual(self.req('POST',route,fields,cookie=self.owner)[0],403)
+        self.assertEqual(self.req('GET',route,cookie=self.owner)[0],404)
+        self.assertEqual(self.req('POST',route,{**fields,'logid':23},
+                                  cookie=self.owner,csrf=self.csrf)[0],400)
+        with patch.object(auth,'core_urbackup_status',return_value=None), \
+             patch.object(auth,'urbackup_log_diagnostics') as probe:
+            self.assertEqual(self.req('POST',route,fields,
+                                     cookie=self.owner,csrf=self.csrf)[0],503)
+            probe.assert_not_called()
+        with patch.object(auth,'core_urbackup_status',return_value=ready), \
+             patch.object(auth,'urbackup_log_diagnostics',return_value=observed) as probe:
+            status,body,headers=self.req('POST',route,fields,
+                                         cookie=self.owner,csrf=self.csrf)
+            self.assertEqual(status,200)
+            self.assertEqual(body,observed)
+            self.assertEqual(headers.get('Cache-Control'),'no-store')
+            self.assertNotIn(fields['password'],json.dumps(body))
+            probe.assert_called_once_with('logsreader',
+                                          'ephemeral-diagnostic-password',17,'WindowsQA')
+        with patch.object(auth,'core_urbackup_status',return_value=ready), \
+             patch.object(auth,'urbackup_log_diagnostics',
+                          side_effect=auth._ub_clients.ClientStatusError('sensitive path')):
+            status,body,_=self.req('POST',route,fields,
+                                    cookie=self.owner,csrf=self.csrf)
+            self.assertEqual((status,body),(503,{'error':'urbackup_diagnostics_unavailable'}))
+            self.assertNotIn('sensitive path',str(body))
+
+    def test_recent_history_owner_csrf_scoped_and_redacted(self):
+        route='/api/v1/private/backup/urbackup/history'
+        fields={'username':'historyreader','password':'private-temporary-history',
+                'client_id':17,'client_name':'WindowsTest'}
+        present={'package_status':'installed','service_status':'active',
+                 'local_web_port':{'status':'reachable_unverified'}}
+        report={'api_version':'v1','source':'urbackup_status_and_lastacts',
+                'scope':'selected_client_recent_file_activity_only',
+                'client_id':17,'client_name':'WindowsTest',
+                'recent_file_records':[],'warning_codes':['no_file_backup_reported'],
+                'backup_integrity_verified':False,'restore_verified':False,
+                'credentials_stored':False}
+        self.assertEqual(self.req('POST',route,fields)[0],401)
+        self.assertEqual(self.req('POST',route,fields,cookie=self.owner)[0],403)
+        self.assertEqual(self.req('GET',route,cookie=self.owner)[0],404)
+        self.assertEqual(self.req('POST',route,{**fields,'path':'/etc'},
+                                  cookie=self.owner,csrf=self.csrf)[0],400)
+        with patch.object(auth,'core_urbackup_status',return_value=None), \
+             patch.object(auth,'urbackup_file_history') as probe:
+            self.assertEqual(self.req('POST',route,fields,
+                            cookie=self.owner,csrf=self.csrf)[0],503)
+            probe.assert_not_called()
+        with patch.object(auth,'core_urbackup_status',return_value=present), \
+             patch.object(auth,'urbackup_file_history',return_value=report) as probe:
+            status,body,headers=self.req('POST',route,fields,
+                                         cookie=self.owner,csrf=self.csrf)
+            self.assertEqual(status,200)
+            self.assertEqual(body,report)
+            self.assertEqual(headers.get('Cache-Control'),'no-store')
+            self.assertNotIn(fields['password'],json.dumps(body))
+            probe.assert_called_once_with(
+                'historyreader','private-temporary-history',17,'WindowsTest')
+        with patch.object(auth,'core_urbackup_status',return_value=present), \
+             patch.object(auth,'urbackup_file_history',
+                          side_effect=auth._ub_clients.ClientStatusError('Private path')) as probe:
+            status,body,_=self.req('POST',route,fields,
+                                    cookie=self.owner,csrf=self.csrf)
+            self.assertEqual((status,body),
+                             (503,{'error':'urbackup_history_unavailable'}))
+            self.assertNotIn('Private path',json.dumps(body))
+            probe.assert_called_once()
+
+    def test_file_progress_owner_csrf_local_only_no_password_reflection(self):
+        route='/api/v1/private/backup/urbackup/progress'
+        fields={'username':'progressreader','password':'secret-progress-password',
+                'client_id':17,'client_name':'WindowsTest'}
+        present={'package_status':'installed','service_status':'active',
+                 'local_web_port':{'status':'reachable_unverified'}}
+        reply={'api_version':'v1','source':'urbackup_authenticated_progress_api',
+               'scope':'selected_client_file_actions_only','data_simulated':False,
+               'client_id':17,'client_name':'WindowsTest','observed_epoch':1796500000,
+               'progress_state':'active_file_actions',
+               'actions':[{'action_id':22,'kind':'full_file','percent':55.0}],
+               'backup_completed':False,'restore_verified':False,
+               'credentials_stored':False,'note':'No proof of completion'}
+        self.assertEqual(self.req('POST',route,fields)[0],401)
+        self.assertEqual(self.req('POST',route,fields,cookie=self.owner)[0],403)
+        self.assertEqual(self.req('POST',route,{**fields,'stop_clientid':17},
+                                  cookie=self.owner,csrf=self.csrf)[0],400)
+        with patch.object(auth,'core_urbackup_status',return_value=None), \
+             patch.object(auth,'urbackup_file_progress') as probe:
+            self.assertEqual(self.req('POST',route,fields,
+                                     cookie=self.owner,csrf=self.csrf)[0],503)
+            probe.assert_not_called()
+        with patch.object(auth,'core_urbackup_status',return_value=present), \
+             patch.object(auth,'urbackup_file_progress',return_value=reply) as probe:
+            status,body,headers=self.req('POST',route,fields,
+                                          cookie=self.owner,csrf=self.csrf)
+            self.assertEqual(status,200)
+            self.assertEqual(body,reply)
+            self.assertEqual(headers.get('Cache-Control'),'no-store')
+            self.assertNotIn(fields['password'],json.dumps(body))
+            probe.assert_called_once_with('progressreader','secret-progress-password',
+                                          17,'WindowsTest')
+        with patch.object(auth,'core_urbackup_status',return_value=present), \
+             patch.object(auth,'urbackup_file_progress',
+                          side_effect=auth._ub_clients.ClientStatusError('denied')) as probe:
+            status,body,_=self.req('POST',route,fields,
+                                    cookie=self.owner,csrf=self.csrf)
+            self.assertEqual((status,body),(503,{'error':'urbackup_progress_unavailable'}))
+            probe.assert_called_once()
+
     def test_confirmed_file_backup_is_owner_only_and_rate_limited(self):
         route='/api/v1/private/backup/urbackup/start-file'
         fields={'username':'backupoperator','password':'private-ephemeral-pass',

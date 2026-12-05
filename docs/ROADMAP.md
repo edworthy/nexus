@@ -6,6 +6,83 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Alpha3-46 — integrate stacked backup features and repair build gates
+
+Integrate source from Alpha3-41–45 **directly into main**, because their
+original pull requests merged into predecessor branches rather than main.
+Add an early integration-completeness check, run all Auth safety tests in
+fast mode, eliminate duplicate TypeScript compilation and repair the
+full Debian install workflow's stale Alpha3-25/older Core package pins.
+See [Alpha3-46 integration and QA](ALPHA3_46_INTEGRATION_BUILD.md).
+
+**This is a release-engineering increment.** Feature scope remains the
+one-time UrBackup observations, owner-confirmed file start, history,
+diagnostics, SHA-256 comparison, manual evidence and fleet overview.
+It does not sign off a real Windows backup or recovery, SMB access,
+disk selection, or an installed Debian release. Require fast+full CI and
+disposable Debian 13/Windows acceptance before calling the build stable.
+
+## Alpha3-45 — consolidated Computer Backups overview
+
+Replace the duplicate status client list with a compact, authenticated,
+one-time fleet overview showing selected-client drilldown, provider-reported
+recent file backups, client attention, unknown states and 30-minute
+snapshot expiry. All classifications are **UrBackup observations only**;
+history/logs/restore evidence remain separate, owner-authorised checks.
+No backend privileges, automatic polling or backup success claims.
+See [Alpha3-45 implementation and QA](ALPHA3_45_BACKUP_FLEET_OVERVIEW.md).
+**Source implemented, complete build and Windows restore still unverified.**
+
+### Integration gate before additional backup features
+
+Alpha3-40 through Alpha3-45 are stacked source branches. Before declaring
+Computer Backups complete, merge in dependency order with full package
+CI and real Debian 13 + Windows client backup and independent restore
+acceptance. Keep B011 storage/SMB checks open until physically tested.
+
+## Alpha3-44 — privacy-filtered job warnings and errors
+
+The Computer Backups page can now request selected-client UrBackup
+`logs` warning/error **counts** through a one-time restricted account.
+No raw log messages, file paths or other-client activity are exposed.
+The provider's limited recent list supports failure triage but cannot
+verify backup completion or recovery success. See
+[Alpha3-44 scope and QA](ALPHA3_44_BACKUP_LOG_DIAGNOSTICS.md).
+**Source implemented; full build and installed-system testing pending.**
+
+## Alpha3-43 — recovery evidence review without false success
+
+Join the selected Windows client's UrBackup recent file-backup metadata
+with its local original-vs-restored SHA-256 comparison, require explicit
+operator assertions for backup source and different restore destination,
+and allow opt-in copying of a minimal JSON evidence summary. Evidence
+remains local and **never sets backup integrity or restore verification
+to true**. No backend privileges or provider controls are added.
+See [Alpha3-43 scope and QA](ALPHA3_43_RECOVERY_EVIDENCE.md).
+**Source implemented; complete release and real Windows acceptance pending.**
+
+## Alpha3-42 — recent file-backup activity and warnings
+
+Add a one-time authenticated read of UrBackup `lastacts`, filtered to the
+selected client and to limited file-backup metadata (record ID, kind,
+reported size and duration). A separate `status` snapshot exposes clear
+offline/old/missing/problem and nonzero-issue warnings without granting
+`browse_backups` access or exposing provider logs. A provider history entry
+is **not independent evidence of a completed and restorable backup**.
+See [Alpha3-42 QA](ALPHA3_42_HISTORY_WARNINGS.md).
+**Source implemented; full build and Windows acceptance pending.**
+
+## Alpha3-41 — observed file progress and local restore-content comparison
+
+A one-time owner-authorised read of the UrBackup `progress` API now shows
+file-backup actions for the selected Windows test client, with separately
+scoped `status` and `progress` permissions. A local browser-only SHA-256
+comparison can test whether two disposable original/restored files have
+matching bytes without uploading them. No backed-up file provenance or
+successful restoration is automatically certified. Source implemented,
+installed-system acceptance pending.
+See [Alpha3-41 QA](ALPHA3_41_PROGRESS_RESTORE_CHECK.md).
+
 ## Alpha3-40 — one confirmed Windows file-backup start
 
 A Nexus owner may request one `full_file` backup for an explicitly selected

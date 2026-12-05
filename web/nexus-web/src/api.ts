@@ -86,6 +86,56 @@ export type UrBackupClientsReply = {
     last_image_backup_epoch:number|null;file_status:'reported_ok'|'reported_not_ok'|'unknown';
     image_status:'reported_ok'|'reported_not_ok'|'unknown'}>;
 };
+export type UrBackupJobDiagnosticReply = {
+  api_version:'v1';
+  source:'urbackup_authenticated_logs_list';
+  scope:'selected_client_file_job_log_counts_only';
+  data_simulated:false;
+  client_id:number; client_name:string; observed_epoch:number;
+  log_window_limited:true;
+  diagnostic_state:'warnings_observed'|'no_matching_warnings_in_window';
+  job_warnings:Array<{job_log_id:number;kind:'full_file'|'incremental_file';
+    errors:number; warnings:number;severity:'errors_reported'|'warnings_reported';
+    raw_messages_read:false;backup_completed:false;restore_verified:false}>;
+  raw_messages_read:false;raw_paths_included:false;credentials_stored:false;
+  backup_completed:false;restore_verified:false;note:string;
+};
+export type UrBackupFileHistoryReply = {
+  api_version:'v1';
+  source:'urbackup_status_and_lastacts';
+  scope:'selected_client_recent_file_activity_only';
+  data_simulated:false;
+  client_id:number;client_name:string;observed_epoch:number;
+  client_online:boolean|null;
+  last_file_backup_epoch:number|null;
+  last_file_status:'reported_ok'|'reported_not_ok'|'unknown';
+  last_file_issue_count:number|null;
+  activity_window_limited:true;
+  recent_file_records:Array<{record_id:number;
+    kind:'full_file'|'incremental_file';
+    size_bytes:number|null;duration_seconds:number|null;
+    result:'provider_recorded';restore_verified:false}>;
+  warning_codes:Array<'client_offline'|'no_file_backup_reported'|
+    'last_file_backup_old'|'provider_file_warning'|'file_result_unknown'|
+    'provider_issues_nonzero'|'no_recent_file_activity_in_window'>;
+  backup_integrity_verified:false;restore_verified:false;
+  credentials_stored:false;note:string;
+};
+export type UrBackupFileProgressReply = {
+  api_version: 'v1';
+  source: 'urbackup_authenticated_progress_api';
+  scope: 'selected_client_file_actions_only';
+  data_simulated: false;
+  client_id: number;
+  client_name: string;
+  observed_epoch: number;
+  progress_state: 'active_file_actions' | 'none_reported';
+  actions: Array<{action_id: number;kind: 'full_file' | 'incremental_file';percent:number|null}>;
+  backup_completed: false;
+  restore_verified: false;
+  credentials_stored: false;
+  note: string;
+};
 export type UrBackupStartFileReply = {
   api_version: 'v1';
   source: 'urbackup_start_backup_api';
@@ -194,6 +244,18 @@ export const api = {
   urbackupStatus: () => request<UrBackupStatus>('private/backup/urbackup'),
   urbackupClients: (csrf:string,username:string,password:string) =>
     request<UrBackupClientsReply>('private/backup/urbackup/clients','POST',{username,password},csrf),
+  urbackupJobDiagnostics: (csrf:string,username:string,password:string,
+                            client_id:number,client_name:string) =>
+    request<UrBackupJobDiagnosticReply>('private/backup/urbackup/diagnostics','POST',
+      {username,password,client_id,client_name},csrf),
+  urbackupFileHistory: (csrf:string,username:string,password:string,
+                         client_id:number,client_name:string) =>
+    request<UrBackupFileHistoryReply>('private/backup/urbackup/history','POST',
+      {username,password,client_id,client_name},csrf),
+  urbackupFileProgress: (csrf:string,username:string,password:string,
+                         client_id:number,client_name:string) =>
+    request<UrBackupFileProgressReply>('private/backup/urbackup/progress','POST',
+      {username,password,client_id,client_name},csrf),
   urbackupStartFile: (csrf:string,username:string,password:string,client_id:number,
                      client_name:string,confirmation:string) =>
     request<UrBackupStartFileReply>('private/backup/urbackup/start-file','POST',

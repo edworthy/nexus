@@ -44,6 +44,10 @@ for root in (Path("services"), Path("packages/nexus-suite/packaging")):
 print("Python syntax preflight: {} files OK".format(count))
 PY
 
+# This verifies that all B012/B013 backup modules were integrated into
+# this checkout, rather than only merged into their predecessor branches.
+python3 -m unittest discover -s packages/nexus-suite/tests -p 'test_alpha3_46_release_train.py' -q
+
 # Keep the duplicate-source and asset-regex guard in --fast mode too.
 python3 -m unittest discover -s services/nexus-auth/tests -p 'test_source_integrity.py' -q
 
@@ -55,7 +59,9 @@ if [[ "$MODE" == "--full" ]]; then
   python3 -m unittest discover -s packages/nexus-suite/tests -v
 else
   # Critical backup-start safeguards also run in the fast loop.
-  python3 -m unittest discover -s services/nexus-auth/tests -p 'test_b012_urbackup_clients.py' -q
+  # The whole Auth suite is inexpensive and protects every owner/CSRF
+  # route used by Computer Backups, not only the UrBackup parser.
+  python3 -m unittest discover -s services/nexus-auth/tests -q
 fi
 
 printf '[2/4] Building and testing Classic Glass (locked npm dependencies)...\n'
@@ -71,9 +77,10 @@ printf '[2/4] Building and testing Classic Glass (locked npm dependencies)...\n'
     npm test
   else
     # Keep the fast loop quick but test the new B013 decision logic.
-    npm test -- tests/windowsFirstBackup.test.ts tests/App.test.tsx
+    npm test -- tests/windowsFirstBackup.test.ts tests/restoreComparison.test.ts tests/recoveryEvidence.test.ts tests/RecoveryEvidenceReview.test.tsx tests/BackupJobDiagnostics.test.tsx tests/backupFleetOverview.test.ts tests/BackupFleetOverview.test.tsx tests/App.test.tsx
   fi
-  npm run build
+  # TypeScript was already checked above; avoid compiling it twice.
+  npm run build:assets
 )
 # Also inspect the actual compiled Web DEB and its dependencies. These
 # packaging tests read version numbers from versions.env.

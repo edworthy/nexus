@@ -10,7 +10,7 @@ permissions:
 jobs:
   build-and-test-suite:
     name: Build genuine Nexus Suite DEB and test on disposable Debian 13
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
@@ -21,6 +21,15 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: web/nexus-web/package-lock.json
+
+      - name: Resolve current Suite and Core package versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          source installer/packaging/versions.env
+          echo "NEXUS_SUITE_VERSION=$NEXUS_SUITE_VERSION" >> "$GITHUB_ENV"
+          echo "NEXUS_CORE_VERSION=$NEXUS_CORE_VERSION" >> "$GITHUB_ENV"
+          echo "Building current manifest: $NEXUS_SUITE_VERSION (Core $NEXUS_CORE_VERSION)"
 
       - name: Compile and test existing Nexus features
         shell: bash
@@ -39,10 +48,10 @@ jobs:
         run: |
           set -euo pipefail
           bash packages/nexus-suite/build-deb.sh out/nexus-suite
-          DEB=out/nexus-suite/nexus-suite_0.1.0~alpha3-25_all.deb
+          DEB=out/nexus-suite/nexus-suite_${NEXUS_SUITE_VERSION}_all.deb
           test -s "$DEB"
           test -s "$DEB.qa.json"
-          (cd out/nexus-suite && sha256sum -c nexus-suite_0.1.0~alpha3-25_all.deb.sha256)
+          (cd out/nexus-suite && sha256sum -c nexus-suite_${NEXUS_SUITE_VERSION}_all.deb.sha256)
           dpkg-deb -f "$DEB" Package Version Depends
           python3 packages/nexus-suite/qa/verify_suite.py "$DEB"
 
@@ -51,7 +60,7 @@ jobs:
         run: |
           set -euo pipefail
           bash packages/nexus-suite/build-deb.sh out/nexus-suite-repeated
-          cmp out/nexus-suite/nexus-suite_0.1.0~alpha3-25_all.deb out/nexus-suite-repeated/nexus-suite_0.1.0~alpha3-25_all.deb
+          cmp out/nexus-suite/nexus-suite_${NEXUS_SUITE_VERSION}_all.deb out/nexus-suite-repeated/nexus-suite_${NEXUS_SUITE_VERSION}_all.deb
 
       - name: APT install in disposable Debian 13 container
         shell: bash
@@ -62,10 +71,12 @@ jobs:
           sudo docker run --rm \
             --mount "type=bind,source=$PWD/out/nexus-suite,target=/nexus-deb,readonly" \
             --env DEBIAN_FRONTEND=noninteractive \
+            --env NEXUS_SUITE_VERSION="$NEXUS_SUITE_VERSION" \
+            --env NEXUS_CORE_VERSION="$NEXUS_CORE_VERSION" \
             debian:trixie \
             sh -ec '
               apt-get update
-              apt-get install -y --no-install-recommends /nexus-deb/nexus-suite_0.1.0~alpha3-25_all.deb
+              apt-get install -y --no-install-recommends /nexus-deb/nexus-suite_${NEXUS_SUITE_VERSION}_all.deb
               dpkg -s nexus-suite | grep -q "^Status: install ok installed$"
               # Firefox is recommended, not mandatory for headless Core.
               apt-cache show firefox-esr >/dev/null
@@ -88,8 +99,8 @@ jobs:
               test -f /usr/lib/nexus-core/nexus_service_state.py
               grep -q "^Type=notify$" /lib/systemd/system/nexus-core.service
               test -f /usr/lib/nexus-auth/nexus_build_info.py
-              python3 -I -c "import runpy; r=runpy.run_path(\"/usr/lib/nexus-auth/nexus_build_info.py\")[\"report\"](); assert r[\"status\"]==\"installed\" and r[\"package\"]==\"nexus-suite\" and r[\"version\"]==\"0.1.0~alpha3-25\""
-              test "$(dpkg-query -W -f="\${Version}" nexus-suite)" = 0.1.0~alpha3-25
+              python3 -I -c "import runpy; r=runpy.run_path(\"/usr/lib/nexus-auth/nexus_build_info.py\")[\"report\"](); assert r[\"status\"]==\"installed\" and r[\"package\"]==\"nexus-suite\" and r[\"version\"]==\"${NEXUS_SUITE_VERSION}\""
+              test "$(dpkg-query -W -f="\${Version}" nexus-suite)" = ${NEXUS_SUITE_VERSION}
               test -f /usr/lib/systemd/sleep.conf.d/40-nexus-server.conf
               test -f /lib/systemd/system/nexus-lan-recovery.timer
               test -f /lib/systemd/system/nexus-gnome-rdp-guard.timer
@@ -114,7 +125,12 @@ jobs:
               test -f /lib/systemd/system/nexus-smb.service
               test -f /lib/systemd/system/nexus-smb-guard.timer
               test ! -e /etc/nexus-smb/smb.conf
-              test ! -e /var/lib/nexus-smb-stage
+              # Suite postinst creates protected metadata-only staged-preview
+              # directory. It must not create a Samba share or preview file.
+              test -d /var/lib/nexus-smb-stage
+              test "$(stat -c %a /var/lib/nexus-smb-stage)" = 750
+              test "$(stat -c %G /var/lib/nexus-smb-stage)" = nexus-smb-status
+              test -z "$(find /var/lib/nexus-smb-stage -maxdepth 1 -name "*.preview.json" -print -quit)"
               test -x /usr/bin/nexus-smb-stage
               test -f /usr/lib/nexus-core/nexus_smb_stage.py
               # An inactive stage command must reject non-existent targets
@@ -123,7 +139,12 @@ jobs:
               nexus-smb-stage preview --target /srv/nexus-no-drive --share PrivateBackups --user backupuser > /tmp/inactive-stage.json || rc=$?
               test "$rc" -eq 2
               python3 -c "import json; p=json.load(open(\"/tmp/inactive-stage.json\")); assert p[\"status\"]==\"blocked\" and p[\"changes_performed\"] is False"
-              test ! -e /var/lib/nexus-smb-stage
+              # Suite postinst creates protected metadata-only staged-preview
+              # directory. It must not create a Samba share or preview file.
+              test -d /var/lib/nexus-smb-stage
+              test "$(stat -c %a /var/lib/nexus-smb-stage)" = 750
+              test "$(stat -c %G /var/lib/nexus-smb-stage)" = nexus-smb-status
+              test -z "$(find /var/lib/nexus-smb-stage -maxdepth 1 -name "*.preview.json" -print -quit)"
               test -x /usr/bin/nexus-smb-plan
               test -f /usr/lib/nexus-core/nexus_smb_plan.py
               # No real SMB share is created; missing mount must fail closed (exit 2).
@@ -149,10 +170,12 @@ jobs:
           sudo docker run --rm \
             --mount "type=bind,source=$PWD/out/nexus-suite,target=/nexus-deb,readonly" \
             --env DEBIAN_FRONTEND=noninteractive \
+            --env NEXUS_SUITE_VERSION="$NEXUS_SUITE_VERSION" \
+            --env NEXUS_CORE_VERSION="$NEXUS_CORE_VERSION" \
             ubuntu:26.04 \
             sh -ec '
               apt-get update
-              apt-get -s install --no-install-recommends /nexus-deb/nexus-suite_0.1.0~alpha3-25_all.deb > /tmp/apt-plan
+              apt-get -s install --no-install-recommends /nexus-deb/nexus-suite_${NEXUS_SUITE_VERSION}_all.deb > /tmp/apt-plan
               grep -q "Inst nexus-suite" /tmp/apt-plan
               if grep -q "Inst firefox-esr" /tmp/apt-plan; then
                 echo "Unexpected Debian Firefox ESR requirement on Ubuntu" >&2; exit 1
@@ -170,16 +193,18 @@ jobs:
             --mount "type=bind,source=$PWD/out/nexus-suite,target=/suite,readonly" \
             --mount "type=bind,source=$PWD/out/nexus-legacy-core,target=/legacy,readonly" \
             --env DEBIAN_FRONTEND=noninteractive \
+            --env NEXUS_SUITE_VERSION="$NEXUS_SUITE_VERSION" \
+            --env NEXUS_CORE_VERSION="$NEXUS_CORE_VERSION" \
             debian:trixie \
             sh -ec '
               apt-get update
-              apt-get install -y --no-install-recommends /legacy/nexus-core_0.1.0-15_all.deb
+              apt-get install -y --no-install-recommends /legacy/nexus-core_${NEXUS_CORE_VERSION}_all.deb
               mkdir -p /var/lib/nexus-core
               printf "retain me\n" > /var/lib/nexus-core/suite-migration-test-marker
-              apt-get -s install --no-install-recommends /suite/nexus-suite_0.1.0~alpha3-25_all.deb > /tmp/apt-plan
+              apt-get -s install --no-install-recommends /suite/nexus-suite_${NEXUS_SUITE_VERSION}_all.deb > /tmp/apt-plan
               grep -q "Remv nexus-core" /tmp/apt-plan
               grep -q "Inst nexus-suite" /tmp/apt-plan
-              apt-get install -y --no-install-recommends /suite/nexus-suite_0.1.0~alpha3-25_all.deb
+              apt-get install -y --no-install-recommends /suite/nexus-suite_${NEXUS_SUITE_VERSION}_all.deb
               test -f /var/lib/nexus-core/suite-migration-test-marker || { echo "Runtime state marker was lost" >&2; exit 1; }
               dpkg -s nexus-suite | grep -q "^Status: install ok installed$"
               echo "Modular Core replacement and runtime state preservation passed."
@@ -188,11 +213,11 @@ jobs:
       - name: Upload one-file Debian package, checksum and source audit
         uses: actions/upload-artifact@v4
         with:
-          name: nexus-suite-debian13-prealpha3-rev25
+          name: nexus-suite-debian13-${{ env.NEXUS_SUITE_VERSION }}
           path: |
-            out/nexus-suite/nexus-suite_0.1.0~alpha3-25_all.deb
-            out/nexus-suite/nexus-suite_0.1.0~alpha3-25_all.deb.sha256
-            out/nexus-suite/nexus-suite_0.1.0~alpha3-25_all.deb.qa.json
+            out/nexus-suite/nexus-suite_${{ env.NEXUS_SUITE_VERSION }}_all.deb
+            out/nexus-suite/nexus-suite_${{ env.NEXUS_SUITE_VERSION }}_all.deb.sha256
+            out/nexus-suite/nexus-suite_${{ env.NEXUS_SUITE_VERSION }}_all.deb.qa.json
           if-no-files-found: error
           retention-days: 14
           compression-level: 0

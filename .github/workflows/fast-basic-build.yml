@@ -1,9 +1,13 @@
 name: Nexus fast basic-build gate
 
+# Fast checks run on every material code PR and on main. Full reproducibility
+# plus disposable Debian 13 installation remains a separate manual release gate.
 on:
   pull_request:
+    branches: [main]
     paths:
       - '.github/workflows/fast-basic-build.yml'
+      - '.github/workflows/suite-ci.yml'
       - 'services/**'
       - 'packages/**'
       - 'web/**'
@@ -13,6 +17,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/fast-basic-build.yml'
+      - '.github/workflows/suite-ci.yml'
       - 'services/**'
       - 'packages/**'
       - 'web/**'
@@ -20,21 +25,58 @@ on:
       - 'build-next-deb.sh'
   workflow_dispatch:
 
+concurrency:
+  group: nexus-fast-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
 jobs:
   fast-source-and-suite:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Fast Python, TypeScript, targeted UI tests and Suite package audit
-        run: bash ./build-next-deb.sh --fast
-      - name: Inspect generated artifact metadata
+          cache: npm
+          cache-dependency-path: web/nexus-web/package-lock.json
+      - name: Fast Python, Auth owner/CSRF, targeted Glass tests and Suite package audit
+        shell: bash
         run: |
+          set -euo pipefail
+          bash ./build-next-deb.sh --fast 2>&1 | tee nexus-fast-build.log
+      - name: Check built DEB matches the current integration manifest
+        shell: bash
+        run: |
+          set -euo pipefail
           source installer/packaging/versions.env
-          dpkg-deb --field "out/nexus-suite/nexus-suite_${NEXUS_SUITE_VERSION}_all.deb" Package Version Architecture
+          DEB="out/nexus-suite/nexus-suite_${NEXUS_SUITE_VERSION}_all.deb"
+          test -s "$DEB"
+          test -s "$DEB.qa.json"
+          test -s "$DEB.sha256"
+          test "$(dpkg-deb --field "$DEB" Version)" = "$NEXUS_SUITE_VERSION"
+          test "$(dpkg-deb --field "$DEB" Package)" = "nexus-suite"
+          printf 'Built %s from this exact checkout\n' "$DEB"
+      - name: Save failed or successful fast-build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-fast-build-log-${{ github.run_id }}
+          path: nexus-fast-build.log
+          if-no-files-found: warn
+          retention-days: 5
+      - name: Archive development-only DEB and audit for inspection
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-suite-FAST-UNVERIFIED-${{ github.run_id }}
+          path: |
+            out/nexus-suite/nexus-suite_*.deb
+            out/nexus-suite/nexus-suite_*.deb.sha256
+            out/nexus-suite/nexus-suite_*.deb.qa.json
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
