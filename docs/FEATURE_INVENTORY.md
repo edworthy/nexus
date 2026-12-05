@@ -84,7 +84,7 @@
 | ID | Feature | Target build(s) | Priority | Present state / boundary |
 |---|---|---|---|---|
 | F036 | Named user accounts and folder permission model | B006,B025 | Core | Planned |
-| F037 | Samba SMB file sharing and client discovery | B011,B025 | Core | Planned |
+| F037 | Samba SMB file sharing and client discovery | B011,B025 | Core | In progress; experimental read-only status and local CLI workflow, real-client acceptance pending |
 | F038 | Share create/edit/remove with POSIX/Windows ACL tests | B025 | Core | Simulated prototype only |
 | F039 | Folder quotas/capacity and safe ownership changes | B025 | Core | Planned |
 | F040 | Separate backup target from ordinary pooled shares | B011 | Core | Planned |

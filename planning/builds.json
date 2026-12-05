@@ -212,8 +212,9 @@
       "acceptance_gate": "Windows/Linux access checks pass; no silent formatter; permission and capacity failures are actionable.",
       "tracking_issue": 8,
       "status": "in_progress",
-      "evidence_url": "docs/B011_QA.md",
-      "artifact_url": null
+      "evidence_url": "https://github.com/edworthy/nexus/pull/54",
+      "artifact_url": null,
+      "implementation_note": "Alpha3-33 adds a copy-only local command to discard an inactive staged SMB preview and fixes nexus-web's dependency floor to the declared Auth 0.1.0-17. The operator's local run reported 57 Core tests and 47 frontend tests passing, with one Web package metadata test failing on the stale Auth 0.1.0-16 dependency. The metadata correction is not yet rerun; no DEB or installed Debian/real-client acceptance is claimed. B011 remains experimental."
     },
     {
       "id": "B012",
