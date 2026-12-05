@@ -119,7 +119,7 @@ class SMBAccessTests(unittest.TestCase):
                 self.assertEqual(result["mounted_root_has_entry"], passing)
 
     def test_acl_target_revalidates_independent_physical_disk(self):
-        fake = SimpleNamespace(check_disk_independence=lambda _: (_ for _ in ()).throw(
+        fake = SimpleNamespace(verify_prepared_storage=lambda _: (_ for _ in ()).throw(
             ValueError("OS disk")))
         with patch.object(access, "_manifest_share", return_value={
                 "path": "/srv/backups", "user": "backupuser"}), \
