@@ -397,7 +397,7 @@ def _certificate(directory, lan_address=None):
     if check.returncode:
         raise AuthError('Local TLS identity expired or invalid; administrator renewal required')
     if lan_address is not None:
-        check = subprocess.run(['/usr/bin/openssl', 'x509', '-in', str(cert), '-noout', '-checkip', lan_address],
+        check = subprocess.run(['/usr/bin/openssl', 'verify', '-CAfile', str(cert), '-verify_ip', lan_address, str(cert)],
                                capture_output=True, check=False, timeout=10)
         if check.returncode:
             raise AuthError('LAN certificate address mismatch')
@@ -824,6 +824,14 @@ def make_server(config, store, *, tls_context, lan_policy=None):
             if location.query or location.fragment or '%2f' in self.path.lower() or '%5c' in self.path.lower():
                 return self.respond(400, {'error': 'invalid_route'}, head=head)
             path = location.path
+            # A direct visit to https://SERVER:8768 opens the setup/login shell.
+            if method in ('GET', 'HEAD') and path in ('/', '/console'):
+                self.send_response(303)
+                self.send_header('Location', '/console/')
+                self.send_header('Content-Length', '0')
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                return
             # Public static HTML/JS is a login shell; API state stays session-protected.
             if method in ('GET', 'HEAD') and path.startswith('/console/'):
                 return self.serve_console(path, head=head)
