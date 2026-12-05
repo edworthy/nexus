@@ -253,7 +253,7 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
           Linux backups
         </button>
       </div>
-      <BackupPolicyWizard key={clientPlatform+':'+selectedClientId}
+      <BackupPolicyWizard key={clientPlatform}
         client={clientStatus?.clients.find(c=>String(c.id)===selectedClientId)??null}
         platform={clientPlatform} server={report} csrf={csrf}
         observedEpoch={clientStatus?.observed_epoch??null}/>
