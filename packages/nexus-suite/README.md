@@ -125,3 +125,9 @@ RDP packages are **Suggests**, not Depends/Recommends: the explicit nexus-rdp in
 ## alpha3-17 default internal LAN setup
 
 Run Nexus Setup once after installation. It automatically selects an unambiguous private IPv4 LAN and prints the verified HTTPS URL on default TCP/8768. Open https://SERVER-IP:8768/ from the same subnet. Glass Server setup provides hostname, network review, optional services, RDP controls and storage review. When explicitly enabled, managed RDP supports direct internal TCP/3389 without SSH. Keep the local recovery console and avoid router port forwarding. See [alpha3-17 LAN setup](../../docs/ALPHA3_17_LAN_SETUP.md); this supersedes alpha3-16 loopback-only instructions. Source candidate, live Debian acceptance pending.
+
+## alpha3-18 LAN navigation and TLS trust
+
+After setup, http://SERVER-IP/ redirects to the selected LAN HTTPS Glass address at port 8768. Only GET/HEAD navigation is served on port 80, with no login, proxy or API. Existing LAN policy and TLS identity are preserved; a port 80 conflict does not stop HTTPS. The package normalises staging directory modes and audits /etc/nexus-auth as root:root 0755. The launcher also repairs this one package-owned directory, refuses symlinks, and prints the underlying LAN policy error.
+
+The browser must trust the local HTTPS certificate; see [LAN redirect, certificate and GNOME RDP](../../docs/ALPHA3_18_ACCESS.md). GNOME Remote Desktop is a separate optional package and must not run on port 3389 concurrently with managed xrdp. Native GNOME integration is not managed by Glass yet.
