@@ -522,6 +522,14 @@ def _post_full_file_start(ses: str, client_id: int, *,
             connection.close()
 
 
+# The operating system is an explicit operator selection; UrBackup status
+# does not attest it. Both choices invoke the same full-file-only provider API.
+ALLOWED_START_CONFIRMATIONS = frozenset((
+    "START WINDOWS FILE BACKUP",
+    "START LINUX FILE BACKUP",
+))
+
+
 def request_full_file_backup(username: str, password: str, client_id: int,
                              client_name: str, confirmation: str, *,
                              api=_api, start=_post_full_file_start,
@@ -533,7 +541,7 @@ def request_full_file_backup(username: str, password: str, client_id: int,
     """
     if (type(client_id) is not int or not 0 < client_id <= 2147483647 or
             not isinstance(client_name, str) or not 1 <= len(client_name) <= 100 or
-            confirmation != "START WINDOWS FILE BACKUP"):
+            type(confirmation) is not str or confirmation not in ALLOWED_START_CONFIRMATIONS):
         raise ClientStatusError("Explicit client identity and confirmation required")
     ses = _login_session(username, password, api)
     observed = int(clock())

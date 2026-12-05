@@ -154,6 +154,7 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
   const [loadingClients,setLoadingClients]=useState(false);
   const [clientStatus,setClientStatus]=useState<UrBackupClientsReply|null>(null);
   const [selectedClientId,setSelectedClientId]=useState('');
+  const [clientPlatform,setClientPlatform]=useState<'windows'|'linux'>('windows');
   const [clientError,setClientError]=useState<string|null>(null);
   const [report,setReport]=useState<UrBackupStatus|null>(null);
   const [error,setError]=useState(false);
@@ -239,7 +240,20 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
       {clientError&&<ErrorMessage message={clientError}/>}
       <BackupFleetOverview report={clientStatus}
         selectedClientId={selectedClientId} onSelectClient={setSelectedClientId}/>
-      <WindowsFirstBackup clients={clientStatus} server={report} csrf={csrf}
+      <div className="row" role="group" aria-label="Backup client operating system">
+        <button type="button" className="btn btn-secondary"
+          aria-pressed={clientPlatform==='windows'}
+          onClick={()=>{setClientPlatform('windows');setSelectedClientId('');}}>
+          Windows backups
+        </button>
+        <button type="button" className="btn btn-secondary"
+          aria-pressed={clientPlatform==='linux'}
+          onClick={()=>{setClientPlatform('linux');setSelectedClientId('');}}>
+          Linux backups
+        </button>
+      </div>
+      <WindowsFirstBackup key={clientPlatform} platform={clientPlatform}
+        clients={clientStatus} server={report} csrf={csrf}
         selectedClientId={selectedClientId} onSelectClient={setSelectedClientId}/>
     </div>:<p className="small-muted">Only a Nexus owner can request a one-time authenticated UrBackup client list.</p>}
   </Tile>;

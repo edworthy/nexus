@@ -2,9 +2,9 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, type UrBackupClientsReply, type UrBackupJobDiagnosticReply } from './api';
 
 type Client = UrBackupClientsReply['clients'][number];
-type Props = {client:Client|null;csrf:string;serviceObserved:boolean};
+type Props = {client:Client|null;csrf:string;serviceObserved:boolean;platform?:'windows'|'linux'};
 
-export default function BackupJobDiagnostics({client,csrf,serviceObserved}:Props){
+export default function BackupJobDiagnostics({client,csrf,serviceObserved,platform='windows'}:Props){
   const [account,setAccount]=useState('');
   const [password,setPassword]=useState('');
   const [busy,setBusy]=useState(false);
@@ -57,7 +57,7 @@ export default function BackupJobDiagnostics({client,csrf,serviceObserved}:Props
     }finally{setBusy(false);}
   }
 
-  return <section aria-label="Windows file-backup diagnostics" className="content-stack">
+  return <section aria-label={(platform==='linux'?'Linux':'Windows')+' file-backup diagnostics'} className="content-stack">
     <h4>File-backup warnings and errors</h4>
     <p className="small-muted">One-time metadata-only report from UrBackup. Use a dedicated account with <code>status</code> and <code>logs</code> permissions. Nexus reads only warning/error counts; it never requests raw log messages, files or backup paths.</p>
     <form onSubmit={event=>void inspect(event)} aria-label="Read file-backup error counts">

@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, type UrBackupClientsReply, type UrBackupFileHistoryReply } from './api';
 
 type Client = UrBackupClientsReply['clients'][number];
-type Props = { client: Client | null; csrf: string; serviceObserved: boolean; onHistoryObserved: (history: UrBackupFileHistoryReply | null) => void };
+type Props = { client: Client | null; csrf: string; serviceObserved: boolean; platform?: 'windows' | 'linux'; onHistoryObserved: (history: UrBackupFileHistoryReply | null) => void };
 
 const warningText: Record<UrBackupFileHistoryReply['warning_codes'][number], string> = {
   client_offline: 'UrBackup reports this client offline.',
@@ -14,7 +14,7 @@ const warningText: Record<UrBackupFileHistoryReply['warning_codes'][number], str
   no_recent_file_activity_in_window: 'No file records for this client appear in the limited recent-activity window.'
 };
 
-export default function BackupHistoryPanel({ client, csrf, serviceObserved, onHistoryObserved }: Props) {
+export default function BackupHistoryPanel({ client, csrf, serviceObserved, onHistoryObserved, platform = 'windows' }: Props) {
   const [account, setAccount] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -83,10 +83,10 @@ export default function BackupHistoryPanel({ client, csrf, serviceObserved, onHi
     } finally {setBusy(false);}
   }
 
-  return <div className="content-stack" aria-label="Recent Windows backup history">
+  return <div className="content-stack" aria-label={(platform === 'linux' ? 'Recent Linux' : 'Recent Windows')+' backup history'}>
     <h4>Recent file-backup records and warnings</h4>
     <p className="small-muted">A one-time read of UrBackup's recent activities for the selected client. Use an account with <code>status</code> and <code>lastacts</code> permission; this does not need <code>browse_backups</code> or give Nexus access to saved files. No automatic polling or saved password.</p>
-    <form onSubmit={event=>void loadHistory(event)} aria-label="Read Windows backup history">
+    <form onSubmit={event=>void loadHistory(event)} aria-label={(platform === 'linux' ? 'Read Linux' : 'Read Windows')+' backup history'}>
       <label htmlFor="history-account">UrBackup history account</label>
       <input id="history-account" required autoComplete="off" maxLength={64}
         value={account} onChange={event=>setAccount(event.target.value)}/>

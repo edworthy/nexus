@@ -6,6 +6,52 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Alpha3-49 — Easy Linux backups: set up once, UrBackup schedules later
+
+Simplify Alpha3-48's Linux workflow to a three-stage quick setup, a fixed
+one-time local sudo folder command to copy, actionable LAN/VLAN discovery
+guidance for `servers: []`, one explicit checkbox + button for the
+first full-file request, and collapsed advanced diagnostics. UrBackup's
+normal server policy—not a Nexus cron task—handles subsequent
+incremental/full backups once a real client and repository are connected.
+Preserve the original owner/CSRF, explicit backend confirmation,
+rate limiting and source/restore verification boundaries.
+
+**Real first-run feedback:** the Linux folder was successfully added
+with `sudo`, but the local client currently reports no discovered
+server and no completed backup. Prioritise client discovery and actual
+server scheduling verification before further advanced backup features.
+
+[Alpha3-49 scope, QA and limitations](ALPHA3_49_LINUX_EASY_SETUP.md).
+
+### Next Linux UX gate — true single-click pairing
+
+An optional, **locally installed** Linux GUI/helper should let users
+select protected folders, approve client/server identity, connect using
+a short-lived pairing mechanism, and hand recurring scheduling to
+UrBackup. Nexus must confirm actual server configuration and a real
+successful restore before it displays "Protected". This is a *future
+design gate*, not a feature in Alpha3-49.
+
+## Alpha3-48 — Linux file backups (B015 basic first)
+
+Add Linux to the owner-only Computer Backups platform selector. The first
+Linux client path covers official portable client onboarding, snapshot and
+backup-directory considerations, operator-confirmed client selection,
+an exact `START LINUX FILE BACKUP` full-file start through the existing
+owner/CSRF and 60-second cooldown API, and the previously integrated
+progress, history, job warnings, local restore-file comparison and
+manual evidence views. The Windows workflow remains supported.
+
+This introduces **no remote Linux software installation**, image backups,
+privileged new service or automatic OS inference from client names.
+See [Alpha3-48 Linux scope and acceptance](ALPHA3_48_LINUX_FILE_BACKUP.md)
+and the [backup client matrix](BACKUP_CLIENTS.md).
+
+**Source implemented.** Full build and disposable Debian 13/Ubuntu
+Linux backup + independent restore are required before declaring B015
+accepted. B011 repository/SMB sign-off remains separate.
+
 ## Alpha3-47 — unblock fast/full build and add --preflight
 
 Fix the outdated Alpha3-46 source integration assertion that still required

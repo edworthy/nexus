@@ -32,10 +32,12 @@ export function assessFirstFileBackup(
   client: FileClientObservation | null,
   observedEpoch: number | null,
   nowEpoch: number,
+  platform: 'windows' | 'linux' = 'windows',
 ): FirstBackupAssessment {
+  const osName = platform === 'linux' ? 'Linux' : 'Windows';
   if (!client) {
-    return assessment('not_selected', 'Select your Windows test computer',
-      'Read the UrBackup client list and select the Windows computer being tested.');
+    return assessment('not_selected', 'Select your '+osName+' test computer',
+      'Read the UrBackup client list and select the '+osName+' computer being tested.');
   }
   if (!Number.isSafeInteger(nowEpoch) || !Number.isSafeInteger(observedEpoch) ||
       observedEpoch === null || observedEpoch <= 0 ||
@@ -49,11 +51,11 @@ export function assessFirstFileBackup(
   }
   if (client.online === false) {
     return assessment('client_offline', 'Client reported offline',
-      'Start UrBackup on the Windows computer and check local network discovery.');
+      'Start UrBackup on the '+osName+' computer and check local network discovery.');
   }
   if (client.online !== true) {
     return assessment('connection_unknown', 'Client connectivity unknown',
-      'Check the Windows client and read its status again.');
+      'Check the '+osName+' client and read its status again.');
   }
   const backupEpoch = client.last_file_backup_epoch;
   if (backupEpoch === null) {

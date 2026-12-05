@@ -989,7 +989,8 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
             if path == '/api/v1/private/backup/urbackup/start-file':
                 # This is intentionally the only Nexus web backup-start action.
                 # Requires owner + CSRF (checked above), an exact typed
-                # confirmation, a local running provider and fresh credentials.
+                # Windows or Linux confirmation, local service and fresh credentials.
+                # Client OS itself is operator-selected, never provider-attested.
                 if user['role'] != 'owner':
                     return self.respond(403, {'error': 'owner_required'})
                 expected = {'username', 'password', 'client_id', 'client_name', 'confirmation'}
@@ -998,7 +999,7 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
                                 ('username', 'password', 'client_name', 'confirmation')) or
                         type(payload['client_id']) is not int or
                         not 0 < payload['client_id'] <= 2147483647 or
-                        payload['confirmation'] != 'START WINDOWS FILE BACKUP'):
+                        payload['confirmation'] not in _ub_clients.ALLOWED_START_CONFIRMATIONS):
                     return self.respond(400, {'error': 'explicit_confirmation_required'})
                 observed = core_urbackup_status()
                 if (not isinstance(observed, dict) or

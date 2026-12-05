@@ -49,6 +49,8 @@ PY
 # This verifies that all B012/B013 backup modules were integrated into
 # this checkout, rather than only merged into their predecessor branches.
 python3 -m unittest discover -s packages/nexus-suite/tests -p 'test_alpha3_46_release_train.py' -q
+# B015: fail before NPM/DEB work if Linux client mode or confirmation is missing.
+python3 -m unittest discover -s packages/nexus-suite/tests -p 'test_alpha3_48_linux_integration.py' -q
 
 # Keep the duplicate-source and asset-regex guard in --fast mode too.
 python3 -m unittest discover -s services/nexus-auth/tests -p 'test_source_integrity.py' -q
@@ -94,7 +96,7 @@ printf '[2/4] Building and testing Classic Glass (locked npm dependencies)...\n'
     npm test
   else
     # Keep the fast loop quick but test the new B013 decision logic.
-    npm test -- tests/windowsFirstBackup.test.ts tests/restoreComparison.test.ts tests/recoveryEvidence.test.ts tests/RecoveryEvidenceReview.test.tsx tests/BackupJobDiagnostics.test.tsx tests/backupFleetOverview.test.ts tests/BackupFleetOverview.test.tsx tests/App.test.tsx
+    npm test -- tests/windowsFirstBackup.test.ts tests/linuxFirstBackup.test.ts tests/linuxEasyBackup.test.ts tests/restoreComparison.test.ts tests/recoveryEvidence.test.ts tests/RecoveryEvidenceReview.test.tsx tests/BackupJobDiagnostics.test.tsx tests/backupFleetOverview.test.ts tests/BackupFleetOverview.test.tsx tests/App.test.tsx
   fi
   # TypeScript was already checked above; avoid compiling it twice.
   npm run build:assets

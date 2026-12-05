@@ -6,9 +6,10 @@ import BackupJobDiagnostics from './BackupJobDiagnostics';
 import RecoveryEvidenceReview from './RecoveryEvidenceReview';
 
 type Client = UrBackupClientsReply['clients'][number];
-type Props = { client: Client | null; csrf: string; serviceObserved: boolean };
+type Props = { client: Client | null; csrf: string; serviceObserved: boolean; platform?: 'windows' | 'linux' };
 
-export default function BackupProgressAndRestore({ client, csrf, serviceObserved }: Props) {
+export default function BackupProgressAndRestore({ client, csrf, serviceObserved, platform = 'windows' }: Props) {
+  const platformLabel = platform === 'linux' ? 'Linux' : 'Windows';
   const [account, setAccount] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -71,7 +72,7 @@ export default function BackupProgressAndRestore({ client, csrf, serviceObserved
   return <div className="content-stack" aria-label="Backup progress and restore check">
     <h4>Live backup action snapshot</h4>
     <p className="small-muted">Optional, read-only one-time check. Use a separate UrBackup account with <code>status</code> and <code>progress</code> permissions. No automatic polling and no passwords stored.</p>
-    <form onSubmit={event=>void readProgress(event)} aria-label="Read Windows backup progress">
+    <form onSubmit={event=>void readProgress(event)} aria-label={'Read '+platformLabel+' backup progress'}>
       <label htmlFor="progress-account">UrBackup progress account</label>
       <input id="progress-account" required autoComplete="off" maxLength={64}
         value={account} onChange={event=>setAccount(event.target.value)}/>
@@ -95,10 +96,10 @@ export default function BackupProgressAndRestore({ client, csrf, serviceObserved
       <p className="small-muted">A reported 100% or disappearing action is not proof the backup completed. Re-read the last file backup status and inspect UrBackup history.</p>
     </div>}
 
-    <BackupHistoryPanel client={client} csrf={csrf} serviceObserved={serviceObserved}
+    <BackupHistoryPanel client={client} csrf={csrf} serviceObserved={serviceObserved} platform={platform}
       onHistoryObserved={setHistory}/>
-    <BackupJobDiagnostics client={client} csrf={csrf} serviceObserved={serviceObserved}/>
-    <h4>Compare a Windows test-file restore</h4>
+    <BackupJobDiagnostics client={client} csrf={csrf} serviceObserved={serviceObserved} platform={platform}/>
+    <h4>Compare a {platformLabel} test-file restore</h4>
     <p className="small-muted">After restoring a disposable test file to a different folder using UrBackup, choose the original and restored copies here. Their SHA-256 hashes are calculated locally in your browser; neither file is uploaded to Nexus. Limit: 16 MiB per file.</p>
     <form onSubmit={event=>void verifyBytes(event)} aria-label="Compare original and restored test files">
       <label htmlFor="restore-source-file">Original disposable test file</label>
