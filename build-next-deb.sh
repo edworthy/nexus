@@ -66,6 +66,9 @@ printf '[2/4] Building and testing Classic Glass (locked npm dependencies)...\n'
   npm run typecheck
   if [[ "$MODE" == "--full" ]]; then
     npm test
+  else
+    # Keep the fast loop quick but test the new B013 decision logic.
+    npm test -- tests/windowsFirstBackup.test.ts
   fi
   npm run build
 )

@@ -93,6 +93,41 @@ function loggedIn(me:Me=owner){
     {id:'storage',name:'Drive Extender',state:'not_integrated',description:'Not yet',actions_enabled:false,data_verified:false}
   ]});
 }
+describe('B013 Windows first file-backup guide',()=>{
+  it('shows provider-reported file status for an explicitly selected test computer',async()=>{
+    loggedIn();
+    const now=Math.floor(Date.now()/1000);
+    const fresh:UrBackupClientsReply={
+      ...urbackupClients,observed_epoch:now,client_count:1,
+      clients:[{id:10,name:'Windows Test PC',online:true,
+        last_file_backup_epoch:now-180,last_image_backup_epoch:null,
+        file_status:'reported_ok',image_status:'unknown'}]
+    };
+    vi.spyOn(api,'urbackupClients').mockResolvedValue(fresh);
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    expect(await screen.findByRole('heading',{name:'Windows first file backup'})).toBeTruthy();
+    const selection=screen.getByLabelText('Choose your Windows test computer (operator selected)') as HTMLSelectElement;
+    expect(selection.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('UrBackup status account'),{target:{value:'observer'}});
+    fireEvent.change(screen.getByLabelText('UrBackup password (one-time)'),{target:{value:'one-time-secret'}});
+    fireEvent.click(screen.getByRole('button',{name:'Read backup client status'}));
+    await screen.findByRole('option',{name:'Windows Test PC'});
+    await waitFor(()=>expect(selection.disabled).toBe(false));
+    fireEvent.change(selection,{target:{value:'10'}});
+    expect(await screen.findByText('UrBackup reports a recent file backup')).toBeTruthy();
+    expect(screen.getByText(/independently restore the disposable file/)).toBeTruthy();
+    expect(screen.getByText(/no independent backup or restore verification is recorded/)).toBeTruthy();
+    expect(screen.queryByText('Restore verified')).toBeNull();
+  });
+  it('keeps the Windows onboarding client selector hidden from viewer sessions',async()=>{
+    loggedIn({...owner,role:'viewer'});
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    expect(await screen.findByText(/Only a Nexus owner can request a one-time/)).toBeTruthy();
+    expect(screen.queryByLabelText('Choose your Windows test computer (operator selected)')).toBeNull();
+  });
+});
 describe('B012 one-time authenticated client inventory',()=>{
   it('shows real reported client timestamps without retaining the password or claiming restore',async()=>{
     loggedIn();
