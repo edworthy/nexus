@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState, type FormEvent, useRef } from 'react';
 import { api, ApiError, type BackupTargets, type Me, type SetupAction, type SetupStatus } from './api';
 
 type Pending = {action:SetupAction;args:Record<string,string|number>;description:string};
@@ -16,18 +16,22 @@ export default function ServerSetup({me,targets,onDashboard}: {me:Me;targets:Bac
   const [rdpUser,setRdpUser]=useState('');
   const [mount,setMount]=useState('');
   const [minimum,setMinimum]=useState(100);
-  const [section,setSection]=useState<'network'|'services'|'storage'|'review'>('network');
+  const [section,setSection]=useState<'network'|'services'|'health'|'storage'|'review'>('network');
+  const refreshing=useRef(false);
   const refresh=useCallback(async()=>{
+    if(refreshing.current)return;
+    refreshing.current=true;
     try {
       const report=await api.setupStatus();
       if(report.ok!==true || report.storage_approved!==false || report.client_login_verified!==false || report.progress.version!==1) throw Error('invalid status');
       setStatus(report);setError(null);
     } catch {setStatus(null);setError('Setup controller unavailable. No service or completion state is being inferred.');}
+    finally{refreshing.current=false;}
   },[]);
   useEffect(()=>{
     if(me.role!=='owner')return;
     void refresh();
-    const interval=window.setInterval(()=>void refresh(),2500);
+    const interval=window.setInterval(()=>void refresh(),8000);
     return()=>window.clearInterval(interval);
   },[refresh,me.role]);
   const busy=sending||status?.progress.job?.state==='running';
@@ -56,6 +60,8 @@ export default function ServerSetup({me,targets,onDashboard}: {me:Me;targets:Bac
   const nativeBusy=!!native?.managed || ['active_lan','unmanaged_active','review_required'].includes(native?.state||'');
   const xrdpIdle=rd?.state==='disabled'||rd?.state==='not_installed';
   const smart=status?.smart;
+  const health=status?.health;
+  const observed=(value:boolean|null|undefined)=>value===true?'Yes':value===false?'No':'Unknown';
   const selected=iface||progress?.network_review?.interface||'';
   const selectedMode=iface?mode:progress?.network_review?.mode||mode;
   const existing=targets?.status==='available'?targets.mounts:[];
@@ -64,13 +70,38 @@ export default function ServerSetup({me,targets,onDashboard}: {me:Me;targets:Bac
       <h2>{progress?.finished?'Manage your Nexus':'Make Nexus yours.'}</h2>
       <p>Configure your host, select optional services and review existing storage. Progress is saved on the server; you can close this page and resume later.</p>
       <div className="setup-tabs" aria-label="Setup sections">
-        {(['network','services','storage','review'] as const).map((key,i)=><button key={key} type="button" aria-pressed={section===key} className={'btn '+(section===key?'btn-primary':'')} onClick={()=>setSection(key)}>{i+1}. {key==='network'?'Server & network':key==='services'?'Optional services':key==='storage'?'Storage review':'Finish'}</button>)}
+        {(['network','services','health','storage','review'] as const).map((key,i)=><button key={key} type="button" aria-pressed={section===key} className={'btn '+(section===key?'btn-primary':'')} onClick={()=>setSection(key)}>{i+1}. {key==='network'?'Server & network':key==='services'?'Optional services':key==='health'?'System health':key==='storage'?'Storage review':'Finish'}</button>)}
       </div>
       <button className="text-action" onClick={()=>void refresh()}>Refresh observed status</button>
     </section>
     {error&&<div role="alert" className="error-note">{error}</div>}
     {!status?<section className="tile"><h3>Waiting for the setup controller</h3><p>Run the Nexus Setup launcher once after upgrading to authorise the local controller. Existing owner credentials are preserved.</p></section>:<>
     {job&&<section className="tile setup-job" aria-live="polite"><strong>Last action: {job.action.replaceAll('-',' ')} · {job.state}</strong><p>{job.message}</p>{job.state==='running'&&<progress aria-label="Setup action running"/>}</section>}
+    {section==='health'&&<>
+      <section className="tile"><h3>Clock and time synchronisation</h3>
+        {!health?<p>System health observations unavailable. Run <code>sudo nexus-doctor</code> locally.</p>:<>
+          <p>Server time: <strong>{new Date(health.clock.epoch*1000).toISOString()}</strong> · {health.clock.timezone||'Timezone unknown'}</p>
+          <p>Hardware RTC: {health.clock.rtc||'Not observed'}</p>
+          <p>Clock plausible: <strong>{observed(health.clock.plausible)}</strong> · NTP available: {observed(health.clock.ntp_available)} · NTP active: {observed(health.clock.ntp_active)} · Synchronized: {observed(health.clock.synchronized)}</p>
+          {(!health.clock.plausible||health.clock.synchronized!==true)&&<p role="status" className="small-muted">Time is not verified. Incorrect time can block HTTPS and RDP certificates. Review timedatectl locally; Nexus will not set the hardware clock or regenerate identities automatically.</p>}
+        </>}
+      </section>
+      {health&&<>
+        <section className="tile"><h3>TLS certificate health</h3>
+          {Object.entries(health.certificates).map(([name,cert])=><div key={name}><p><strong>{name}</strong> · {cert.state.replaceAll('_',' ')}{cert.days_remaining!==null&&' · '+cert.days_remaining+' days remaining'}</p>{cert.not_after!==null&&<p className="small-muted">Expires {new Date(cert.not_after*1000).toISOString()}{cert.state==='valid'&&cert.days_remaining!==null&&cert.days_remaining<30?' · Renewal review recommended':''}</p>}</div>)}
+          <p className="small-muted">Only public certificate metadata is shown. Existing trust is preserved; validity failures require clock or certificate review.</p>
+        </section>
+        <section className="tile"><h3>Management connectivity</h3>
+          <p>LAN policy: <strong>{health.lan_state.replaceAll('_',' ')}</strong>{health.lan&&' · '+health.lan.address+' · '+health.lan.network}</p>
+          <p>Hostnames: {health.hostnames.join(', ')||'Not available'}</p>
+          <p>Observed TCP listeners: {health.listeners===null?'Unknown':health.listeners.join(', ')||'None'}</p>
+          {Object.entries(health.units).map(([name,state])=><p key={name}><code>{name}</code> · {state.active} / {state.enabled}</p>)}
+          <p className="small-muted">Listener observation is not proof of remote login. Check name resolution from the client.</p>
+          <p>Local read-only diagnostics: <code>sudo nexus-doctor --dns</code></p>
+          <p>Recover enabled services: <code>sudo nexus-doctor recover --confirm 'RECOVER ENABLED NEXUS'</code></p>
+        </section>
+      </>}
+    </>}
     {section==='network'&&<>
       <section className="tile"><h3>Server identity</h3><p>Observed hostname: <strong>{status.hostname}</strong></p>
         <form className="field-form narrow-form" onSubmit={e=>{e.preventDefault();prepare('hostname',{name:hostname},'Change the server hostname to '+hostname+'. Existing IP addresses and routes are unchanged. The web console briefly restarts to update its hostname certificate; reconnect via the IP if needed.');}}>
