@@ -5,6 +5,12 @@ set -euo pipefail
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 cd "$ROOT"
 
+MODE="${1:---full}"
+if [[ "$MODE" != "--full" && "$MODE" != "--fast" ]]; then
+  printf 'Usage: %s [--fast|--full]\\n' "$0" >&2
+  exit 2
+fi
+
 if (( EUID == 0 )); then
   printf 'Run as your normal user; do not use sudo to build the DEB.\n' >&2
   exit 2
@@ -25,23 +31,33 @@ fi
 OUT="$ROOT/out/nexus-suite"
 DEB="$OUT/nexus-suite_${VERSION}_all.deb"
 
-printf '[1/4] Running Nexus Core, Auth, Recovery and Suite tests...\n'
-python3 -m unittest discover -s services/nexus-core/tests -v
-python3 -m unittest discover -s services/nexus-auth/tests -v
-python3 -m unittest discover -s services/nexus-recovery/tests -v
-python3 -m unittest discover -s packages/nexus-suite/tests -v
+printf '[1/4] Running Nexus checks (%s)...\n' "$MODE"
+python3 -m unittest discover -s services/nexus-core/tests -q
+if [[ "$MODE" == "--full" ]]; then
+  python3 -m unittest discover -s services/nexus-auth/tests -v
+  python3 -m unittest discover -s services/nexus-recovery/tests -v
+  python3 -m unittest discover -s packages/nexus-suite/tests -v
+fi
 
 printf '[2/4] Building and testing Classic Glass (locked npm dependencies)...\n'
 (
   cd web/nexus-web
-  npm ci --no-audit --no-fund
+  if [[ "$MODE" == "--fast" && -d node_modules ]]; then
+    printf 'Fast mode: reusing existing node_modules (run --full for locked clean install).\\n'
+  else
+    npm ci --no-audit --no-fund
+  fi
   npm run typecheck
-  npm test
+  if [[ "$MODE" == "--full" ]]; then
+    npm test
+  fi
   npm run build
 )
 # Also inspect the actual compiled Web DEB and its dependencies. These
 # packaging tests read version numbers from versions.env.
-python3 -m unittest discover -s web/nexus-web/tests -p 'test_*.py' -v
+if [[ "$MODE" == "--full" ]]; then
+  python3 -m unittest discover -s web/nexus-web/tests -p 'test_*.py' -v
+fi
 
 printf '[3/4] Building one audited Nexus Suite Debian package...\n'
 bash packages/nexus-suite/build-deb.sh "$OUT"
@@ -52,6 +68,10 @@ python3 packages/nexus-suite/qa/verify_suite.py "$DEB" >/dev/null
   cd "$OUT"
   sha256sum -c -- "nexus-suite_${VERSION}_all.deb.sha256"
 )
+if [[ "$MODE" == "--fast" ]]; then
+  printf 'FAST development build: package policy/checksum checked, but full regressions and reproducibility NOT verified.\\n'
+  printf 'Before release or installation acceptance, run: bash ./build-next-deb.sh --full\\n'
+else
 # Independently assemble a second copy from the same trusted source tree.
 # Package reproducibility must not depend on build ordering or workdir.
 VERIFY_DIR="$(mktemp -d)"
@@ -59,6 +79,7 @@ trap 'rm -rf "$VERIFY_DIR"' EXIT
 bash packages/nexus-suite/build-deb.sh "$VERIFY_DIR"
 cmp -- "$DEB" "$VERIFY_DIR/nexus-suite_${VERSION}_all.deb"
 printf 'Independent DEB rebuild: identical bytes\n'
+fi
 
 printf '\nBuilt and verified: %s\n' "$DEB"
 printf 'For installation on a TEST Debian 13 system, first preview the transaction:\n'
