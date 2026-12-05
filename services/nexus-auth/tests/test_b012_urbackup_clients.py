@@ -531,5 +531,111 @@ class RecentHistoryTests(unittest.TestCase):
             module._api("files",{"ses":"token"})
 
 
+
+class JobLogDiagnosticsTests(unittest.TestCase):
+    def fixture(self, logs=None, *, duplicate_names=False):
+        calls=[]
+        if logs is None:
+            logs=[
+                {"id":111,"name":"WindowsQA","errors":2,"warnings":1,
+                 "image":0,"incremental":0,"restore":0,"resumed":0,
+                 "time":20261205,"raw":"Private: C:/Users/TestSecret"},
+                {"id":112,"name":"WindowsQA","errors":0,"warnings":3,
+                 "image":0,"incremental":1,"restore":0,"resumed":0},
+                {"id":113,"name":"OtherPC","errors":44,"warnings":99,
+                 "image":0,"incremental":0,"restore":0,"resumed":0,
+                 "raw":"another user's files"},
+                {"id":114,"name":"WindowsQA","errors":100,"warnings":100,
+                 "image":1,"incremental":0,"restore":0,"resumed":0},
+                {"id":115,"name":"WindowsQA","errors":100,"warnings":100,
+                 "image":0,"incremental":0,"restore":1,"resumed":0},
+            ]
+        def api(action,values,method="GET"):
+            calls.append((action,dict(values),method))
+            if action=="salt":
+                return {"ses":"example-session","salt":"salt","rnd":"rnd"}
+            if action=="login":
+                return {"success":True}
+            if action=="status":
+                rows=[{"id":7,"name":"WindowsQA","online":True},
+                      {"id":9,"name":"OtherPC","online":True}]
+                if duplicate_names:
+                    rows.append({"id":10,"name":"WindowsQA","online":True})
+                return {"status":rows}
+            if action=="logs":
+                return {"logs":logs}
+            self.fail("Unexpected operation")
+        return api,calls
+
+    def test_returns_counts_only_and_filters_other_clients_and_image_restore(self):
+        api,calls=self.fixture()
+        data=module.fetch_file_log_diagnostics(
+            "reader","very-private-password",7,"WindowsQA",
+            api=api,clock=lambda:1796500000)
+        self.assertEqual([x["job_log_id"] for x in data["job_warnings"]],[111,112])
+        self.assertEqual([x["severity"] for x in data["job_warnings"]],
+                         ["errors_reported","warnings_reported"])
+        self.assertEqual([x for x,_,_ in calls],["salt","login","status","logs"])
+        self.assertEqual(calls[-1][1],{"ses":"example-session","ll":"1"})
+        self.assertEqual(data["diagnostic_state"],"warnings_observed")
+        self.assertFalse(data["raw_messages_read"])
+        self.assertFalse(data["raw_paths_included"])
+        self.assertFalse(data["backup_completed"])
+        self.assertFalse(data["restore_verified"])
+        serialized=json.dumps(data)
+        for forbidden in ("very-private-password","example-session",
+                          "TestSecret","other user's files","OtherPC",
+                          '"raw"', '"time"', '"logdata"'):
+            self.assertNotIn(forbidden,serialized)
+
+    def test_no_logs_is_not_a_success_claim(self):
+        api,_=self.fixture([])
+        data=module.fetch_file_log_diagnostics(
+            "reader","pass",7,"WindowsQA",api=api)
+        self.assertEqual(data["job_warnings"],[])
+        self.assertEqual(data["diagnostic_state"],"no_matching_warnings_in_window")
+        self.assertFalse(data["backup_completed"])
+
+    def test_wrong_or_duplicate_client_name_denies_before_logs(self):
+        for duplicate,name in [(False,"WrongName"),(True,"WindowsQA")]:
+            with self.subTest(duplicate=duplicate):
+                api,calls=self.fixture(duplicate_names=duplicate)
+                with self.assertRaises(module.ClientStatusError):
+                    module.fetch_file_log_diagnostics(
+                        "reader","pass",7,name,api=api)
+                self.assertNotIn("logs",[x for x,_,_ in calls])
+
+    def test_permission_denied_and_malformed_provider_data_fail_closed(self):
+        for payload in ({"status":[]},{"logs":None},{"logs":"denied"},
+                        {"logs":[{"name":"WindowsQA","errors":1}]},
+                        {"logs":[{"name":"WindowsQA","id":2,
+                                  "errors":"2","warnings":0,"image":0,
+                                  "incremental":0,"restore":0,"resumed":0}]},
+                        {"logs":[{"name":"WindowsQA","id":2,
+                                  "errors":0,"warnings":-1,"image":0,
+                                  "incremental":0,"restore":0,"resumed":0}]}):
+            with self.subTest(payload=payload), self.assertRaises(module.ClientStatusError):
+                module._summarize_file_job_logs(payload,"WindowsQA")
+
+    def test_metadata_only_allowlist_blocks_logid_and_raw_log_access(self):
+        for args,method in [
+            ({"ses":"abc","logid":"111","ll":"1"},"GET"),
+            ({"ses":"abc","ll":"0"},"GET"),
+            ({"ses":"abc","ll":"1"},"POST"),
+            ({"ses":"abc","ll":"1","report_mail":"x"},"GET"),
+        ]:
+            with self.subTest(args=args,method=method), self.assertRaises(module.ClientStatusError):
+                module._api("logs",args,method=method)
+        with self.assertRaises(module.ClientStatusError):
+            module._api("download_log",{"ses":"abc"})
+
+    def test_log_summary_is_bounded_and_rejects_duplicate_file_ids(self):
+        one={"id":17,"name":"WindowsQA","errors":1,"warnings":0,
+             "image":0,"incremental":0,"restore":0,"resumed":0}
+        for logs in ([one,one],[one]*51):
+            with self.subTest(size=len(logs)),self.assertRaises(module.ClientStatusError):
+                module._summarize_file_job_logs({"logs":logs},"WindowsQA")
+
+
 if __name__ == "__main__":
     unittest.main()
