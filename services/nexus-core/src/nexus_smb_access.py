@@ -150,7 +150,7 @@ def account_remove(share: str, confirmation: str) -> dict:
 
 def _acl_target(share: str):
     entry = _manifest_share(share)
-    runtime().check_disk_independence(entry["path"])
+    runtime().verify_prepared_storage(entry)
     info = os.lstat(entry["path"])
     if not stat.S_ISDIR(info.st_mode) or not os.path.ismount(entry["path"]):
         raise AccessError("Share target is not the expected mounted directory")
