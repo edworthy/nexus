@@ -12,6 +12,15 @@ class SuiteCoreStartupTests(unittest.TestCase):
         self.assertIn(group, source)
         self.assertLess(source.index(group), source.index("deb-systemd-invoke start nexus-core.service"))
 
+    def test_suite_configures_staged_preview_access_before_core_start(self):
+        source = (ROOT / "packages/nexus-suite/packaging/assemble.py").read_text()
+        status = "/usr/bin/python3 -I /usr/lib/nexus-core/nexus_smb_stage.py status-access"
+        first_start = "deb-systemd-invoke start nexus-core.service nexus-recovery.service"
+        self.assertIn(status, source)
+        self.assertLess(source.index(status), source.index(first_start))
+        self.assertIn("if ! " + status, source)
+        self.assertIn("warn 'SMB staged-preview status unavailable", source)
+
     def test_core_requires_smb_status_group(self):
         source = (ROOT / "services/nexus-core/packaging/build-deb.sh").read_text()
         self.assertIn("SupplementaryGroups=nexus-smb-status", source)
