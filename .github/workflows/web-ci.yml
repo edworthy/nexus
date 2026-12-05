@@ -20,6 +20,7 @@ jobs:
         working-directory: web/nexus-web
         run: |
           npm run typecheck
+          node --experimental-strip-types --test qa/check-host-readings.mjs
           npm test
           npm run build
       - name: Verify API static routing, protected sessions and package lifecycle
