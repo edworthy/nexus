@@ -227,6 +227,8 @@ def perform(action, args):
         mutate("/usr/bin/hostnamectl", "set-hostname", args["name"])
         if socket.gethostname() != args["name"]:
             raise Refused("hostname_not_verified")
+        # Rebuild the exact Host/SNI allowlist. IP recovery stays unchanged.
+        mutate("/usr/bin/systemctl", "restart", "nexus-auth.service")
     elif action == "network-review":
         observed = observe_network()
         if not observed["available"] or args["interface"] not in {r["name"] for r in observed["interfaces"]}:
