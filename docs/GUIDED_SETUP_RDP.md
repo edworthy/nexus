@@ -1,3 +1,5 @@
+> **Updated in alpha3-17:** See [default LAN access and browser setup](ALPHA3_17_LAN_SETUP.md). This page describes the older alpha3-16 behavior.
+
 # Nexus alpha3-16 — guided first run and optional Debian 13 RDP
 
 **Source candidate, not an installed or validated release.** No automatic RDP, SSH, SMB, disk or firewall changes are performed by normal Suite installation.
