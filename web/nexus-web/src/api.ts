@@ -92,6 +92,7 @@ async function request<T>(path: string, method: 'GET' | 'POST' = 'GET', body?: o
 export const api = {
   status: () => request<AuthStatus>('auth/status'),
   me: () => request<Me>('auth/me'),
+  enroll: (username: string, password: string, bootstrap: string) => request<{ status: string }>('auth/enroll', 'POST', { username, password, bootstrap }),
   login: (username: string, password: string) => request<{ status: string }>('auth/login', 'POST', { username, password }),
   logout: (csrf: string) => request<{ status: string }>('auth/logout', 'POST', {}, csrf),
   password: (csrf: string, current_password: string, new_password: string) => request<{ status: string }>('auth/password', 'POST', { current_password, new_password }, csrf),
