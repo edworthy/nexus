@@ -6,6 +6,25 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Alpha3-48 — Linux file backups (B015 basic first)
+
+Add Linux to the owner-only Computer Backups platform selector. The first
+Linux client path covers official portable client onboarding, snapshot and
+backup-directory considerations, operator-confirmed client selection,
+an exact `START LINUX FILE BACKUP` full-file start through the existing
+owner/CSRF and 60-second cooldown API, and the previously integrated
+progress, history, job warnings, local restore-file comparison and
+manual evidence views. The Windows workflow remains supported.
+
+This introduces **no remote Linux software installation**, image backups,
+privileged new service or automatic OS inference from client names.
+See [Alpha3-48 Linux scope and acceptance](ALPHA3_48_LINUX_FILE_BACKUP.md)
+and the [backup client matrix](BACKUP_CLIENTS.md).
+
+**Source implemented.** Full build and disposable Debian 13/Ubuntu
+Linux backup + independent restore are required before declaring B015
+accepted. B011 repository/SMB sign-off remains separate.
+
 ## Alpha3-47 — unblock fast/full build and add --preflight
 
 Fix the outdated Alpha3-46 source integration assertion that still required
