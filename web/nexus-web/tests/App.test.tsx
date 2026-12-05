@@ -118,6 +118,20 @@ describe('connected Glass Console',()=>{
     expect(screen.queryByText('Last backup succeeded')).toBeNull();
     expect(screen.getByText('No client attribution or destination URLs',{exact:false})).toBeTruthy();
   });
+  it('keeps navigation and observed readings available when the theme changes',async()=>{
+    loggedIn();render(<App/>);
+    expect(await screen.findByText('18.3%')).toBeTruthy();
+    const navigation=screen.getByRole('navigation',{name:'Main navigation'});
+    expect(within(navigation).getByRole('button',{name:'Server overview'}).getAttribute('aria-current')).toBe('page');
+    fireEvent.click(screen.getByRole('button',{name:'Switch to dark theme'}));
+    expect(screen.getByRole('button',{name:'Switch to light theme'})).toBeTruthy();
+    expect(screen.getByText('18.3%')).toBeTruthy();
+    fireEvent.click(within(navigation).getByRole('button',{name:'Drive Extender'}));
+    expect(within(navigation).getByRole('button',{name:'Drive Extender'}).getAttribute('aria-current')).toBe('page');
+    expect(await screen.findByText('Backup destination preflight')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'Switch to light theme'}));
+    expect(screen.getByRole('button',{name:'Switch to dark theme'})).toBeTruthy();
+  });
   it('restricts owner management to owner accounts',async()=>{
     loggedIn({...owner,role:'viewer'});render(<App/>);
     expect(await screen.findByText('Your server, clearly.')).toBeTruthy();

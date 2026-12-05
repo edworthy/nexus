@@ -431,7 +431,7 @@ function Overview({ modules, checked, error, telemetry, telemetryError, network,
     { id: 'backup', icon: 'backup', title: 'Computer backups', desc: 'UrBackup integration', page: 'backups' },
     { id: 'storage', icon: 'storage', title: 'Drive Extender', desc: 'Mixed-disk storage and Guardian', page: 'storage' }
   ];
-  return <div className="content-stack"><div className="overview-banner"><div><span className="eyebrow bright">NEXUS GENESIS · PRE-ALPHA</span><h2>Your server, clearly.</h2><p>One home for your backups, storage and recovery—with honest status from the services actually connected.</p><div className="banner-sub"><Icon name="shield" size={16}/> Local management only · No public listener</div></div><div className="banner-motif" aria-hidden="true"><Icon name="sparkles" size={94}/></div></div>
+  return <div className="content-stack"><div className="overview-banner"><div><span className="eyebrow bright">NEXUS GENESIS · PRE-ALPHA</span><h2>Your server, clearly.</h2><p>One home for your backups, storage and recovery—with honest status from the services actually connected.</p><div className="banner-sub"><Icon name="shield" size={16}/> Local and private-network management</div></div><div className="banner-motif" aria-hidden="true"><Icon name="sparkles" size={94}/></div></div>
     <ErrorMessage message={error}/>
     <HostSnapshot metrics={telemetry} message={telemetryError} owner={owner} onDownload={onDownload}/>
     <div className="section-top"><div><span className="eyebrow">SERVER SNAPSHOT</span><h3>Platform health</h3></div><span className="last-checked"><Icon name="clock" size={16}/> Last checked {timeLabel(checked)}</span></div>
