@@ -1,4 +1,4 @@
-"""Opt-in private IPv4 management listener policy. No automatic LAN exposure."""
+"""Private IPv4 management policy, enabled by the explicit first-run launcher."""
 import argparse
 import ipaddress
 import json
@@ -51,6 +51,8 @@ def read_policy(path=POLICY, *, observed=None):
         if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022 or info.st_nlink != 1:
             raise ValueError("Untrusted LAN policy")
         data = json.loads(file.read(4097))
+    if data == {"local_only": True}:
+        return None
     if not isinstance(data, dict) or set(data) != {"address", "network", "interface"}:
         raise ValueError("Invalid LAN policy")
     actual = select(data["address"], candidates() if observed is None else observed)
@@ -88,40 +90,60 @@ def write_policy(record):
             os.unlink(name)
 
 
+def default_candidate(rows, routes):
+    """Prefer one unambiguous default-route interface; never bind wildcard."""
+    devices = {route.get("dev") for route in routes if route.get("dev")}
+    preferred = [row for row in rows if row["interface"] in devices]
+    if len(preferred) == 1:
+        return select(preferred[0]["address"], rows)
+    if not preferred and len(rows) == 1:
+        return select(rows[0]["address"], rows)
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lan")
     parser.add_argument("--local-only", action="store_true")
     args = parser.parse_args()
     if os.geteuid() != 0 or (args.lan and args.local_only):
-        parser.error("Local root approval required")
+        parser.error("Local root setup required")
     if args.local_only:
-        if POLICY.is_symlink():
-            raise ValueError("Unsafe LAN policy")
-        POLICY.unlink(missing_ok=True)
-        print("Loopback-only selected.")
+        write_policy({"local_only": True})
+        print("Loopback-only selected and saved.")
         return 0
     rows = candidates()
     if args.lan:
         selected = select(args.lan, rows)
     elif POLICY.exists() or POLICY.is_symlink():
-        selected = read_policy(observed=rows)
-        print("Existing approved LAN address:", selected["address"])
+        try:
+            selected = read_policy(observed=rows)
+        except ValueError:
+            print("Previous LAN address changed; specify --lan IP or --local-only.")
+            return 0
+        if not selected:
+            print("Existing loopback-only preference retained.")
+            return 0
+        print("Existing management LAN address:", selected["address"])
         return 0
     elif not rows:
         print("No eligible private IPv4 address; loopback/SSH setup retained.")
         return 0
     else:
-        print("Optional direct LAN HTTPS management. No firewall changes are made.")
-        for row in rows:
-            print(f"  {row['address']} ({row['interface']}, {row['network']})")
-        address = input("Enter the server IP to permit LAN access, or press Enter for local/SSH only: ").strip()
-        if not address:
-            return 0
-        selected = select(address, rows)
-    print("Only clients in", selected["network"], "may connect. Do not forward this port on your router.")
-    if input("Type ENABLE LAN to approve: ").strip() != "ENABLE LAN":
-        raise ValueError("LAN approval cancelled")
+        routes = json.loads(subprocess.run(["/usr/bin/ip", "-j", "-4", "route", "show", "default"],
+                                          capture_output=True, text=True, timeout=5, check=True).stdout)
+        selected = default_candidate(rows, routes)
+        if not selected:
+            print("Multiple eligible interfaces; choose the management LAN explicitly.")
+            for row in rows:
+                print(f"  {row['address']} ({row['interface']}, {row['network']})")
+            address = input("Enter the server IP, or press Enter for local/SSH only: ").strip()
+            if not address:
+                write_policy({"local_only": True})
+                return 0
+            selected = select(address, rows)
+    print("Default LAN HTTPS:", selected["address"], "subnet:", selected["network"])
+    print("Only clients in this subnet may connect. Do not forward these ports on your router.")
     write_policy(selected)
     return 0
 
