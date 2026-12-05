@@ -32,6 +32,11 @@ These are read-only. They do not prove independent physical-disk identity.
 
 ## 2. Stage offline (no share yet)
 
+The Glass Shared Folders page can display and copy the staging command after the
+operator has reviewed the planner output. The browser never runs the command.
+Running it locally with sudo creates only the inactive root-owned preview
+described below.
+
     sudo nexus-smb-stage stage \
       --target /srv/backup-drive --share PrivateBackups --user backupuser \
       --minimum-free-gib 100 --confirm 'STAGE PrivateBackups OFFLINE'

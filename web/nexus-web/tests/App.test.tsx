@@ -140,10 +140,12 @@ describe('connected Glass Console',()=>{
     expect(screen.getByText('No server activity feed is connected on this page.')).toBeTruthy();
     expect(screen.queryByText('All systems healthy')).toBeNull();
     fireEvent.click(within(nav).getByRole('button',{name:/Shared Folders/}));
-    expect(await screen.findByText('Shared folder management is not connected in this build.',{exact:false})).toBeTruthy();
+    expect(await screen.findByRole('heading',{name:'Shared folders'})).toBeTruthy();
+    expect(screen.getByText('Review an observed mount and prepare a read-only SMB plan.')).toBeTruthy();
+    expect(screen.getByText('Read-only status')).toBeTruthy();
     expect(within(nav).getByRole('button',{name:/Shared Folders/}).getAttribute('aria-current')).toBe('page');
     expect(screen.getByText('Inactive')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button',{name:/Review SMB setup in Drive Extender/}));
+    fireEvent.click(screen.getByRole('button',{name:'Drive Extender'}));
     expect(await screen.findByText('Backup destination preflight')).toBeTruthy();
     fireEvent.click(screen.getByRole('button',{name:'My account'}));
     expect(await screen.findByText('Your local account')).toBeTruthy();
