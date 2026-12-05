@@ -38,7 +38,7 @@ describe('Alpha3-45 computer backup overview panel',()=>{
       selectedClientId="" onSelectClient={pick}/>);
     expect(screen.getByText('2 UrBackup clients reported')).toBeTruthy();
     const counters=screen.getByLabelText('Backup overview counts');
-    expect(within(counters).getByText('1')).toBeTruthy();
+    expect(within(counters).getAllByText('1')).toHaveLength(2);
     const observations=screen.getByLabelText('UrBackup client status observations');
     expect(within(observations).getByText('Workstation A')).toBeTruthy();
     expect(within(observations).getByText('Workstation B')).toBeTruthy();
