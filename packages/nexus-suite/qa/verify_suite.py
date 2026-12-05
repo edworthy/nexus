@@ -59,6 +59,8 @@ REQUIRED_FILES = {
     "usr/bin/nexus-first-run",
     "usr/bin/nexus-rdp",
     "usr/bin/nexus-doctor",
+    "usr/bin/nexus-power",
+    "usr/lib/systemd/sleep.conf.d/40-nexus-server.conf",
     "lib/systemd/system/nexus-lan-recovery.service",
     "lib/systemd/system/nexus-lan-recovery.timer",
     "usr/bin/nexus-gnome-rdp",
@@ -115,7 +117,7 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
     if "firefox-esr" in deps or "firefox" in deps:
         raise ValueError("Firefox must not block headless or Ubuntu installation")
     recommends = output("dpkg-deb", "-f", str(package), "Recommends").decode()
-    if not all(name in recommends and name not in deps for name in ("avahi-daemon", "libnss-mdns")):
+    if not all(name in recommends and name not in deps for name in ("avahi-daemon", "libnss-mdns", "ethtool")):
         raise ValueError("LAN name discovery must remain a recommendation")
     if "firefox-esr | firefox" not in recommends:
         raise ValueError("Expected Debian ESR or Ubuntu Firefox recommendation")
@@ -217,7 +219,12 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
                 config = json.loads(data["etc/nexus-recovery/config.json"][1])
                 if config["admin_host"] != "127.0.0.1":
                     raise ValueError("Recovery not bound to localhost")
+    sleep_policy = data["usr/lib/systemd/sleep.conf.d/40-nexus-server.conf"][1].decode()
+    if sleep_policy != "[Sleep]\nAllowSuspend=no\nAllowHibernation=no\nAllowHybridSleep=no\nAllowSuspendThenHibernate=no\n":
+        raise ValueError("Missing exact always-on vendor policy")
     post = control["postinst"][1].decode()
+    if any(token in post for token in ("systemctl mask sleep.target", "nmcli ", "ethtool -s", "nexus-power wol-")):
+        raise ValueError("Unexpected automatic power or network mutation")
     if "deb-systemd-invoke start nexus-core.service nexus-recovery.service" not in post:
         raise ValueError("Core/Recovery first-install startup missing")
     if "try-restart nexus-auth.service" not in post:
