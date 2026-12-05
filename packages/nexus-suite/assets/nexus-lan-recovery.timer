@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodic recovery of previously enabled Nexus LAN access
+
+[Timer]
+OnBootSec=90s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+Unit=nexus-lan-recovery.service
+
+[Install]
+WantedBy=timers.target
