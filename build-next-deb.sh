@@ -49,6 +49,8 @@ PY
 # This verifies that all B012/B013 backup modules were integrated into
 # this checkout, rather than only merged into their predecessor branches.
 python3 -m unittest discover -s packages/nexus-suite/tests -p 'test_alpha3_46_release_train.py' -q
+# B015: fail before NPM/DEB work if Linux client mode or confirmation is missing.
+python3 -m unittest discover -s packages/nexus-suite/tests -p 'test_alpha3_48_linux_integration.py' -q
 
 # Keep the duplicate-source and asset-regex guard in --fast mode too.
 python3 -m unittest discover -s services/nexus-auth/tests -p 'test_source_integrity.py' -q
