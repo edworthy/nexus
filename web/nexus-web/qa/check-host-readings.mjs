@@ -1,7 +1,7 @@
 // Node 22 native tests for pure live-readings presentation, no React or browser.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addHostPoint, trendPath, observedPercent, gpuKey, buildLabel } from '../src/hostReadings.ts';
+import { addHostPoint, trendPath, observedPercent, gpuKey, buildLabel, cpuTeam } from '../src/hostReadings.ts';
 
 const at = Date.parse('2026-12-05T16:00:00Z');
 const gpu = {device:'card0',vendor_id:'0x1002',device_id:'0x1636',status:'available',usage_percent:23};
@@ -57,4 +57,10 @@ test('build label uses only the observed installed package version',()=>{
   assert.equal(buildLabel({...actual,source:'hardcoded'}),'Build unavailable');
   assert.equal(buildLabel({...actual,version:'<not a version>'}),'Build unavailable');
   assert.equal(buildLabel(null),'Build unavailable');
+});
+
+test('CPU team comes only from the observed vendor, not a guessed model',()=>{
+  assert.deepEqual(cpuTeam('AMD'),{name:'Team Red',vendor:'AMD',tone:'red'});
+  assert.deepEqual(cpuTeam('Intel'),{name:'Team Blue',vendor:'Intel',tone:'blue'});
+  for(const value of [null,undefined,'NVIDIA','AuthenticAMD','GenuineIntel','amd','AMD Ryzen 5 4600H',{}]) assert.equal(cpuTeam(value),null);
 });
