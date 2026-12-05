@@ -97,6 +97,13 @@ if [ "$1" = configure ]; then
   if ! getent group nexus-smb-status >/dev/null 2>&1; then
     /usr/sbin/groupadd --system nexus-smb-status
   fi
+  # The Suite replaces Core's component postinst. Safely initialise the
+  # read-only *filename-only* staged preview metadata access before Core starts.
+  # status-access refuses unsafe/symlinked directories or preview files and
+  # leaves them untouched on failure; Core then reports status unavailable.
+  if ! /usr/bin/python3 -I /usr/lib/nexus-core/nexus_smb_stage.py status-access >/dev/null 2>&1; then
+    warn 'SMB staged-preview status unavailable; inspect /var/lib/nexus-smb-stage permissions'
+  fi
   if command -v deb-systemd-helper >/dev/null 2>&1; then
     for unit in nexus-core.service nexus-recovery.service; do
       if [ -z "${2:-}" ]; then
