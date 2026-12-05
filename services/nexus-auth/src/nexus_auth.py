@@ -772,6 +772,7 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
                 if payload['action'] not in {'hostname', 'network-review', 'backup-review', 'rdp-install', 'rdp-enable',
                                               'rdp-disable', 'gnome-rdp-install', 'gnome-rdp-prepare', 'gnome-rdp-enable',
                                               'gnome-rdp-disable', 'power-always-on', 'power-allow-os-sleep', 'wol-enable', 'wol-disable',
+                                              'hardware-profile', 'hardware-governor',
                                               'smart-install', 'smart-enable', 'smart-disable', 'finish'}:
                     return self.respond(400, {'error': 'invalid_action'})
                 if payload['action'] not in {'network-review', 'backup-review', 'finish'}:
@@ -857,11 +858,11 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
                     return self.respond(401, {'error': 'authentication_required'}, head=head)
                 if path == '/api/v1/auth/me':
                     return self.respond(200, {'username': user['username'], 'role': user['role'], 'csrf': user['csrf'], 'expires': user['expires']}, head=head)
-                if path == '/api/v1/admin/setup/status':
+                if path in ('/api/v1/admin/setup/status', '/api/v1/admin/hardware/status'):
                     if user['role'] != 'owner':
                         return self.respond(403, {'error': 'owner_required'}, head=head)
                     try:
-                        result = broker_request({'action': 'status', 'arguments': {}, 'confirm': ''})
+                        result = broker_request({'action': 'hardware-status' if path == '/api/v1/admin/hardware/status' else 'status', 'arguments': {}, 'confirm': ''})
                         return self.respond(200 if result['ok'] else 503, result, head=head)
                     except (OSError, ValueError, TypeError):
                         return self.respond(503, {'error': 'setup_controller_unavailable'}, head=head)
