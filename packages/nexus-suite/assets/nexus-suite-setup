@@ -28,6 +28,12 @@ fi
 systemctl unmask nexus-core.service nexus-recovery.service
 systemctl enable --now nexus-core.service nexus-recovery.service
 if [ "$MODE" = "--browser" ]; then
+    # Repair only the package-owned directory, never follow a symlink.
+    if [ ! -d /etc/nexus-auth ] || [ -L /etc/nexus-auth ]; then
+        echo "Unsafe or missing /etc/nexus-auth directory; inspect locally." >&2; exit 1
+    fi
+    chown root:root /etc/nexus-auth
+    chmod 0755 /etc/nexus-auth
     /usr/bin/python3 -I /usr/lib/nexus-auth/nexus_lan.py "$@"
 fi
 getent group nexus-setup-client >/dev/null || /usr/sbin/groupadd --system nexus-setup-client

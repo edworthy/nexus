@@ -41,6 +41,8 @@ REQUIRED_FILES = {
     "usr/lib/nexus-auth/nexus_auth.py",
     "usr/lib/nexus-auth/nexus_lan.py",
     "usr/lib/nexus-suite/nexus_setup_broker.py",
+    "usr/lib/nexus-suite/nexus_http_redirect.py",
+    "lib/systemd/system/nexus-http-redirect.service",
     "usr/lib/nexus-suite/nexus_rdp_lan.py",
     "lib/systemd/system/nexus-rdp-lan.service",
     "lib/systemd/system/nexus-setup.socket",
@@ -110,7 +112,7 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
     if "firefox-esr | firefox" not in recommends:
         raise ValueError("Expected Debian ESR or Ubuntu Firefox recommendation")
     suggests = output("dpkg-deb", "-f", str(package), "Suggests").decode()
-    for pkg in ("xrdp", "xorgxrdp", "xfce4", "dbus-x11", "xfonts-base", "smartmontools"):
+    for pkg in ("xrdp", "xorgxrdp", "xfce4", "dbus-x11", "xfonts-base", "smartmontools", "gnome-remote-desktop"):
         if pkg not in suggests or pkg in deps or pkg in recommends:
             raise ValueError("RDP must remain explicitly opt-in: " + pkg)
     provides = output("dpkg-deb", "-f", str(package), "Provides").decode()
@@ -128,6 +130,9 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
     missing = REQUIRED_FILES - set(data)
     if missing:
         raise ValueError("Missing component payload: " + repr(sorted(missing)))
+    directory = data.get("etc/nexus-auth")
+    if directory is None or not directory[0].isdir() or directory[0].uid != 0 or directory[0].gid != 0 or directory[0].mode & 0o777 != 0o755:
+        raise ValueError("Unsafe Auth directory metadata")
     if any(name.endswith(".deb") for name in data):
         raise ValueError("No nested Debian packages allowed")
     for name, (member, _) in data.items():
@@ -160,6 +165,9 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
             raise ValueError("Missing executable setup/RDP asset: " + name)
     if "--browser" not in setup or "exec /usr/bin/nexus-auth-setup" not in setup:
         raise ValueError("Missing browser enrollment path")
+    redirect_unit = data["lib/systemd/system/nexus-http-redirect.service"][1].decode()
+    if not all(setting in redirect_unit for setting in ("DynamicUser=yes", "ProtectSystem=strict", "NoNewPrivileges=yes", "CapabilityBoundingSet=CAP_NET_BIND_SERVICE", "BindsTo=nexus-auth.service")):
+        raise ValueError("HTTP redirect must be isolated and tied to Auth")
     socket_unit = data["lib/systemd/system/nexus-setup.socket"][1].decode()
     broker_unit = data["lib/systemd/system/nexus-setup.service"][1].decode()
     dropin = data["lib/systemd/system/nexus-auth.service.d/90-nexus-setup-client.conf"][1].decode()

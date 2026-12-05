@@ -2,6 +2,7 @@
 # Build ONE Debian-owned Nexus package from separately audited modules.
 # Build-only: no host package installation, service activation or disk writes.
 set -eu
+umask 022
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 DEST=${1:-"$ROOT/out/nexus-suite"}
 . "$ROOT/installer/packaging/versions.env"

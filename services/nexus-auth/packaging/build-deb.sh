@@ -1,6 +1,7 @@
 #!/bin/sh
 # B007: HTTPS owner gateway with optional locally served Glass Console. No automatic start.
 set -eu
+umask 022
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 REPO=$(CDPATH='' cd -- "$ROOT/../.." && pwd)
 DEST=${1:-"$ROOT/dist"}
@@ -11,6 +12,7 @@ TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT HUP INT TERM
 mkdir -p "$DEST" "$TMP/DEBIAN" "$TMP/usr/lib/nexus-auth" "$TMP/usr/bin" \
   "$TMP/lib/systemd/system" "$TMP/etc/nexus-auth" "$TMP/usr/share/doc/nexus-auth"
+chmod 0755 "$TMP" "$TMP/etc/nexus-auth"
 install -m 0644 "$ROOT/src/nexus_auth.py" "$TMP/usr/lib/nexus-auth/nexus_auth.py"
 install -m 0644 "$ROOT/src/nexus_lan.py" "$TMP/usr/lib/nexus-auth/nexus_lan.py"
 install -m 0755 "$ROOT/src/nexus_auth_setup.py" "$TMP/usr/bin/nexus-auth-setup"

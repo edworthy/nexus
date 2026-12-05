@@ -821,17 +821,23 @@ def make_server(config, store, *, tls_context, lan_policy=None):
                     (lan_policy is not None and method == 'POST' and origin not in allowed_origins)):
                 return self.respond(403, {'error': 'invalid_origin'}, head=head)
             location = urlsplit(self.path)
-            if location.query or location.fragment or '%2f' in self.path.lower() or '%5c' in self.path.lower():
-                return self.respond(400, {'error': 'invalid_route'}, head=head)
             path = location.path
-            # A direct visit to https://SERVER:8768 opens the setup/login shell.
-            if method in ('GET', 'HEAD') and path in ('/', '/console'):
+            if (not self.path.startswith('/') or self.path.startswith('//') or
+                    location.scheme or location.netloc or location.fragment or
+                    '%2f' in path.lower() or '%5c' in path.lower()):
+                return self.respond(400, {'error': 'invalid_route'}, head=head)
+            # Drop query strings only on public browser navigation. Never accept
+            # query parameters on APIs, state-changing requests or static assets.
+            if method in ('GET', 'HEAD') and (path in ('/', '/console') or
+                    (path == '/console/' and location.query)):
                 self.send_response(303)
                 self.send_header('Location', '/console/')
                 self.send_header('Content-Length', '0')
                 self.send_header('Cache-Control', 'no-store')
                 self.end_headers()
                 return
+            if location.query:
+                return self.respond(400, {'error': 'invalid_route'}, head=head)
             # Public static HTML/JS is a login shell; API state stays session-protected.
             if method in ('GET', 'HEAD') and path.startswith('/console/'):
                 return self.serve_console(path, head=head)
