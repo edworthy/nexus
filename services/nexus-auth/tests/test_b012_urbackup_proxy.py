@@ -87,7 +87,8 @@ class ProxyTests(unittest.TestCase):
     def test_uncertain_state_must_not_have_unit_or_active_flag(self):
         self.assertIsNone(self.report({**PAYLOAD, "service_status": "ambiguous"}))
         uncertain = {**PAYLOAD, "service_status": "unavailable",
-                     "service_unit": None, "service_active": None, "service_enabled": None}
+                     "service_unit": None, "service_active": None, "service_enabled": None,
+                     "local_web_port": {**PAYLOAD["local_web_port"], "status": "not_checked"}}
         self.assertEqual(self.report(uncertain)["service_status"], "unavailable")
 
 
