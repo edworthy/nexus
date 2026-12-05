@@ -530,3 +530,13 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .setup-card>p{color:#c0d5e5}
 .setup-card code{background:#223f57;color:#c5e8ff}
 .big-icon{background:#294e69;color:#a8dcff}
+
+/* B016: checkbox size and form controls remain legible inside dark policy form. */
+.backup-review .field-form input[type="checkbox"]{
+  width:auto;min-width:17px;min-height:17px;margin:0 9px 0 0;
+  vertical-align:middle;accent-color:var(--accent,#76bff4);
+}
+.backup-review .field-form select{
+  background:var(--input);color:var(--ink);border:1px solid var(--border);
+  border-radius:8px;min-height:41px;padding:8px 11px;
+}
