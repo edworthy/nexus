@@ -65,6 +65,17 @@ export type SmbServiceStatus = {
     shares:string[];preview_contents_read:false;active:false;privileged_actions:false;note:string};
   note: string;
 };
+export type UrBackupStatus = {
+  api_version: 'v1'; source: 'local_dpkg_systemd_read_only'; scope: 'nexus_host_only';
+  data_simulated: false; package: 'urbackup-server';
+  package_status: 'installed'|'not_installed'|'unavailable';
+  service_unit: 'urbackupsrv.service'|'urbackup-server.service'|null;
+  service_status: 'active'|'inactive'|'failed'|'activating'|'deactivating'|'not_found'|'unavailable'|'ambiguous';
+  service_active: boolean|null; service_enabled: boolean|null;
+  backup_engine_integrated: false; backup_repository_verified: false;
+  client_backups_verified: false; restore_verified: false; privileged_actions: false;
+  note: string;
+};
 export type BackupTargets = {api_version:'v1';source:'linux_mountinfo_statvfs_read_only';
   scope:'nexus_host_local_mounts'; sampled_at:string;data_simulated:false;
   status:'available'|'incomplete';candidate_count:number;repository_status:'not_configured';
@@ -156,6 +167,7 @@ export const api = {
   buildInfo: () => request<InstalledBuild>('private/build'),
   disks: () => request<DiskInventory>('private/disks'),
   backupTargets: () => request<BackupTargets>('private/backup/targets'),
+  urbackupStatus: () => request<UrBackupStatus>('private/backup/urbackup'),
   smbStatus: () => request<SmbServiceStatus>('private/smb/status'),
   diagnostics: () => request<RedactedDiagnostics>('private/diagnostics'),
   networkLive: () => request<NetworkLive>('private/network/live'),
