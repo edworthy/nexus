@@ -19,6 +19,7 @@ install -m 0644 "$ROOT/src/nexus_backup_targets.py" "$WORK/usr/lib/nexus-core/ne
 install -m 0644 "$ROOT/src/nexus_smb_plan.py" "$WORK/usr/lib/nexus-core/nexus_smb_plan.py"
 install -m 0644 "$ROOT/src/nexus_smb_stage.py" "$WORK/usr/lib/nexus-core/nexus_smb_stage.py"
 install -m 0644 "$ROOT/src/nexus_smb_runtime.py" "$WORK/usr/lib/nexus-core/nexus_smb_runtime.py"
+install -m 0644 "$ROOT/src/nexus_smb_identity.py" "$WORK/usr/lib/nexus-core/nexus_smb_identity.py"
 install -m 0644 "$ROOT/src/nexus_smb_access.py" "$WORK/usr/lib/nexus-core/nexus_smb_access.py"
 install -m 0644 "$ROOT/src/nexus_smb_repository.py" "$WORK/usr/lib/nexus-core/nexus_smb_repository.py"
 install -m 0644 "$ROOT/src/nexus_smb_status.py" "$WORK/usr/lib/nexus-core/nexus_smb_status.py"
@@ -32,7 +33,7 @@ Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
 Depends: python3 (>= 3.11), systemd, init-system-helpers
 Recommends: smartmontools
-Suggests: samba, samba-common-bin, acl, iproute2
+Suggests: samba, samba-common-bin, acl, iproute2, util-linux
 Description: Nexus Core local API, guarded SQLite and read-only host telemetry
  Supplies a read-only, local-only versioned API and a private SQLite
  configuration schema. This alpha does not expose remote administration,
