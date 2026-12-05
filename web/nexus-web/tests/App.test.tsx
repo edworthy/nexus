@@ -346,6 +346,9 @@ describe('B015 Linux UrBackup first file backup',()=>{
     expect(screen.getByLabelText('Easy Linux backup setup')).toBeTruthy();
     expect(within(screen.getByLabelText('Easy Linux backup setup'))
       .getByText(/urbackupclientctl add-backupdir --path/)).toBeTruthy();
+    // Advanced forms stay collapsed in the default set-and-forget view.
+    expect(screen.queryByRole('heading',{name:'Compare a Linux test-file restore'})).toBeNull();
+    fireEvent.click(screen.getByText('Advanced: backup progress, history, errors and restore checks'));
     expect(screen.getByRole('heading',{name:'Compare a Linux test-file restore'})).toBeTruthy();
     expect(screen.getByRole('button',{name:'Read file-backup progress'})).toBeTruthy();
     const choice=screen.getByLabelText('Choose your Linux test computer (operator selected)') as HTMLSelectElement;
