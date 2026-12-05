@@ -117,7 +117,7 @@ def validate_request(raw):
     if action == "rdp-enable" and (not isinstance(args["user"], str) or not USER.fullmatch(args["user"])):
         raise Refused("invalid_debian_username")
     if action == "network-review":
-        if (not isinstance(args["interface"], str) or not IFACE.fullmatch(args["interface"]) or
+        if (not isinstance(args["mode"], str) or not isinstance(args["interface"], str) or not IFACE.fullmatch(args["interface"]) or
                 args["mode"] not in ("keep_current", "dhcp_reservation", "static_review")):
             raise Refused("invalid_network_review")
     if action == "backup-review":
@@ -177,7 +177,9 @@ def load_progress(path=JOURNAL):
         if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077 or info.st_nlink != 1:
             raise Refused("unsafe_setup_state")
         data = json.loads(f.read(65537))
-    if not isinstance(data, dict) or set(data) != set(default_progress()) or data["version"] != 1:
+    if (not isinstance(data, dict) or set(data) != set(default_progress()) or data["version"] != 1 or
+            type(data["finished"]) is not bool or (data["job"] is not None and
+            (not isinstance(data["job"], dict) or data["job"].get("state") not in {"running", "completed", "failed", "interrupted"}))):
         raise Refused("invalid_setup_state")
     if data["job"] and data["job"]["state"] == "running":
         data["job"]["state"] = "interrupted"
