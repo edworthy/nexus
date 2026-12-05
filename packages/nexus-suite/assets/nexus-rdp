@@ -227,6 +227,10 @@ def stop_and_mask():
 
 
 def install(*, noninteractive=False):
+    if Path("/var/lib/nexus-gnome-rdp").exists() or Path("/var/lib/nexus-gnome-rdp").is_symlink():
+        raise Refused("Native GNOME RDP profile exists; review before switching")
+    if listeners():
+        raise Refused("An existing RDP listener is active; review before installation")
     if not Path("/run/systemd/system").is_dir():
         raise Refused("A running Debian systemd host is required")
     release = Path("/etc/os-release").read_text()
@@ -316,6 +320,10 @@ def install(*, noninteractive=False):
 
 
 def enable(user):
+    # A prepared native provider owns its LAN guard and needs local review
+    # before switching back, even when its system service is stopped.
+    if Path("/var/lib/nexus-gnome-rdp").exists() or Path("/var/lib/nexus-gnome-rdp").is_symlink():
+        raise Refused("Native GNOME RDP profile exists; review its scoped guard before switching")
     managed()
     if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", user or ""):
         raise Refused("Specify an existing normal Debian account")
