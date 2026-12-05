@@ -1,0 +1,6 @@
+[Unit]
+Description=Check Nexus native GNOME RDP LAN policy
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/nexus-gnome-rdp guard-check
