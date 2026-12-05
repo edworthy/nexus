@@ -6,6 +6,9 @@ Wants=network-online.target
 PartOf=xrdp.service
 ConditionPathExists=/var/lib/nexus-rdp/managed.json
 ConditionPathExists=/etc/nexus-auth/lan.json
+ConditionPathExists=/etc/nexus-auth/rdp-lan.json
+StartLimitIntervalSec=60
+StartLimitBurst=3
 
 [Service]
 Type=simple
@@ -25,8 +28,6 @@ AmbientCapabilities=
 UMask=0077
 Restart=on-failure
 RestartSec=5s
-StartLimitIntervalSec=60
-StartLimitBurst=3
 
 [Install]
 WantedBy=multi-user.target
