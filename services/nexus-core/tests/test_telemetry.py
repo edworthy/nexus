@@ -131,6 +131,20 @@ class SyntheticLinux(unittest.TestCase):
         self.reader.service_probe=lambda unit:'unexpected'
         self.assertEqual(set(self.reader.services().values()),{'unknown'})
 
+    def test_debian_point_release_observed(self):
+        (self.root/'os-release').write_text('ID=debian\nPRETTY_NAME="Debian GNU/Linux 13 (trixie)"\n')
+        (self.root/'debian_version').write_text('13.8\n')
+        self.assertEqual(self.reader.system()['debian_version'],'13.8')
+        (self.root/'debian_version').write_text('trixie/sid\n')
+        self.assertIsNone(self.reader.system()['debian_version'])
+
+    def test_hardware_failure_does_not_remove_other_metrics(self):
+        with mock.patch.object(t._host_hardware, 'graphics', side_effect=OSError('fixture sensor failed')):
+            result=self.reader.sample()
+        self.assertIsNone(result['graphics'])
+        self.assertIn('graphics', result['unavailable'])
+        self.assertEqual(result['memory']['status'],'available')
+
     def test_collector_returns_no_mock_data(self):
         result=self.reader.sample()
         self.assertFalse(result['data_simulated'])
