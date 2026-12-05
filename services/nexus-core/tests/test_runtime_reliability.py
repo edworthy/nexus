@@ -20,7 +20,11 @@ class StateTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.lib = Path(temp.name) / "lib"
         self.real = self.lib / "private/nexus-core"
-        self.real.mkdir(mode=0o700, parents=True)
+        # pathlib creates intermediate parents with its default mode, not
+        # the leaf mode. Model systemd explicitly, independent of build umask.
+        self.lib.mkdir(mode=0o755)
+        self.real.parent.mkdir(mode=0o700)
+        self.real.mkdir(mode=0o700)
         self.alias = self.lib / "nexus-core"
         self.alias.symlink_to("private/nexus-core")
         self.uid = os.geteuid()
@@ -70,6 +74,18 @@ class StateTests(unittest.TestCase):
         self.real.chmod(0o755)
         with self.assertRaisesRegex(ValueError, "permissions"):
             self.resolve(self.alias / "state.sqlite3")
+
+    def test_writable_state_ancestors_still_refused(self):
+        for directory, unsafe in ((self.lib, 0o775), (self.real.parent, 0o770)):
+            original = directory.stat().st_mode & 0o777
+            try:
+                directory.chmod(unsafe)
+                with self.subTest(directory=directory), self.assertRaisesRegex(ValueError, "permissions"):
+                    self.resolve(self.alias / "state.sqlite3")
+                with self.assertRaisesRegex(ValueError, "permissions"):
+                    self.resolve(self.real / "state.sqlite3")
+            finally:
+                directory.chmod(original)
 
     def test_database_or_sidecar_symlinks_are_refused(self):
         for suffix in ("", "-wal", "-shm", "-journal"):
