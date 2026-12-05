@@ -1,15 +1,22 @@
-import { useEffect, useState } from 'react';
-import type { UrBackupClientsReply, UrBackupStatus } from './api';
+import { useEffect, useState, type FormEvent } from 'react';
+import { api, ApiError, type UrBackupClientsReply, type UrBackupStartFileReply, type UrBackupStatus } from './api';
 import { assessFirstFileBackup } from './windowsFirstBackup';
 
-type Props = { clients: UrBackupClientsReply | null; server: UrBackupStatus | null };
+type Props = { clients: UrBackupClientsReply | null; server: UrBackupStatus | null; csrf: string };
 
-export default function WindowsFirstBackup({ clients, server }: Props) {
+export default function WindowsFirstBackup({ clients, server, csrf }: Props) {
   const [selectedId, setSelectedId] = useState('');
+  const [startUsername, setStartUsername] = useState('');
+  const [startPassword, setStartPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [requesting, setRequesting] = useState(false);
+  const [attempted, setAttempted] = useState(false);
+  const [startResult, setStartResult] = useState<UrBackupStartFileReply | null>(null);
+  const [startError, setStartError] = useState<string | null>(null);
 
   // A new one-time login/status snapshot requires the operator to reselect
   // the computer, preventing a stale selection from silently carrying over.
-  useEffect(() => { setSelectedId(''); }, [clients?.observed_epoch]);
+  useEffect(() => { setSelectedId(''); setAttempted(false); setStartResult(null); setStartError(null); }, [clients]);
 
   const chosen = clients?.clients.find(client => String(client.id) === selectedId) ?? null;
   const observedEpoch = clients?.observed_epoch ?? null;
