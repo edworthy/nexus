@@ -6,6 +6,33 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Alpha3-49 — Easy Linux backups: set up once, UrBackup schedules later
+
+Simplify Alpha3-48's Linux workflow to a three-stage quick setup, a fixed
+one-time local sudo folder command to copy, actionable LAN/VLAN discovery
+guidance for `servers: []`, one explicit checkbox + button for the
+first full-file request, and collapsed advanced diagnostics. UrBackup's
+normal server policy—not a Nexus cron task—handles subsequent
+incremental/full backups once a real client and repository are connected.
+Preserve the original owner/CSRF, explicit backend confirmation,
+rate limiting and source/restore verification boundaries.
+
+**Real first-run feedback:** the Linux folder was successfully added
+with `sudo`, but the local client currently reports no discovered
+server and no completed backup. Prioritise client discovery and actual
+server scheduling verification before further advanced backup features.
+
+[Alpha3-49 scope, QA and limitations](ALPHA3_49_LINUX_EASY_SETUP.md).
+
+### Next Linux UX gate — true single-click pairing
+
+An optional, **locally installed** Linux GUI/helper should let users
+select protected folders, approve client/server identity, connect using
+a short-lived pairing mechanism, and hand recurring scheduling to
+UrBackup. Nexus must confirm actual server configuration and a real
+successful restore before it displays "Protected". This is a *future
+design gate*, not a feature in Alpha3-49.
+
 ## Alpha3-48 — Linux file backups (B015 basic first)
 
 Add Linux to the owner-only Computer Backups platform selector. The first
