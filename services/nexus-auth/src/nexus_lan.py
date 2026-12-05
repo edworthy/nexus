@@ -3,6 +3,8 @@ import argparse
 import ipaddress
 import json
 import os
+import re
+import socket
 from pathlib import Path
 import stat
 import subprocess
@@ -59,6 +61,14 @@ def read_policy(path=POLICY, *, observed=None):
     if actual != data:
         raise ValueError("LAN interface or subnet changed; local reapproval required")
     return data
+
+
+def hostname_aliases(hostname=None):
+    """Use only the actual short, ASCII host label; reject arbitrary domains."""
+    name = (socket.gethostname() if hostname is None else hostname).lower()
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", name) or name == "localhost" or re.fullmatch(r"\d+", name):
+        return ()
+    return (name, name + ".local")
 
 
 def peer_allowed(policy, peer):
