@@ -93,6 +93,61 @@ function loggedIn(me:Me=owner){
     {id:'storage',name:'Drive Extender',state:'not_integrated',description:'Not yet',actions_enabled:false,data_verified:false}
   ]});
 }
+describe('B013 one-time progress and local restore check',()=>{
+  it('shows only observed file-backup progress without inferring completion',async()=>{
+    loggedIn();
+    const client:UrBackupClientsReply={...urbackupClients,
+      observed_epoch:Math.floor(Date.now()/1000),
+      client_count:1,
+      clients:[{id:17,name:'Windows Progress PC',online:true,
+        last_file_backup_epoch:null,last_image_backup_epoch:null,
+        file_status:'unknown',image_status:'unknown'}]};
+    vi.spyOn(api,'urbackupClients').mockResolvedValue(client);
+    const read=vi.spyOn(api,'urbackupFileProgress').mockResolvedValue({
+      api_version:'v1',source:'urbackup_authenticated_progress_api',
+      scope:'selected_client_file_actions_only',data_simulated:false,
+      client_id:17,client_name:'Windows Progress PC',
+      observed_epoch:Math.floor(Date.now()/1000),
+      progress_state:'active_file_actions',
+      actions:[{action_id:40,kind:'full_file',percent:100}],
+      backup_completed:false,restore_verified:false,credentials_stored:false,
+      note:'No proof of completion'
+    });
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    fireEvent.change(await screen.findByLabelText('UrBackup status account'),
+      {target:{value:'statusreader'}});
+    fireEvent.change(screen.getByLabelText('UrBackup password (one-time)'),
+      {target:{value:'statuspass'}});
+    fireEvent.click(screen.getByRole('button',{name:'Read backup client status'}));
+    await screen.findByRole('option',{name:'Windows Progress PC'});
+    fireEvent.change(screen.getByLabelText('Choose your Windows test computer (operator selected)'),
+      {target:{value:'17'}});
+    fireEvent.change(screen.getByLabelText('UrBackup progress account'),
+      {target:{value:'progressreader'}});
+    fireEvent.change(screen.getByLabelText('Progress password (one-time)'),
+      {target:{value:'progresspass'}});
+    fireEvent.click(screen.getByRole('button',{name:'Read file-backup progress'}));
+    expect(await screen.findByText('1 active file-backup action(s) reported')).toBeTruthy();
+    expect(screen.getByText(/100.0% reported/)).toBeTruthy();
+    expect(screen.getByText(/A reported 100% or disappearing action is not proof/)).toBeTruthy();
+    expect(read).toHaveBeenCalledWith('test-csrf','progressreader','progresspass',
+      17,'Windows Progress PC');
+    expect((screen.getByLabelText('Progress password (one-time)') as HTMLInputElement).value).toBe('');
+    expect(screen.queryByText('Backup completed')).toBeNull();
+  });
+
+  it('does not offer a progress request without a chosen client',async()=>{
+    loggedIn();
+    const read=vi.spyOn(api,'urbackupFileProgress');
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    const request=await screen.findByRole('button',{name:'Read file-backup progress'}) as HTMLButtonElement;
+    expect(request.disabled).toBe(true);
+    expect(screen.queryByText('Local file bytes match')).toBeNull();
+    expect(read).not.toHaveBeenCalled();
+  });
+});
 describe('B013 owner-confirmed full-file backup start',()=>{
   it('requires explicit confirmation and never calls a backup completed',async()=>{
     loggedIn();
