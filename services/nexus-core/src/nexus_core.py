@@ -71,6 +71,8 @@ VERSION = '0.1.0-alpha.1'
 API_VERSION = 'v1'
 LATEST_SCHEMA = 2
 LOG = logging.getLogger('nexus-core')
+# Auth's fixed read-only disk proxy accepts at most this many response bytes.
+DISK_PROXY_LIMIT = 131072
 DEFAULT_CONFIG = {
     'bind_host': '127.0.0.1',
     'bind_port': 8767,
@@ -245,12 +247,13 @@ def discover_capabilities(recovery_probe=None) -> list[dict]:
     return items
 
 
-def make_server(config: dict, recovery_probe=None, telemetry=None, network=None) -> ThreadingHTTPServer:
+def make_server(config: dict, recovery_probe=None, telemetry=None, network=None, disk_activity=None) -> ThreadingHTTPServer:
     if config['bind_host'] != '127.0.0.1':
         raise ValueError('Nexus Core API is loopback-only until B006')
     db = str(_runtime.database_path(config['database_path']))
     port = config['bind_port']
     collector = telemetry if telemetry is not None else LinuxTelemetry()
+    disk_activity_monitor = disk_activity if disk_activity is not None else _disk_module.DiskActivitySampler()
     if network is not None:
         network_monitor = network
     else:
@@ -341,7 +344,33 @@ def make_server(config: dict, recovery_probe=None, telemetry=None, network=None)
                     report = disk_inventory()
                 except (OSError, ValueError):
                     return self.json_result(503, {'error': 'disk_inventory_unavailable'}, head=head)
-                return self.json_result(200, report, head=head)
+                try:
+                    disk_activity_monitor.attach(report)
+                except (OSError, ValueError, RuntimeError):
+                    # Optional counters must never hide the disk inventory.
+                    LOG.warning('Disk activity unavailable; inventory remains readable')
+                    try:
+                        disk_activity_monitor.reset()
+                    except (AttributeError, OSError, RuntimeError):
+                        pass
+                    for disk in report.get('disks', []):
+                        disk['io_activity'] = _disk_module._io_state('unavailable', 'collector_error')
+                # Optional activity must not push an otherwise valid inventory
+                # beyond the authenticated proxy's response-size limit.
+                body = json.dumps(report, separators=(',', ':'), sort_keys=True).encode('utf-8')
+                if len(body) > DISK_PROXY_LIMIT:
+                    for disk in report.get('disks', []):
+                        disk.pop('io_activity', None)
+                    try:
+                        disk_activity_monitor.reset()
+                    except (AttributeError, OSError, RuntimeError):
+                        pass
+                    report['io_activity_status'] = 'omitted_large_inventory'
+                    body = json.dumps(report, separators=(',', ':'), sort_keys=True).encode('utf-8')
+                    if len(body) > DISK_PROXY_LIMIT:
+                        report.pop('io_activity_status', None)
+                        body = json.dumps(report, separators=(',', ':'), sort_keys=True).encode('utf-8')
+                return self.respond(200, body, 'application/json; charset=utf-8', head=head)
             if url.path == '/api/v1/backup/targets':
                 if not database_status(db):
                     return self.json_result(503, {'error': 'database_unavailable'}, head=head)

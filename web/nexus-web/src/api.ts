@@ -39,6 +39,7 @@ export type NetworkHistory = {api_version:'v1';source:'linux_proc_net_dev';scope
 export type DiskInventory = { api_version:'v1'; source:'linux_sysfs_read_only'; scope:'nexus_host_block_devices_only';
   data_simulated:false; status:'available'|'unavailable'; sampled_at:string; device_count:number;
   inventory_truncated?:boolean;
+  io_activity_status?:'omitted_large_inventory';
   smart_monitoring:'enabled'|'stale'|'unavailable'; filesystem_detection:string; mount_scope:string;
   unassigned_detection:string; privileged_operations:false;
   disks:Array<{name:string;sysfs_dev:string|null;stable_id:string|null;
@@ -51,6 +52,8 @@ export type DiskInventory = { api_version:'v1'; source:'linux_sysfs_read_only'; 
       filesystem:string;filesystem_uuid:string|null;partition_uuid:string|null;
       mount_status:string;mountpoints:string[];filesystem_source:string}>;
     smart:{status:'available'|'standby'|'unavailable';health:'passed'|'failed'|'unknown';temperature_c:number|null;reason:string};
+    io_activity?:{status:'available'|'warming_up'|'unavailable';reason:string;read_bytes_per_second:number|null;
+      write_bytes_per_second:number|null;interval_seconds:number|null}|null;
     assignment:string;eligible_for_pool:false}> };
 export type SmbServiceStatus = {
   api_version: 'v1'; source: 'systemd_read_only';
