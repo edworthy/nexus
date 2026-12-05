@@ -24,7 +24,7 @@ MAX_REPLY = 131072
 MAX_CLIENTS = 128
 USERNAME = re.compile(r"[A-Za-z0-9_.@-]{1,64}\Z", re.ASCII)
 SESSION = re.compile(r"[A-Za-z0-9_-]{1,128}\Z", re.ASCII)
-ALLOWED_ACTIONS = {"salt", "login", "status", "progress", "lastacts", "logs"}
+ALLOWED_ACTIONS = {"salt", "login", "status", "progress", "lastacts", "logs", "settings"}
 
 
 class ClientStatusError(ValueError):
@@ -50,6 +50,32 @@ def _api(action: str, values: dict[str, str], *, method: str = "GET",
     # particular, never allow browse/download/delete or arbitrary filters.
     if action == "lastacts" and (method != "GET" or set(values) != {"ses"}):
         raise ClientStatusError("Only read-only recent-activities queries are permitted")
+    # Restrict UrBackup settings calls to per-client reads/saves of a
+    # tiny set of non-sensitive schedule fields. Never allow general settings,
+    # backup destination, user, group or auth-key changes via this transport.
+    if action == "settings":
+        read_keys = {"ses", "sa", "t_clientid"}
+        save_file = read_keys | {"update_freq_incr", "update_freq_full"}
+        save_image = read_keys | {"update_freq_image_incr", "update_freq_image_full", "image_letters"}
+        save_both = save_file | save_image
+        valid_id = values.get("t_clientid", "")
+        if (not valid_id.isascii() or not valid_id.isdecimal() or
+                not 0 < int(valid_id) <= 2147483647):
+            raise ClientStatusError("Invalid per-client settings identity")
+        if method == "GET":
+            if set(values) != read_keys or values.get("sa") != "clientsettings":
+                raise ClientStatusError("Only selected-client settings reads are allowed")
+        elif (method != "POST" or values.get("sa") != "clientsettings_save" or
+              set(values) not in (save_file, save_image, save_both)):
+            raise ClientStatusError("Only bounded selected-client schedule saves are allowed")
+        if method == "POST":
+            frequency_keys = set(values) - read_keys - {"image_letters"}
+            if any(not values[k].isascii() or not values[k].isdecimal() or
+                   not 3600 <= int(values[k]) <= 7776000
+                   for k in frequency_keys):
+                raise ClientStatusError("Invalid schedule interval")
+            if "image_letters" in values and values["image_letters"] != "C":
+                raise ClientStatusError("Only reviewed Windows C volume is allowed")
     # UrBackup /x?a=logs supports a logid mode that returns raw log lines.
     # NEVER request that mode. ll=1 selects warning-or-error summaries.
     if action == "logs" and (method != "GET" or
