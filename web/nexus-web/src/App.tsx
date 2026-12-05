@@ -5,6 +5,7 @@ import {
 } from './api';
 import { reviewObservedTarget } from './backupReview';
 import ServerSetup from './ServerSetup';
+import WindowsFirstBackup from './WindowsFirstBackup';
 import GlassIcon from './GlassIcon';
 import { addHostPoint, trendPath, observedPercent, gpuKey, buildLabel, cpuTeam, type HostPoint } from './hostReadings';
 
@@ -239,6 +240,7 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
         </div>)}</div>:<p className="small-muted">No clients were returned for this account.</p>}
         <p className="small-muted">These are status values reported by UrBackup, not independent verification of file integrity or restorability.</p>
       </div>}
+      <WindowsFirstBackup clients={clientStatus} server={report}/>
     </div>:<p className="small-muted">Only a Nexus owner can request a one-time authenticated UrBackup client list.</p>}
   </Tile>;
 }
@@ -246,7 +248,7 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
 function ModulePage({ id, cap, owner, csrf }: { id: string; cap?: Capability; owner:boolean; csrf:string }) {
   const content = MODULE_COPY[id];
   if (!content) return null;
-  return <div className="content-stack"><Tile className="module-hero"><div className="module-hero-top"><span className="eyebrow">MODULE · {content.milestone}</span><Status cap={cap}/></div><h2>{content.title}</h2><p>{content.summary}</p><div className="notice"><Icon name="alert" size={20}/><div><strong>Live integration is not available in this build.</strong><br/>This screen never substitutes demo figures for actual host or backup status. {cap?.state === 'detected_unverified' ? 'The Recovery service responds, but no restore has been validated.' : 'The provider has not been integrated.'}</div></div></Tile>
+  return <div className="content-stack"><Tile className="module-hero"><div className="module-hero-top"><span className="eyebrow">MODULE · {content.milestone}</span><Status cap={cap}/></div><h2>{content.title}</h2><p>{content.summary}</p><div className="notice"><Icon name="alert" size={20}/><div><strong>{id==='backup'?'UrBackup status is integrated; backup control is not.':'Live integration is not available in this build.'}</strong><br/>This screen never substitutes demo figures for actual host or backup status. {id==='backup'?'Client status requires an explicit owner login; backup jobs and file restores still use UrBackup.':cap?.state === 'detected_unverified' ? 'The Recovery service responds, but no restore has been validated.' : 'The provider has not been integrated.'}</div></div></Tile>
     {id==='backup'&&<UrBackupDiscoveryPanel owner={owner} csrf={csrf}/>} 
     <Tile><div className="tile-title"><span><Icon name="sparkles"/> Planned capabilities</span><span className="tag">Roadmap {content.milestone}</span></div><div className="feature-list">{content.details.map(x=><div key={x}><span className="empty-circle"/>{x}<span className="feature-qualifier">Planned</span></div>)}</div></Tile></div>;
 }
