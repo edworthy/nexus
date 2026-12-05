@@ -6,6 +6,21 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Alpha3-47 — unblock fast/full build and add --preflight
+
+Fix the outdated Alpha3-46 source integration assertion that still required
+the removed `test_b012_urbackup_clients.py` fast-mode selector. The real
+fast build now correctly executes the complete Auth test suite. Add a
+dependency-light `bash ./build-next-deb.sh --preflight` command for Python
+syntax, integrated source and Auth integrity guards **before** Node and
+Debian package dependencies. Exercise the actual command in regression
+tests and run it as a separate early CI step.
+
+See [Alpha3-47 build and acceptance guide](ALPHA3_47_PREFLIGHT_BUILD.md).
+**No installed-system release or Windows restore acceptance is claimed.**
+The next stage remains full build reproducibility and Debian 13/Windows
+backup recovery testing rather than expanding the unverified feature set.
+
 ## Alpha3-46 — integrate stacked backup features and repair build gates
 
 Integrate source from Alpha3-41–45 **directly into main**, because their

@@ -38,6 +38,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - name: Alpha3-47 source preflight before dependency setup
+        run: bash ./build-next-deb.sh --preflight
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

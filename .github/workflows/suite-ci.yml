@@ -15,6 +15,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Source and integrated backup preflight
+        shell: bash
+        run: bash ./build-next-deb.sh --preflight
+
       - name: Set up Node.js 22 for Glass asset build
         uses: actions/setup-node@v4
         with:
