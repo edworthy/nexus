@@ -1,0 +1,300 @@
+#!/usr/bin/python3 -I
+"""Opt-in Debian 13 RDP profile. Never run by package installation or HTTP."""
+import argparse
+import fcntl
+import grp
+import hashlib
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+
+STATE = Path("/var/lib/nexus-rdp")
+MARKER = STATE / "managed.json"
+GROUP = "nexus-rdp-users"
+UNITS = ("xrdp.service", "xrdp-sesman.service")
+XRDP = Path("/etc/xrdp/xrdp.ini")
+SESMAN = Path("/etc/xrdp/sesman.ini")
+SESSION = "/usr/lib/nexus-suite/nexus-rdp-session"
+CERT = Path("/etc/xrdp/nexus-rdp.crt")
+KEY = Path("/etc/xrdp/nexus-rdp.key")
+PACKAGES = ("xrdp", "xorgxrdp", "xfce4", "dbus-x11", "xfonts-base", "iproute2")
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+
+
+class Refused(ValueError):
+    pass
+
+
+def run(*args, timeout=30):
+    return subprocess.run(args, check=True, text=True, capture_output=True,
+                          env=ENV, timeout=timeout).stdout
+
+
+def system(*args):
+    return run("/usr/bin/systemctl", *args)
+
+
+def listeners():
+    # A listener from another application is also a conflict.
+    output = run("/usr/bin/ss", "-H", "-ltn", "sport = :3389")
+    return [line.split()[3] for line in output.splitlines() if line.strip()]
+
+
+def local_listener_only(rows):
+    return rows == ["127.0.0.1:3389"]
+
+
+def rewrite_ini(text, edits, *, keep=None):
+    """Patch named sections without collapsing repeated Xorg param entries."""
+    out, section, seen, keys = [], None, set(), set()
+    def finish():
+        if section in edits:
+            for key, val in edits[section].items():
+                if key.lower() not in keys:
+                    out.append(f"{key}={val}")
+    for line in text.splitlines():
+        match = re.fullmatch(r"\s*\[([^\]]+)\]\s*", line)
+        if match:
+            finish()
+            section = match[1].lower()
+            if section in seen:
+                raise Refused("Duplicate xrdp configuration section")
+            seen.add(section)
+            keys = set()
+            if keep is None or section in keep:
+                out.append(line)
+            continue
+        if keep is not None and section not in keep:
+            continue
+        key = line.split("=", 1)[0].strip().lower() if "=" in line else ""
+        targets = edits.get(section, {})
+        if key in targets:
+            if key in keys:
+                raise Refused("Duplicate security-sensitive configuration key")
+            keys.add(key)
+            out.append(f"{key}={targets[key]}")
+        else:
+            out.append(line)
+    finish()
+    if not set(edits) <= seen or (keep is not None and "xorg" not in seen):
+        raise Refused("Unexpected Debian xrdp configuration layout")
+    return "\n".join(out) + "\n"
+
+
+def read_root_file(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as file:
+        info = os.fstat(file.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022 or info.st_nlink != 1:
+            raise Refused("Untrusted configuration file")
+        content = file.read(262145)
+        if len(content) > 262144:
+            raise Refused("Oversized configuration file")
+        return content
+
+
+def replace_file(path, data, mode):
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix=".nexus-rdp-")
+    try:
+        with os.fdopen(fd, "wb") as file:
+            os.fchmod(file.fileno(), mode)
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(name, path)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
+def config_hashes():
+    paths = (XRDP, SESMAN, CERT, KEY, Path(SESSION))
+    return {str(path): hashlib.sha256(read_root_file(path)).hexdigest() for path in paths}
+
+
+def private_state():
+    info = STATE.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+        raise Refused("Untrusted Nexus RDP state directory")
+
+
+def managed():
+    private_state()
+    record = json.loads(read_root_file(MARKER))
+    if record.get("version") != 1 or record.get("hashes") != config_hashes():
+        raise Refused("RDP policy changed; keep disabled and review manually")
+    return record
+
+
+def verify_policy():
+    managed()
+    members = grp.getgrnam(GROUP).gr_mem
+    if len(members) != 1:
+        raise Refused("Exactly one explicitly authorised Debian login is required")
+    account = pwd.getpwnam(members[0])
+    if account.pw_uid < 1000 or account.pw_uid == 65534 or account.pw_shell in ("/bin/false", "/usr/sbin/nologin", "/sbin/nologin"):
+        raise Refused("Root or system account refused")
+
+
+def stop_and_mask():
+    errors = []
+    for unit in UNITS:
+        for action in ("stop", "disable", "mask"):
+            try:
+                system(action, unit)
+            except (OSError, subprocess.SubprocessError):
+                errors.append(unit + " " + action)
+    if errors:
+        raise Refused("Could not confirm shutdown/mask: " + ", ".join(errors))
+
+
+def install():
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise Refused("Install requires an interactive APT transaction")
+    if STATE.exists() or STATE.is_symlink() or Path("/etc/xrdp").exists():
+        raise Refused("Existing or incomplete xrdp setup; refusing to adopt or overwrite it")
+    try:
+        grp.getgrnam(GROUP)
+    except KeyError:
+        pass
+    else:
+        raise Refused("RDP access group already exists; manual review required")
+    for unit in UNITS:
+        if system("show", "-p", "LoadState", "--value", unit).strip() != "not-found":
+            raise Refused("Existing xrdp service; refusing to take ownership")
+    # Mask before APT so Debian maintainer scripts cannot start systemd units.
+    system("mask", *UNITS)
+    STATE.mkdir(mode=0o700)
+    try:
+        subprocess.run(["/usr/bin/apt-get", "--no-install-recommends", "install", *PACKAGES],
+                       check=True, env=ENV)
+        if listeners():
+            raise Refused("Unexpected RDP listener after installation")
+        for unit in UNITS:
+            if system("is-enabled", unit).strip() != "masked":
+                raise Refused("RDP mask not retained during installation")
+        run("/usr/sbin/groupadd", "--system", GROUP)
+        # A separate certificate avoids broad ssl-cert group access.
+        if CERT.exists() or KEY.exists():
+            raise Refused("RDP TLS material already exists")
+        run("/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:3072", "-nodes",
+            "-days", "365", "-sha256", "-subj", "/CN=localhost",
+            "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
+            "-keyout", str(KEY), "-out", str(CERT))
+        os.chown(KEY, 0, grp.getgrnam("xrdp").gr_gid)
+        KEY.chmod(0o640)
+        CERT.chmod(0o644)
+        old_xrdp, old_sesman = read_root_file(XRDP), read_root_file(SESMAN)
+        replace_file(STATE / "original-xrdp.ini", old_xrdp, 0o600)
+        replace_file(STATE / "original-sesman.ini", old_sesman, 0o600)
+        xrdp = rewrite_ini(old_xrdp.decode(), {
+            "globals": {"port": "tcp://127.0.0.1:3389", "security_layer": "tls",
+                        "ssl_protocols": "TLSv1.2,TLSv1.3", "certificate": str(CERT),
+                        "key_file": str(KEY), "enable_token_login": "false"},
+            "channels": {"rdpdr": "false", "cliprdr": "false"}},
+            keep={"globals", "logging", "loggingperlogger", "channels", "xorg"})
+        sesman = rewrite_ini(old_sesman.decode(), {
+            "globals": {"enableuserwindowmanager": "false", "defaultwindowmanager": SESSION},
+            "security": {"allowrootlogin": "false", "terminalserverusers": GROUP,
+                         "alwaysgroupcheck": "true", "maxloginretry": "3",
+                         "allowalternateshell": "false",
+                         "restrictinboundclipboard": "all", "restrictoutboundclipboard": "all"}})
+        replace_file(XRDP, xrdp.encode(), 0o644)
+        replace_file(SESMAN, sesman.encode(), 0o644)
+        for unit in UNITS:
+            directory = Path("/etc/systemd/system") / (unit + ".d")
+            directory.mkdir(mode=0o755, exist_ok=True)
+            dropin = directory / "90-nexus-rdp.conf"
+            if dropin.exists() or dropin.is_symlink():
+                raise Refused("Existing Nexus RDP unit override")
+            replace_file(dropin, b"[Service]\nExecStartPre=+/usr/bin/nexus-rdp verify-policy\n", 0o644)
+        system("daemon-reload")
+        replace_file(MARKER, json.dumps({"version": 1, "hashes": config_hashes()}).encode(), 0o600)
+    except BaseException:
+        # A partial setup is deliberately left masked for an operator to review.
+        stop_and_mask()
+        raise
+    print("RDP dependencies installed; services remain masked. Enable explicitly.")
+
+
+def enable(user):
+    managed()
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", user or ""):
+        raise Refused("Specify an existing normal Debian account")
+    account = pwd.getpwnam(user)
+    if account.pw_uid < 1000 or account.pw_uid == 65534 or account.pw_shell in ("/bin/false", "/usr/sbin/nologin", "/sbin/nologin"):
+        raise Refused("Root or system account refused")
+    if listeners():
+        raise Refused("Port 3389 is already in use; disable or review first")
+    try:
+        run("/usr/bin/gpasswd", "-M", user, GROUP)
+        verify_policy()
+        system("unmask", *UNITS)
+        system("enable", "--now", "xrdp-sesman.service", "xrdp.service")
+        if not local_listener_only(listeners()):
+            raise Refused("RDP listener missing or not exclusively loopback")
+    except BaseException:
+        stop_and_mask()
+        raise
+    print("RDP loopback listener observed. Client authentication remains unverified.")
+    print(run("/usr/bin/openssl", "x509", "-in", str(CERT), "-noout", "-fingerprint", "-sha256").strip())
+    print("Client: ssh -N -L 127.0.0.1:3389:127.0.0.1:3389 user@server")
+
+
+def status():
+    if not MARKER.exists():
+        print("Nexus RDP not managed; no activation inferred.")
+        return
+    managed()
+    rows = listeners()
+    print(json.dumps({"managed": True, "listeners": rows,
+                      "loopback_listener_observed": local_listener_only(rows),
+                      "client_login_verified": False}, indent=2))
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=("install", "enable", "disable", "status", "verify-policy"))
+    parser.add_argument("--user")
+    parser.add_argument("--confirm")
+    args = parser.parse_args(argv)
+    if os.geteuid() != 0:
+        parser.error("Run as local root")
+    try:
+        if args.action == "verify-policy":
+            verify_policy()
+            return 0
+        if args.action in ("install", "enable", "disable") and args.confirm != args.action.upper() + " NEXUS RDP":
+            raise Refused("Exact explicit confirmation required")
+        if args.action != "enable" and args.user is not None:
+            raise Refused("--user applies only to enable")
+        # Fixed root-owned lock; serialise administrative operations, not ExecStartPre.
+        with open("/run/lock/nexus-rdp.lock", "a", opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW, 0o600)) as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if args.action == "install":
+                install()
+            elif args.action == "enable":
+                enable(args.user)
+            elif args.action == "disable":
+                private_state()
+                # Even configuration drift must not prevent an emergency stop.
+                stop_and_mask()
+                if listeners():
+                    raise Refused("TCP/3389 listener remains; investigate immediately")
+                print("RDP disabled and masked. No Debian account or data removed.")
+            else:
+                status()
+        return 0
+    except (Refused, OSError, subprocess.SubprocessError, KeyError, ValueError, TypeError, IndexError) as exc:
+        print("Nexus RDP refused: " + str(exc), file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
