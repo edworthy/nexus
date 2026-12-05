@@ -1,0 +1,51 @@
+import { useEffect, useState } from 'react';
+import type { UrBackupClientsReply, UrBackupStatus } from './api';
+import { assessFirstFileBackup } from './windowsFirstBackup';
+
+type Props = { clients: UrBackupClientsReply | null; server: UrBackupStatus | null };
+
+export default function WindowsFirstBackup({ clients, server }: Props) {
+  const [selectedId, setSelectedId] = useState('');
+
+  // A new one-time login/status snapshot requires the operator to reselect
+  // the computer, preventing a stale selection from silently carrying over.
+  useEffect(() => { setSelectedId(''); }, [clients?.observed_epoch]);
+
+  const chosen = clients?.clients.find(client => String(client.id) === selectedId) ?? null;
+  const observedEpoch = clients?.observed_epoch ?? null;
+  const observation = assessFirstFileBackup(chosen, observedEpoch, Math.floor(Date.now() / 1000));
+  const serviceObserved = server?.package_status === 'installed' &&
+    server.service_status === 'active' &&
+    server.local_web_port?.status === 'reachable_unverified';
+
+  return <section className="content-stack" aria-label="Windows first file backup">
+    <h3>Windows first file backup</h3>
+    <p className="small-muted">A guided first test for one Windows computer. Nexus reads UrBackup status but does not install clients, initiate jobs, write backup data or claim a successful restore.</p>
+    <ol>
+      <li>On the Nexus server, set a dedicated backup destination in UrBackup and secure its administrator account. Nexus has not verified your repository.</li>
+      <li>Install the <a href="https://www.urbackup.org/" target="_blank" rel="noopener noreferrer">official Windows UrBackup client</a> on a test computer on the same private LAN.</li>
+      <li>Select a folder containing a disposable test file in the Windows client, then allow UrBackup to discover it.</li>
+      <li>Start a file backup using UrBackup's own interface or scheduled backup. Use <strong>Read backup client status</strong> above to inspect a fresh one-time observation.</li>
+      <li>After a file backup is reported, independently restore the disposable file to a different folder and compare its contents. Do not overwrite the original.</li>
+    </ol>
+    <p className="small-muted">{serviceObserved
+      ? 'The local package, service and web-port connection were observed. Backup storage and client identity are still unverified.'
+      : 'Local UrBackup availability is not confirmed. Inspect its service, admin login and destination before testing.'}</p>
+    <label htmlFor="windows-first-client">Choose your Windows test computer (operator selected)</label>
+    <select id="windows-first-client" value={selectedId}
+      onChange={event => setSelectedId(event.target.value)}
+      disabled={!clients?.clients.length}>
+      <option value="">Select a client from the latest UrBackup status</option>
+      {clients?.clients.map(client => <option key={client.id} value={String(client.id)}>{client.name}</option>)}
+    </select>
+    <div className="notice" role="status" aria-live="polite">
+      <div>
+        <strong>{observation.title}</strong>
+        <p>{observation.nextStep}</p>
+        {observation.lastFileBackupEpoch !== null &&
+          <p className="small-muted">Last reported file backup: {new Date(observation.lastFileBackupEpoch * 1000).toLocaleString('en-GB')}</p>}
+      </div>
+    </div>
+    <p className="small-muted">Nexus cannot determine the client's operating system from this filtered status. Select only the Windows machine you are testing. All states are UrBackup-reported observations; no independent backup or restore verification is recorded.</p>
+  </section>;
+}
