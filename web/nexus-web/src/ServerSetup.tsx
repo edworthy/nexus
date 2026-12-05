@@ -52,6 +52,9 @@ export default function ServerSetup({me,targets,onDashboard}: {me:Me;targets:Bac
   const progress=status?.progress;
   const job=progress?.job;
   const rd=status?.rdp;
+  const native=status?.gnome_rdp;
+  const nativeBusy=!!native?.managed || ['active_lan','unmanaged_active','review_required'].includes(native?.state||'');
+  const xrdpIdle=rd?.state==='disabled'||rd?.state==='not_installed';
   const smart=status?.smart;
   const selected=iface||progress?.network_review?.interface||'';
   const selectedMode=iface?mode:progress?.network_review?.mode||mode;
@@ -70,7 +73,7 @@ export default function ServerSetup({me,targets,onDashboard}: {me:Me;targets:Bac
     {job&&<section className="tile setup-job" aria-live="polite"><strong>Last action: {job.action.replaceAll('-',' ')} · {job.state}</strong><p>{job.message}</p>{job.state==='running'&&<progress aria-label="Setup action running"/>}</section>}
     {section==='network'&&<>
       <section className="tile"><h3>Server identity</h3><p>Observed hostname: <strong>{status.hostname}</strong></p>
-        <form className="field-form narrow-form" onSubmit={e=>{e.preventDefault();prepare('hostname',{name:hostname},'Change the server hostname to '+hostname+'. Existing IP addresses and routes are unchanged.');}}>
+        <form className="field-form narrow-form" onSubmit={e=>{e.preventDefault();prepare('hostname',{name:hostname},'Change the server hostname to '+hostname+'. Existing IP addresses and routes are unchanged. The web console briefly restarts to update its hostname certificate; reconnect via the IP if needed.');}}>
           <label htmlFor="server-hostname">New hostname</label><input id="server-hostname" value={hostname} onChange={e=>setHostname(e.target.value)} placeholder={status.hostname} required maxLength={63}/>
           <button className="btn btn-primary" disabled={!!busy}>Apply hostname</button>
         </form><p className="small-muted">DNS or router hostname registration is not guaranteed. Continue using the verified HTTPS IP address.</p>
@@ -88,11 +91,23 @@ export default function ServerSetup({me,targets,onDashboard}: {me:Me;targets:Bac
       </section>
     </>}
     {section==='services'&&<>
-      <section className="tile"><h3>Remote Desktop (RDP)</h3>
+      {native?.gnome&&<section className="tile"><h3>GNOME Remote Desktop (Wayland)</h3>
+        <p><strong>Recommended on this GNOME host.</strong> Native GDM remote login over RDP avoids the separate XFCE session. Nexus does not change your local desktop or disable Wayland.</p>
+        <p>Observed state: <strong>{native.state.replaceAll('_',' ')}</strong>{native.unit&&' · systemd '+native.unit}</p>
+        {!xrdpIdle&&!native.managed&&<p className="small-muted">Disable the existing xrdp profile below before switching. Disconnect any existing RDP session first and retain local access.</p>}
+        {native.state==='not_installed'&&<button className="btn btn-primary" disabled={!!busy||!xrdpIdle} onClick={()=>prepare('gnome-rdp-install',{},'Install GNOME Remote Desktop from configured APT repositories while its system unit is masked. No desktop replacement or package removals.')}>Install GNOME Remote Desktop</button>}
+        {native.state==='unmanaged'&&!native.nft_available&&<p className="small-muted">The native LAN guard requires nftables. Install it locally after reviewing your existing firewall, then refresh.</p>}
+        {native.state==='unmanaged'&&native.nft_available&&<button className="btn btn-primary" disabled={!!busy||!xrdpIdle} onClick={()=>prepare('gnome-rdp-prepare',{},'Create a dedicated firewall table restricting TCP/3389 to the selected LAN and a GNOME service startup guard. Existing firewall tables are not changed. Keep remote login disabled until native credentials and TLS are configured.')}>Prepare native LAN access</button>}
+        {native.state==='prepared'&&<><p>Configure GNOME Remote Login credentials and TLS from the local GNOME Settings → System → Remote Desktop. Do not enable Desktop Sharing. Nexus never receives the native credentials.</p><p>LAN guard: {native.guard_verified?'Verified':'Not currently verified'} · Gateway credentials: {native.credentials_configured?'Observed':'Not verified'}</p><button className="btn btn-primary" disabled={!!busy||!xrdpIdle||!native.guard_verified||!native.credentials_configured||!native.certificate_fingerprint||native.port!==3389} onClick={()=>prepare('gnome-rdp-enable',{},'Enable the prepared native GNOME system Remote Login service on the guarded LAN. Use its gateway credentials, then sign into GDM with your Debian login.')}>Enable native Remote Login</button></>}
+        {native.managed&&native.state!=='prepared'&&<button className="btn" disabled={!!busy} onClick={()=>prepare('gnome-rdp-disable',{},'Stop managed native GNOME Remote Login. This disconnects its remote sessions; credentials and the scoped LAN guard are retained.')}>Disable native Remote Login</button>}
+        {native.state==='active_lan'&&<><p>Connect: <strong>{native.lan_address}:3389</strong> · {native.lan_subnet}</p>{native.certificate_fingerprint&&<code>{native.certificate_fingerprint}</code>}<p className="small-muted">The service and listener are observed, but client login is not independently verified.</p></>}
+        {['unmanaged_active','review_required'].includes(native.state)&&<p className="small-muted">Existing or incomplete native configuration needs local review. Nexus will not adopt an active external service or overwrite its credentials.</p>}
+      </section>}
+      <section className="tile"><h3>Remote Desktop (xrdp / X11)</h3>
         <p>Observed state: <strong>{rd?.state.replaceAll('_',' ')}</strong> · systemd {rd?.unit.active}</p>
-        <p>Optional Debian 13 xrdp, Xorg and XFCE installation. Enable only an existing normal Debian account. Nexus owner credentials are separate.</p>
-        {rd?.state==='not_installed'&&<button className="btn btn-primary" disabled={!!busy} onClick={()=>prepare('rdp-install',{},'Install xrdp, xorgxrdp, XFCE and session dependencies from configured APT repositories, with RDP masked during installation. No package removals.')}>Install Remote Desktop</button>}
-        {rd?.state==='disabled'&&<form className="field-form narrow-form" onSubmit={e=>{e.preventDefault();prepare('rdp-enable',{user:rdpUser},'Allow the existing Debian account '+rdpUser+' to sign in over RDP on the approved internal LAN (or loopback if LAN access is disabled).');}}><label htmlFor="setup-rdp-user">Debian username</label><input id="setup-rdp-user" required maxLength={32} value={rdpUser} onChange={e=>setRdpUser(e.target.value)}/><button className="btn btn-primary" disabled={!!busy}>Enable Remote Desktop</button></form>}
+        <p>Alternative Debian 13 xrdp, Xorg and XFCE installation. Prefer native GNOME on GNOME/Wayland hosts. Enable only an existing normal Debian account. Nexus owner credentials are separate.</p>
+        {rd?.state==='not_installed'&&<button className="btn btn-primary" disabled={!!busy||nativeBusy} onClick={()=>prepare('rdp-install',{},'Install xrdp, xorgxrdp, XFCE and session dependencies from configured APT repositories, with RDP masked during installation. No package removals.')}>Install Remote Desktop</button>}
+        {rd?.state==='disabled'&&<form className="field-form narrow-form" onSubmit={e=>{e.preventDefault();prepare('rdp-enable',{user:rdpUser},'Allow the existing Debian account '+rdpUser+' to sign in over RDP on the approved internal LAN (or loopback if LAN access is disabled).');}}><label htmlFor="setup-rdp-user">Debian username</label><input id="setup-rdp-user" required maxLength={32} value={rdpUser} onChange={e=>setRdpUser(e.target.value)}/><button className="btn btn-primary" disabled={!!busy||nativeBusy}>Enable Remote Desktop</button></form>}
         {rd?.managed&&rd.state!=='disabled'&&<button className="btn" disabled={!!busy} onClick={()=>prepare('rdp-disable',{},'Stop and mask the managed RDP services. Existing accounts and files are retained.')}>Disable Remote Desktop</button>}
         {rd?.state==='unmanaged'&&<p className="small-muted">Existing or partial RDP configuration requires local review; Nexus will not overwrite it.</p>}
         {rd?.state==='active_lan'&&<><p>Connect directly: <strong>{rd.lan_address}:3389</strong></p><p>Allowed client subnet: {rd.lan_subnet}. No SSH tunnel required. Verify the TLS fingerprint before signing in.</p>{rd.certificate_fingerprint&&<code>{rd.certificate_fingerprint}</code>}<p className="small-muted">Client authentication has not been independently verified.</p></>}
@@ -112,7 +127,7 @@ export default function ServerSetup({me,targets,onDashboard}: {me:Me;targets:Bac
       {progress?.backup_review&&<div className="notice"><div><strong>Saved observation: {progress.backup_review.selected_mountpoint}</strong><p>{progress.backup_review.status.replaceAll('_',' ')} · {progress.backup_review.warnings.join(' · ')||'No preflight warning observed'}</p><p>Historical review only; never approved for automated backup.</p></div></div>}
       <button className="btn btn-primary" onClick={()=>setSection('review')}>Next: finish</button>
     </section>}
-    {section==='review'&&<section className="tile"><h3>Review setup</h3><p>Hostname: {status.hostname}</p><p>Network: {progress?.network_review?'Preference saved':'Not reviewed'}</p><p>Remote Desktop: {rd?.state.replaceAll('_',' ')}</p><p>SMART sampling: {smart?.timer.active}</p><p>Storage: {progress?.backup_review?'Observation saved — not approved':'Skipped — not configured'}</p><p>Finishing setup does not approve backup storage, activate SMB or mark any restore verified.</p>
+    {section==='review'&&<section className="tile"><h3>Review setup</h3><p>Hostname: {status.hostname}</p><p>Network: {progress?.network_review?'Preference saved':'Not reviewed'}</p><p>Remote Desktop (xrdp): {rd?.state.replaceAll('_',' ')}</p>{native?.gnome&&<p>GNOME Remote Login: {native.state.replaceAll('_',' ')}</p>}<p>SMART sampling: {smart?.timer.active}</p><p>Storage: {progress?.backup_review?'Observation saved — not approved':'Skipped — not configured'}</p><p>Finishing setup does not approve backup storage, activate SMB or mark any restore verified.</p>
       {!progress?.finished&&<button className="btn btn-primary" disabled={!!busy} onClick={()=>prepare('finish',{},'Mark the first-run checklist finished. Optional steps may remain incomplete; nothing is automatically enabled.')}>Finish setup</button>}
       <button className="btn" onClick={onDashboard}>Open Glass dashboard</button>
     </section>}
