@@ -7,6 +7,7 @@ import { reviewObservedTarget } from './backupReview';
 import ServerSetup from './ServerSetup';
 import WindowsFirstBackup from './WindowsFirstBackup';
 import BackupFleetOverview from './BackupFleetOverview';
+import { buildBackupFleetOverview } from './backupFleetOverview';
 import GlassIcon from './GlassIcon';
 import { addHostPoint, trendPath, observedPercent, gpuKey, buildLabel, cpuTeam, type HostPoint } from './hostReadings';
 
@@ -194,6 +195,11 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
            !['reported_ok','reported_not_ok','unknown'].includes(row.file_status)||
            !['reported_ok','reported_not_ok','unknown'].includes(row.image_status))){
         throw new Error('Unexpected UrBackup response');
+      }
+      // The detailed backup-start workflow must not receive a snapshot
+      // that failed the same strict schema used for the fleet overview.
+      if(buildBackupFleetOverview(observed, Math.floor(Date.now()/1000)).state==='unavailable'){
+        throw new Error('Invalid UrBackup client snapshot');
       }
       setClientStatus(observed);
     }catch(exc){
