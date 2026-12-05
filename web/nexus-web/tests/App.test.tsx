@@ -344,8 +344,10 @@ describe('B015 Linux UrBackup first file backup',()=>{
     expect(linuxMode.getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('heading',{name:'Linux first file backup'})).toBeTruthy();
     expect(screen.getByLabelText('Easy Linux backup setup')).toBeTruthy();
+    // The advanced guide also contains add-backupdir. Identify only
+    // the generated one-time command, not both snippets in the DOM.
     expect(within(screen.getByLabelText('Easy Linux backup setup'))
-      .getByText(/urbackupclientctl add-backupdir --path/)).toBeTruthy();
+      .getByText(/^mkdir -p "\$HOME\/NexusBackupTest" && sudo urbackupclientctl add-backupdir --path/)).toBeTruthy();
     // Advanced forms stay collapsed in the default set-and-forget view.
     expect(screen.queryByRole('heading',{name:'Compare a Linux test-file restore'})).toBeNull();
     fireEvent.click(screen.getByText('Advanced: backup progress, history, errors and restore checks'));
