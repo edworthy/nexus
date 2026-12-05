@@ -82,7 +82,7 @@ def probe_local_web_port(connect: Callable = socket.create_connection) -> str:
         connection.close()
 
 
-def sample(run: Callable = _run) -> dict:
+def sample(run: Callable = _run, probe: Callable = probe_local_web_port) -> dict:
     """Observe service prerequisites; never imply a configured backup repository."""
     installed = _package_status(run)
     observed = [_unit_status(unit, run) for unit in UNITS]
@@ -101,7 +101,7 @@ def sample(run: Callable = _run) -> dict:
         service_status = "unavailable"
     else:
         service_status = "not_found"
-    web = (probe_local_web_port() if service_status == "active" and installed == "installed"
+    web = (probe() if service_status == "active" and installed == "installed"
            else "not_checked")
     active = (True if service_status == "active" else
               False if service_status in ("inactive", "failed", "activating", "deactivating") else None)

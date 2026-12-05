@@ -6,6 +6,16 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Latest basic-first source increment
+
+Alpha3-38 adds one-time owner-authorised UrBackup client status and last-reported
+file/image backup timestamps using a dedicated status-only account. This is
+**implemented/unverified**, not proof of completed backups or restores. Client
+credentials are never stored by Nexus. See
+[Alpha3-38 scope and QA](ALPHA3_38_URBACKUP_CLIENT_STATUS.md).
+B011 real SMB-client/destination testing and B012/B013 actual backup/restore
+acceptance remain outstanding.
+
 ## Faster delivery: basic function first, detail second
 
 Build each section in two passes. First deliver one small, usable end-to-end path for a single supported setup. Then add broader platform support, options, automation and operational polish. This shortens feedback loops without weakening the existing B001–B041 acceptance gates: a basic slice stays **implemented / unverified** until its full gate passes.

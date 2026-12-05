@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   api, ApiError, confidence, capabilityLabel,
-  type ActivityRecord, type Capability, type Me, type UserRecord, type HostTelemetry, type NetworkLive, type NetworkHistory, type DiskInventory, type BackupTargets, type SmbServiceStatus, type InstalledBuild, type UrBackupStatus
+  type ActivityRecord, type Capability, type Me, type UserRecord, type HostTelemetry, type NetworkLive, type NetworkHistory, type DiskInventory, type BackupTargets, type SmbServiceStatus, type InstalledBuild, type UrBackupStatus, type UrBackupClientsReply
 } from './api';
 import { reviewObservedTarget } from './backupReview';
 import ServerSetup from './ServerSetup';
@@ -145,7 +145,12 @@ function Setup({ onComplete }: { onComplete: () => void }) {
 function Loading() { return <main className="auth-screen"><div className="loading"><span className="brand-mark"><Icon name="sparkles" size={28}/></span><h1>Connecting to Nexus…</h1><p>Checking the local HTTPS service</p></div></main>; }
 function Offline({ message }: { message: string }) { return <main className="auth-screen"><div className="setup-card tile"><div className="big-icon"><Icon name="alert" size={32}/></div><h1>Console unavailable.</h1><p>{message}</p><p className="small-muted">Check that <code>nexus-auth</code> is running locally and that the browser trusts this server's HTTPS certificate.</p><button className="btn btn-primary" onClick={()=>window.location.reload()}><Icon name="refresh"/> Retry connection</button></div></main>; }
 
-function UrBackupDiscoveryPanel() {
+function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
+  const [username,setUsername]=useState('');
+  const [password,setPassword]=useState('');
+  const [loadingClients,setLoadingClients]=useState(false);
+  const [clientStatus,setClientStatus]=useState<UrBackupClientsReply|null>(null);
+  const [clientError,setClientError]=useState<string|null>(null);
   const [report,setReport]=useState<UrBackupStatus|null>(null);
   const [error,setError]=useState(false);
   useEffect(()=>{
@@ -169,6 +174,35 @@ function UrBackupDiscoveryPanel() {
     }).catch(()=>{if(live){setReport(null);setError(true);}});
     return()=>{live=false;};
   },[]);
+  async function loadClients(e:FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if(!owner||loadingClients)return;
+    const oneTimePassword=password;
+    setPassword('');setClientStatus(null);setClientError(null);setLoadingClients(true);
+    try{
+      const observed=await api.urbackupClients(csrf,username,oneTimePassword);
+      if(observed?.api_version!=='v1'||observed.source!=='urbackup_authenticated_status_api'||
+         observed.scope!=='local_urbackup_status_only'||observed.data_simulated!==false||
+         observed.authenticated!==true||observed.credentials_stored!==false||
+         observed.client_ips_included!==false||observed.privileged_actions!==false||
+         observed.restore_verified!==false||!Array.isArray(observed.clients)||
+         observed.client_count!==observed.clients.length||observed.clients.length>128||
+         observed.clients.some(row=>!Number.isSafeInteger(row.id)||row.id<=0||typeof row.name!=='string'||
+           !['reported_ok','reported_not_ok','unknown'].includes(row.file_status)||
+           !['reported_ok','reported_not_ok','unknown'].includes(row.image_status))){
+        throw new Error('Unexpected UrBackup response');
+      }
+      setClientStatus(observed);
+    }catch(exc){
+      setClientError(exc instanceof ApiError&&exc.code==='urbackup_login_denied'?
+        'UrBackup rejected these credentials or status permissions.':
+        'Client status unavailable. Check local UrBackup service and status-only account access.');
+    }finally{setLoadingClients(false);}
+  }
+  const backupTime=(epoch:number|null)=>
+    typeof epoch==='number'&&epoch>0?new Date(epoch*1000).toLocaleString('en-GB'):'Never reported';
+  const backupState=(state:string)=>
+    state==='reported_ok'?'Reported OK':state==='reported_not_ok'?'Reported not OK':'Unknown';
   const packageLabel=report?.package_status==='installed'?'Installed (observed)':
     report?.package_status==='not_installed'?'Not installed':'Unavailable';
   const serviceLabel=report?.service_status==='active'?'Running (observed)':
@@ -176,7 +210,7 @@ function UrBackupDiscoveryPanel() {
     report?.service_status==='not_found'?'Not found':
     report?.service_status==='failed'?'Failed':'Unavailable or not verified';
   return <Tile><div className="tile-title"><span><Icon name="backup"/> UrBackup server detection</span><span className="tag">B012 · Read-only</span></div>
-    <p className="small-muted">Local Debian package and systemd observations only. No backup configuration, clients or completed restores have been verified.</p>
+    <p className="small-muted">Local Debian package and systemd observations only. No backups or restores have been independently verified.</p>
     {error?<ErrorMessage message="UrBackup status unavailable; no installed or running service is inferred."/>:
       !report?<p>Checking local UrBackup service…</p>:
       <div className="settings-grid">
@@ -187,14 +221,33 @@ function UrBackupDiscoveryPanel() {
       </div>}
     <p className="small-muted">Port 55414 is probed only on the Nexus server itself. Another process could own that port, and this check does not identify UrBackup or read client data.</p>
     <p className="small-muted">Even if a service is running, it does not establish a usable backup repository, client backups, access control or restore capability. Nexus has not modified or started UrBackup.</p>
+    {owner?<div className="backup-review">
+      <h3>Read client status once</h3>
+      <p className="small-muted">Use a dedicated UrBackup account with only the status permission. Nexus sends the login only to the server's localhost interface. Credentials are not saved and this view does not refresh automatically.</p>
+      <form className="field-form narrow-form" onSubmit={e=>void loadClients(e)}>
+        <label htmlFor="urbackup-username">UrBackup status account</label>
+        <input id="urbackup-username" autoComplete="off" required maxLength={64} value={username} onChange={e=>setUsername(e.target.value)}/>
+        <label htmlFor="urbackup-password">UrBackup password (one-time)</label>
+        <input id="urbackup-password" type="password" autoComplete="off" required value={password} onChange={e=>setPassword(e.target.value)}/>
+        <button type="submit" className="btn btn-primary" disabled={loadingClients||!password}>{loadingClients?'Reading status…':'Read backup client status'}</button>
+      </form>
+      {clientError&&<ErrorMessage message={clientError}/>}
+      {clientStatus&&<div aria-live="polite"><p><strong>{clientStatus.client_count} UrBackup clients reported</strong> · Last checked {new Date(clientStatus.observed_epoch*1000).toLocaleString('en-GB')}</p>
+        {clientStatus.clients.length?<div className="activity-list" aria-label="UrBackup client status observations">{clientStatus.clients.map(client=><div className="activity-row" key={client.id}>
+          <div><strong>{client.name}</strong><small>{client.online===true?'Online':client.online===false?'Offline':'Connectivity unknown'} · File: {backupState(client.file_status)} · Image: {backupState(client.image_status)}</small>
+            <small>Last file: {backupTime(client.last_file_backup_epoch)} · Last image: {backupTime(client.last_image_backup_epoch)}</small></div>
+        </div>)}</div>:<p className="small-muted">No clients were returned for this account.</p>}
+        <p className="small-muted">These are status values reported by UrBackup, not independent verification of file integrity or restorability.</p>
+      </div>}
+    </div>:<p className="small-muted">Only a Nexus owner can request a one-time authenticated UrBackup client list.</p>}
   </Tile>;
 }
 
-function ModulePage({ id, cap }: { id: string; cap?: Capability }) {
+function ModulePage({ id, cap, owner, csrf }: { id: string; cap?: Capability; owner:boolean; csrf:string }) {
   const content = MODULE_COPY[id];
   if (!content) return null;
   return <div className="content-stack"><Tile className="module-hero"><div className="module-hero-top"><span className="eyebrow">MODULE · {content.milestone}</span><Status cap={cap}/></div><h2>{content.title}</h2><p>{content.summary}</p><div className="notice"><Icon name="alert" size={20}/><div><strong>Live integration is not available in this build.</strong><br/>This screen never substitutes demo figures for actual host or backup status. {cap?.state === 'detected_unverified' ? 'The Recovery service responds, but no restore has been validated.' : 'The provider has not been integrated.'}</div></div></Tile>
-    {id==='backup'&&<UrBackupDiscoveryPanel/>}
+    {id==='backup'&&<UrBackupDiscoveryPanel owner={owner} csrf={csrf}/>} 
     <Tile><div className="tile-title"><span><Icon name="sparkles"/> Planned capabilities</span><span className="tag">Roadmap {content.milestone}</span></div><div className="feature-list">{content.details.map(x=><div key={x}><span className="empty-circle"/>{x}<span className="feature-qualifier">Planned</span></div>)}</div></Tile></div>;
 }
 function percentage(value: number | null | undefined, status: string): string {
@@ -929,7 +982,7 @@ export default function App(){
     })}</nav></header>
     <div className="workspace"><div className="console-toolbar"><button className="btn btn-light btn-small" disabled={refreshing} onClick={()=>{void refresh();liveRefresh.current();buildRefresh.current();}}><Icon name="refresh" size={15}/><span>{refreshing?'Checking…':'Refresh'}</span></button><span><Icon name="lock" size={13}/> Nexus console</span></div>
       <main id="main-content" tabIndex={-1} className="main-content"><header className="topbar"><div className="topbar-text"><span className="eyebrow">NEXUS CONSOLE / {page==='overview'?'DASHBOARD':current.group}</span><h1>{current.name}</h1>{page==='overview'&&<p>Everything at home. All in one place.</p>}</div><span className="last-checked"><Icon name="clock" size={14}/> Last checked {timeLabel(checked)}</span></header>
-        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} disks={disks} diskError={disksError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError}/>:page==='shares'?<SharedFoldersPage smb={smbStatus} error={smbStatusError} targets={backupTargets} targetsError={backupTargetsError} onOpenStorage={()=>setPage('storage')}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='server-setup'?<ServerSetup me={session} targets={backupTargets} onDashboard={()=>setPage('overview')}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap}/></>}
+        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} disks={disks} diskError={disksError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError}/>:page==='shares'?<SharedFoldersPage smb={smbStatus} error={smbStatusError} targets={backupTargets} targetsError={backupTargetsError} onOpenStorage={()=>setPage('storage')}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='server-setup'?<ServerSetup me={session} targets={backupTargets} onDashboard={()=>setPage('overview')}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap} owner={session.role==='owner'} csrf={session.csrf}/></>}
       </main><footer className="footer"><span><Icon name="shield" size={15}/> Project Nexus · Local console · No sample data presented as live</span><span>Installed {buildLabel(installedBuild)} · Connection {checked?'checked':'unverified'}</span></footer>
     </div>
   </div>;

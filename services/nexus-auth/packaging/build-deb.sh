@@ -16,6 +16,12 @@ chmod 0755 "$TMP" "$TMP/etc/nexus-auth"
 install -m 0644 "$ROOT/src/nexus_auth.py" "$TMP/usr/lib/nexus-auth/nexus_auth.py"
 install -m 0644 "$ROOT/src/nexus_lan.py" "$TMP/usr/lib/nexus-auth/nexus_lan.py"
 install -m 0644 "$ROOT/src/nexus_build_info.py" "$TMP/usr/lib/nexus-auth/nexus_build_info.py"
+install -m 0644 "$ROOT/src/nexus_urbackup_clients.py" "$TMP/usr/lib/nexus-auth/nexus_urbackup_clients.py"
+cat > "$TMP/usr/bin/nexus-urbackup-clients" <<'SH'
+#!/bin/sh
+exec /usr/bin/python3 -I /usr/lib/nexus-auth/nexus_urbackup_clients.py "$@"
+SH
+chmod 0755 "$TMP/usr/bin/nexus-urbackup-clients"
 install -m 0755 "$ROOT/src/nexus_auth_setup.py" "$TMP/usr/bin/nexus-auth-setup"
 cat > "$TMP/DEBIAN/control" <<EOF
 Package: nexus-auth

@@ -64,6 +64,12 @@ class PackageTests(unittest.TestCase):
         self.assertNotIn('auth.sqlite3', self.data)
         self.assertNotIn('bootstrap.token', self.data)
         self.assertIn('usr/bin/nexus-auth-setup', self.data)
+        self.assertIn('usr/lib/nexus-auth/nexus_urbackup_clients.py', self.data)
+        self.assertIn('usr/bin/nexus-urbackup-clients', self.data)
+        self.assertEqual(self.data['usr/bin/nexus-urbackup-clients'][0].mode & 0o777,0o755)
+        script=self.data['usr/bin/nexus-urbackup-clients'][1].decode()
+        self.assertIn('python3 -I /usr/lib/nexus-auth/nexus_urbackup_clients.py',script)
+        self.assertNotIn('password=',script)
 
     def test_maintainer_scripts_never_start_on_install(self):
         scripts = {s:self.ctrl[s][1].decode() for s in ('postinst','prerm','postrm')}
