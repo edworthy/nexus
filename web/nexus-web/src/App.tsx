@@ -253,11 +253,11 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
           Linux backups
         </button>
       </div>
-      <BackupPolicyWizard key={clientPlatform}
+      <BackupPolicyWizard key={`backup-policy-${clientPlatform}`}
         client={clientStatus?.clients.find(c=>String(c.id)===selectedClientId)??null}
         platform={clientPlatform} server={report} csrf={csrf}
         observedEpoch={clientStatus?.observed_epoch??null}/>
-      <WindowsFirstBackup key={clientPlatform} platform={clientPlatform}
+      <WindowsFirstBackup key={`first-backup-${clientPlatform}`} platform={clientPlatform}
         clients={clientStatus} server={report} csrf={csrf}
         selectedClientId={selectedClientId} onSelectClient={setSelectedClientId}/>
     </div>:<p className="small-muted">Only a Nexus owner can request a one-time authenticated UrBackup client list.</p>}
