@@ -1,6 +1,6 @@
 """Alpha3-56: copy an operator-downloaded recovery file without overwriting.
 
-This intentionally does NOT call urbackupclientctl restore-start, parse ZIP
+This intentionally does NOT invoke client-side restore commands, parse ZIP
 archives, access backup repositories or alter existing client files. Source
 origin and backup/version authenticity are not verified; the operator must
 retrieve the chosen file from the authenticated UrBackup interface first.
