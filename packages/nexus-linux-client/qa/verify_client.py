@@ -18,6 +18,8 @@ REQUIRED = {
     "usr/share/applications/org.nexus.LinuxClient.tray.desktop",
     "usr/lib/nexus-linux-client/client_gui.py",
     "usr/lib/nexus-linux-client/classic-glass.css",
+    "usr/lib/nexus-linux-client/VERSION",
+    "usr/lib/nexus-linux-client/client_presentation.py",
     "usr/lib/nexus-linux-client/add_folder.py",
     "usr/lib/nexus-linux-client/pair_server.py",
     "usr/bin/nexus-linux-client",
