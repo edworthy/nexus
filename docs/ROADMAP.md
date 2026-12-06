@@ -6,6 +6,28 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Linux Client 0.1.0-6 — Guided Classic Glass pages
+
+**Source implemented, full build and live GUI acceptance pending.** The
+standalone GTK4 backup client replaces its long single-page form with
+**Connect**, **Folders**, and **Companion** navigation. The status tile
+remains above the sections and uses explicitly qualified UrBackup-reported
+connection badges. An unknown/failed probe never leaves an old green
+connection state on screen.
+
+The client header shows the version from its own DEB package. A tested
+package audit checks the embedded version matches the Debian control
+metadata and that the CSS and read-only presenter are shipped. Existing
+single-operation PolicyKit approval rules, no-auto-retry pairing and
+folder selection restrictions remain unchanged. Linux Client package
+`0.1.0-6`; Suite/Web versions remain unchanged.
+
+**Required acceptance:** headless presentation/navigation tests, full
+byte-identical client and Suite DEB rebuild, install/upgrade on a Linux
+desktop, keyboard navigation and window-resize checks, connected/offline
+UrBackup cases and independent backup/restore evidence before claiming
+protection.
+
 ## Linux Client Classic Glass visual refresh (0.1.0-5)
 
 **Source implemented, graphical installation testing pending.** The standalone
