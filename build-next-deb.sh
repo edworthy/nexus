@@ -53,6 +53,9 @@ python3 -m unittest discover -s packages/nexus-suite/tests -p 'test_alpha3_46_re
 python3 -m unittest discover -s packages/nexus-suite/tests -p 'test_alpha3_48_linux_integration.py' -q
 python3 -m unittest discover -s packages/nexus-suite/tests -p 'test_alpha3_50_backup_console.py' -q
 
+# Alpha3-51: headless GTK4 client safety and packaging source checks.
+python3 -m unittest discover -s packages/nexus-linux-client/tests -p 'test_*.py' -q
+
 # Keep the duplicate-source and asset-regex guard in --fast mode too.
 python3 -m unittest discover -s services/nexus-auth/tests -p 'test_source_integrity.py' -q
 
@@ -111,6 +114,17 @@ fi
 printf '[3/4] Building one audited Nexus Suite Debian package...\n'
 bash packages/nexus-suite/build-deb.sh "$OUT"
 
+# Standalone Linux endpoint GUI: do not add GTK/PolicyKit dependencies to
+# the headless Nexus server package. Only build, never install, this DEB.
+printf 'Building standalone Nexus Linux Client DEB...\n'
+bash packages/nexus-linux-client/build-deb.sh "$ROOT/out/nexus-client"
+CLIENT_DEB="$ROOT/out/nexus-client/nexus-linux-client_${NEXUS_LINUX_CLIENT_VERSION}_all.deb"
+python3 packages/nexus-linux-client/qa/verify_client.py "$CLIENT_DEB"
+(
+  cd "$ROOT/out/nexus-client"
+  sha256sum -c "nexus-linux-client_${NEXUS_LINUX_CLIENT_VERSION}_all.deb.sha256"
+)
+
 printf '[4/4] Verifying archive policy and checksum...\n'
 python3 packages/nexus-suite/qa/verify_suite.py "$DEB" >/dev/null
 (
@@ -127,6 +141,9 @@ VERIFY_DIR="$(mktemp -d)"
 trap 'rm -rf "$VERIFY_DIR"' EXIT
 bash packages/nexus-suite/build-deb.sh "$VERIFY_DIR"
 cmp -- "$DEB" "$VERIFY_DIR/nexus-suite_${VERSION}_all.deb"
+# Rebuild the standalone Linux endpoint package independently, too.
+bash packages/nexus-linux-client/build-deb.sh "$VERIFY_DIR"
+cmp -- "$CLIENT_DEB" "$VERIFY_DIR/nexus-linux-client_${NEXUS_LINUX_CLIENT_VERSION}_all.deb"
 printf 'Independent DEB rebuild: identical bytes\n'
 fi
 
