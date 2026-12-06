@@ -505,3 +505,38 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 @media(max-width:1000px) { .smb-summary-grid { grid-template-columns:1fr 1.2fr; }.smb-steps { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 @media(max-width:700px) { .smb-summary-grid { grid-template-columns:1fr; }.smb-plan-form { grid-template-columns:repeat(2,minmax(0,1fr)); }.smb-steps { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:420px) { .smb-plan-form,.smb-steps { grid-template-columns:1fr; }.smb-plan-form>.btn { grid-column:auto; justify-self:stretch; }.smb-page .section-top { align-items:flex-start; flex-direction:column; } }
+
+
+/* Alpha3-50: a fresh console session and the unauthenticated gateway
+   default to dark. The existing toggle still provides an explicit light
+   console mode without inventing a server-side preference. */
+:root {color-scheme:dark;background:#0b1724;color:#eaf5ff}
+.shell.theme-dark{color-scheme:dark}
+.shell:not(.theme-dark){color-scheme:light}
+.auth-screen{
+  background:radial-gradient(circle at 90% 8%,#1b405d,transparent 45%),
+    linear-gradient(120deg,#0b1724,#142b40);
+  color:#eef6fd;
+}
+.auth-shell{background:#152c40;box-shadow:0 30px 90px #0008}
+.auth-form-col{background:#152c40}
+.auth-brand{color:#eaf5ff}
+.auth-brand small{color:#a5c9e4}
+.auth-title>p,.auth-foot,.loading p{color:#b5c9d9}
+.auth-title h1{color:#f3f9ff}
+.login-form label{color:#d5e7f5}
+.login-form input{background:#10283b;border-color:#375671;color:#f1f8ff}
+.setup-card{background:#172f43!important;color:#f0f8ff;border:1px solid #36536a}
+.setup-card>p{color:#c0d5e5}
+.setup-card code{background:#223f57;color:#c5e8ff}
+.big-icon{background:#294e69;color:#a8dcff}
+
+/* B016: checkbox size and form controls remain legible inside dark policy form. */
+.backup-review .field-form input[type="checkbox"]{
+  width:auto;min-width:17px;min-height:17px;margin:0 9px 0 0;
+  vertical-align:middle;accent-color:var(--accent,#76bff4);
+}
+.backup-review .field-form select{
+  background:var(--input);color:var(--ink);border:1px solid var(--border);
+  border-radius:8px;min-height:41px;padding:8px 11px;
+}

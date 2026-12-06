@@ -6,6 +6,34 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Alpha3-50 — console-first backup setup and dark default
+
+Glass now defaults to **dark mode** (including initial login/setup), with
+light mode still selectable. The owner gets a simple **Set up automatic
+backups** form to select an observed client, choose files or a supported
+Windows C: image, select a safe scheduling profile and confirm one
+per-client policy save. Auth checks owner+CSRF, fresh client identity,
+restricted provider permissions, fixed localhost, a bounded settings
+allowlist, cooldown and server readback; no general settings, backup
+destination, users, client files or raw settings can be modified.
+
+**Critical distinction:** server schedule readback is not proof that
+source paths, actual automatic jobs, global Windows image availability,
+repository safety or independent restores work. Linux UrBackup
+**cannot perform image backups**. See
+[Alpha3-50 console setup scope and QA](ALPHA3_50_CONSOLE_BACKUP_SETUP.md).
+
+### Next: Nexus local Linux GUI/helper for genuine one-click setup
+
+Develop a **locally installed graphical client helper** (GTK4 on
+Debian/Ubuntu first), with a guided folder picker, locally approved
+privileged UrBackup folder changes, secure server pairing, effective
+backup scope and schedule status. Pair this with console-driven
+policy/retention and a proof-of-restore status. The helper must never
+run arbitrary shell commands received from the server. Separately
+prototype/test Linux whole-system recovery (ReaR or a validated
+alternative), because UrBackup Linux image backups are unsupported.
+
 ## Alpha3-49 — Easy Linux backups: set up once, UrBackup schedules later
 
 Simplify Alpha3-48's Linux workflow to a three-stage quick setup, a fixed
