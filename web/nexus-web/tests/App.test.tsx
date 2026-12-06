@@ -223,6 +223,61 @@ describe('B013 one-time progress and local restore check',()=>{
   });
 });
 describe('B013 owner-confirmed full-file backup start',()=>{
+  it('offers an opt-in Back Up Now watch while never treating 100 percent as verified completion',async()=>{
+    loggedIn();
+    const now=Math.floor(Date.now()/1000);
+    vi.spyOn(api,'urbackupClients').mockResolvedValue({
+      ...urbackupClients,observed_epoch:now,client_count:1,
+      clients:[{id:10,name:'Windows Test PC',online:true,
+        last_file_backup_epoch:null,last_image_backup_epoch:null,
+        file_status:'unknown',image_status:'unknown'}]
+    });
+    const start=vi.spyOn(api,'urbackupStartFile').mockResolvedValue({
+      api_version:'v1',source:'urbackup_start_backup_api',
+      scope:'one_client_full_file_only',data_simulated:false,
+      client_id:10,client_name:'Windows Test PC',requested_type:'full_file',
+      request_state:'accepted_unverified',backup_completed:false,
+      restore_verified:false,credentials_stored:false,note:'Request only'
+    });
+    const progress=vi.spyOn(api,'urbackupFileProgress').mockResolvedValue({
+      api_version:'v1',source:'urbackup_authenticated_progress_api',
+      scope:'selected_client_file_actions_only',data_simulated:false,
+      client_id:10,client_name:'Windows Test PC',observed_epoch:now,
+      progress_state:'active_file_actions',
+      actions:[{action_id:8,kind:'full_file',percent:100}],
+      backup_completed:false,restore_verified:false,credentials_stored:false,note:'Provider snapshot'
+    });
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    expect(screen.getByRole('button',{name:'Back Up Now'})).toBeTruthy();
+    fireEvent.change(await screen.findByLabelText('UrBackup status account'),
+      {target:{value:'observer'}});
+    fireEvent.change(screen.getByLabelText('UrBackup password (one-time)'),
+      {target:{value:'status-secret'}});
+    fireEvent.click(screen.getByRole('button',{name:'Read backup client status'}));
+    await screen.findByRole('option',{name:'Windows Test PC'});
+    fireEvent.change(screen.getByLabelText('Choose your Windows test computer (operator selected)'),
+      {target:{value:'10'}});
+    fireEvent.change(screen.getByLabelText('UrBackup backup-start account'),
+      {target:{value:'backupoperator'}});
+    fireEvent.change(screen.getByLabelText('Backup-start password (one-time)'),
+      {target:{value:'monitor-secret'}});
+    fireEvent.change(screen.getByLabelText('Type START WINDOWS FILE BACKUP to confirm'),
+      {target:{value:'START WINDOWS FILE BACKUP'}});
+    fireEvent.click(screen.getByLabelText(/Watch live progress for three minutes/));
+    fireEvent.click(screen.getByRole('button',{name:'Request full file backup'}));
+    expect(await screen.findByText(/UrBackup accepted the full-file backup request/)).toBeTruthy();
+    const live=await screen.findByRole('region',{name:'Live backup monitoring'});
+    expect(await within(live).findByText('Progress reported: 100.0%')).toBeTruthy();
+    expect(within(live).getByText(/Backup integrity independently verified: No/)).toBeTruthy();
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(progress).toHaveBeenCalledWith('test-csrf','backupoperator','monitor-secret',10,'Windows Test PC');
+    fireEvent.click(within(live).getByRole('button',{name:'Stop watching (backup continues)'}));
+    expect(within(live).getByText(/Monitoring stopped/)).toBeTruthy();
+    expect(start).toHaveBeenCalledTimes(1);
+    expect((screen.getByLabelText('Backup-start password (one-time)') as HTMLInputElement).value).toBe('');
+  });
+
   it('requires explicit confirmation and never calls a backup completed',async()=>{
     loggedIn();
     const now=Math.floor(Date.now()/1000);
