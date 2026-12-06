@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <action id="org.nexus.linux-client.pair-server">
+    <description>Pair the UrBackup Linux client to a chosen Nexus server</description>
+    <message>Administrator authorisation is required to configure a local UrBackup Internet client connection</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/nexus-linux-client/pair_server.py</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">--pair</annotate>
+  </action>
+</policyconfig>

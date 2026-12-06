@@ -1,54 +1,72 @@
-# Nexus Linux Client (Alpha3-51)
+# Nexus Linux Client (Alpha3-52)
 
-Standalone **desktop endpoint package**, not part of the headless Nexus
-server. Requires Debian 13 or Ubuntu with GTK 4.10+, PyGObject and a
-PolicyKit authentication agent. Does **not** install UrBackup itself.
+Standalone GTK4 desktop endpoint package for Debian 13 / Ubuntu; it is **not**
+installed on the headless Nexus server. The official UrBackup Linux client
+must already be installed and running. Nexus does not install UrBackup.
 
-## First use on the computer to protect
+## Use the GUI
 
-Install the supported UrBackup Linux client first and follow the official
-snapshot-mechanism guidance. Install the Nexus Client DEB on the **client
-computer** through the graphical software installer, or:
+1. Install the updated client package on the computer to protect:
+       sudo apt install ./nexus-linux-client_0.1.0-2_all.deb
+2. Start **Nexus Linux Client** from the applications menu.
+3. In the **UrBackup web administration** console on the Nexus server, choose
+   Status > Add new client > Internet client. Copy the exact client name
+   and generated authentication key. Use the Nexus server hostname or IPv4
+   and UrBackup's Internet-client TCP port **55415** (or a custom configured
+   Internet-client port). **55414 is the web interface port**, not pairing.
+4. Enter those fields in Nexus Linux Client. Confirm that you checked them,
+   then click **Connect this computer**. A local PolicyKit administrator
+   prompt authorises the single UrBackup setting change. The key is cleared
+   from the GUI input immediately.
+5. Click **Refresh** and inspect UrBackup's reported connection status.
+   A submitted configuration is not a confirmed connection, backup or restore.
+6. Choose a non-hidden subfolder of your home and approve its addition.
+   The GUI reads the local UrBackup folder list without claiming a backup.
 
-    sudo apt install ./nexus-linux-client_0.1.0-1_all.deb
+An already connected or configured server is **never silently replaced**.
+An empty server list with internet_connected=true is not enough to claim the
+client has no connection. Failures and unknown outcomes are not automatically
+retried.
 
-Open **Nexus Linux Client** in the applications menu, click **Choose folder…**
-and select a non-hidden home directory such as Documents. Review the path,
-tick **I authorise…**, and click **Add folder to UrBackup**. Authenticate the
-one action through the desktop PolicyKit dialog. No terminal is required
-for routine folder additions.
+## Security and limitations
 
-The window detects a root-owned UrBackup CLI, reads local status and the
-configured folder table. It explicitly reports when no server was found
-(servers: []), the client is absent, or a folder readback was inconclusive.
+The GUI runs without root. Pairing uses a separate fixed PolicyKit helper
+which only accepts an allowlisted server, port, client name and auth key from
+standard input, not from the pkexec command line. It verifies the client state
+before invoking the local official UrBackup CLI with these settings:
+internet_mode_enabled, internet_server, internet_server_port, computername,
+internet_authkey. No arbitrary shell, remote command, service restart,
+default config file edit or remote client installation.
 
-## Important limits
+The helper never logs or echoes the auth key. The **upstream UrBackup CLI**
+temporarily includes it in its own set-settings process arguments, and the
+UrBackup client may persist it to maintain the connection. This is an
+upstream-interface limitation. Treat the generated key as a credential and
+do not use a Nexus login password. A future hardened interface should avoid
+exposure in child argv entirely.
 
-This build does not install UrBackup, connect to a server, run a backup, or
-verify server configuration, backup capacity, successful jobs, or restores.
-Its file picker only allows a normal non-hidden subfolder of the user's
-home. Removable media, entire-home and system paths are excluded for now.
-A listed folder means **only** that the local client reported that folder.
+UrBackup Internet mode has its own authenticated encrypted transport. A
+client-reported Internet connection is still not independent verification
+of server identity, backup repository, effective policies, completed jobs or
+restored files. Review the server hostname and key in the genuine UrBackup
+administration console. Do not expose the Internet port beyond a trusted
+network without appropriate protection.
 
-## Building and testing
+System paths, entire-home and hidden folders, symlinks and replacement of an
+existing paired server are excluded from this first release. Filesystem
+races, desktop accessibility and different client versions require testing.
 
-From the repository root:
+## Development
+
+From the Nexus repository root:
 
     python3 -m unittest discover -s packages/nexus-linux-client/tests -v
     bash packages/nexus-linux-client/build-deb.sh out/nexus-client
-    python3 packages/nexus-linux-client/qa/verify_client.py out/nexus-client/nexus-linux-client_0.1.0-1_all.deb
+    python3 packages/nexus-linux-client/qa/verify_client.py out/nexus-client/nexus-linux-client_0.1.0-2_all.deb
 
-Unit tests do not require GTK4, UrBackup or root. GUI and true backup tests
-must run on disposable Debian/Ubuntu desktops with a real UrBackup client.
+Headless tests require no root, UrBackup or GTK installation.
+Disposable Debian/Ubuntu desktop and actual connection tests remain required.
 
-## Security model
-
-The GUI runs unprivileged. The only privileged operation is a fixed
-root-owned helper invoked by pkexec after explicit local consent. PolicyKit
-requires administrator authentication for every invocation. Helper accepts
-only --path <absolute-directory>, checks the caller's home with PKEXEC_UID,
-disallows hidden/symlinked paths, and invokes a known root-owned CLI without
-a shell or network commands. Credentials are never stored by Nexus.
-
-Path replacement/race hardening and multi-user/home-layout acceptance are
-outstanding; this is not a general filesystem confinement sandbox.
+References:
+- https://www.urbackup.org/administration_manual.html
+- https://www.urbackup.org/faq.html

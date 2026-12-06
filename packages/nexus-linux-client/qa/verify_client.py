@@ -9,11 +9,14 @@ import xml.etree.ElementTree as ET
 
 REQUIRED = {
     "usr/lib/nexus-linux-client/client_core.py",
+    "usr/lib/nexus-linux-client/client_pair.py",
     "usr/lib/nexus-linux-client/client_gui.py",
     "usr/lib/nexus-linux-client/add_folder.py",
+    "usr/lib/nexus-linux-client/pair_server.py",
     "usr/bin/nexus-linux-client",
     "usr/share/applications/org.nexus.LinuxClient.desktop",
     "usr/share/polkit-1/actions/org.nexus.linux-client.policy",
+    "usr/share/polkit-1/actions/org.nexus.linux-client.pair.policy",
 }
 
 
@@ -42,7 +45,7 @@ def verify(deb: Path) -> None:
             raise ValueError("Unexpected setuid/setgid file: " + name)
         if item.isfile() and item.mode & 0o022:
             raise ValueError("Writable package member: " + name)
-    for filename in ("usr/lib/nexus-linux-client/add_folder.py", "usr/bin/nexus-linux-client"):
+    for filename in ("usr/lib/nexus-linux-client/add_folder.py", "usr/lib/nexus-linux-client/pair_server.py", "usr/bin/nexus-linux-client"):
         if entries[filename].mode & 0o111 != 0o111:
             raise ValueError("Missing executable mode: " + filename)
     xml_item = archive.extractfile(entries["usr/share/polkit-1/actions/org.nexus.linux-client.policy"])
@@ -59,7 +62,22 @@ def verify(deb: Path) -> None:
         raise ValueError("Policy not scoped to installed helper")
     if annotations.get("org.freedesktop.policykit.exec.argv1") != "--path":
         raise ValueError("Policy not scoped to folder-add operation")
-    print("Nexus Client package audit passed: local GTK4 UI + bounded authenticated helper")
+    pairing = archive.extractfile(entries["usr/share/polkit-1/actions/org.nexus.linux-client.pair.policy"])
+    if pairing is None:
+        raise ValueError("Cannot read pairing policy")
+    pairing_action = ET.fromstring(pairing.read()).find("./action[@id='org.nexus.linux-client.pair-server']")
+    if pairing_action is None:
+        raise ValueError("Missing pairing policy")
+    if (pairing_action.findtext("./defaults/allow_active") != "auth_admin" or
+            pairing_action.findtext("./defaults/allow_any") != "no" or
+            pairing_action.findtext("./defaults/allow_inactive") != "no"):
+        raise ValueError("Pairing requires local admin authorisation")
+    pairing_annotations = {a.get("key"): a.text for a in pairing_action.findall("annotate")}
+    if pairing_annotations.get("org.freedesktop.policykit.exec.path") != "/usr/lib/nexus-linux-client/pair_server.py":
+        raise ValueError("Pairing policy not scoped to the local helper")
+    if pairing_annotations.get("org.freedesktop.policykit.exec.argv1") != "--pair":
+        raise ValueError("Pairing policy does not match the fixed operation")
+    print("Nexus Client package audit passed: GTK4 + bounded folder/pairing PolicyKit helpers")
 
 
 def main() -> None:
