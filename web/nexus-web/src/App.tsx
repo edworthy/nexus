@@ -342,6 +342,13 @@ function ModulePage({ id, cap, owner, csrf }: { id: string; cap?: Capability; ow
   const content = MODULE_COPY[id];
   if (!content) return null;
   return <div className="content-stack"><Tile className="module-hero"><div className="module-hero-top"><span className="eyebrow">MODULE · {content.milestone}</span><Status cap={cap}/></div><h2>{content.title}</h2><p>{content.summary}</p><div className="notice"><Icon name="alert" size={20}/><div><strong>{id==='backup'?'UrBackup status and owner-confirmed backup requests are available.':'Live integration is not available in this build.'}</strong><br/>This screen never substitutes demo figures for actual host or backup status. {id==='backup'?'Status requires a one-time owner login; completion and restore verification remain separate acceptance steps.':cap?.state === 'detected_unverified' ? 'The Recovery service responds, but no restore has been validated.' : 'The provider has not been integrated.'}</div></div></Tile>
+    {id==='backup'&&<Tile className="backup-review"><div className="content-stack">
+      <h3>Add a computer to Nexus</h3>
+      <p className="small-muted">Start here: detect an installed UrBackup client on your trusted LAN, select the observed computer, then configure its folders and schedule. Remote clients use approved pairing instead.</p>
+      <button type="button" className="btn btn-primary" onClick={()=>{
+        document.querySelector('[aria-label="Add computer to Nexus"]')?.scrollIntoView?.({behavior:'smooth',block:'start'});
+      }}>Add computer <Icon name="arrow"/></button>
+    </div></Tile>}
     {id==='backup'&&<UrBackupDiscoveryPanel owner={owner} csrf={csrf}/>} 
     <Tile><div className="tile-title"><span><Icon name="sparkles"/> Planned capabilities</span><span className="tag">Roadmap {content.milestone}</span></div><div className="feature-list">{content.details.map(x=><div key={x}><span className="empty-circle"/>{x}<span className="feature-qualifier">Planned</span></div>)}</div></Tile></div>;
 }
