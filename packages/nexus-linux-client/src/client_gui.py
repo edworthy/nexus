@@ -35,11 +35,28 @@ def label(text: str, *, muted: bool = False) -> Gtk.Label:
     return item
 
 
+def workflow_card(title: str, *, step: int | None = None) -> Gtk.Box:
+    """Visual grouping only: all privileged actions stay in their existing handlers."""
+    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+    card.add_css_class("nx-card")
+    if step is not None:
+        heading = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        number = label(str(step))
+        number.add_css_class("nx-step")
+        heading.append(number)
+        name = label(title)
+        name.add_css_class("nx-section-title")
+        heading.append(name)
+        card.append(heading)
+    return card
+
+
 class ClientWindow(Gtk.ApplicationWindow):
     def __init__(self, app: Gtk.Application):
         super().__init__(application=app, title="Nexus Linux Client")
-        self.set_default_size(600, 640)
-        self.set_size_request(440, 480)
+        self.add_css_class("nx-window")
+        self.set_default_size(1020, 800)
+        self.set_size_request(440, 540)
         self.pending: str | None = None
         self.installed = False
         self.busy = False
@@ -47,133 +64,193 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.pair_attempted = False
         self.last_snapshot: ClientSnapshot | None = None
         self.last_observed_at: float = 0
+
         header = Gtk.HeaderBar()
+        header.add_css_class("nx-header")
+        brand = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        mark = Gtk.Image.new_from_icon_name("drive-harddisk-symbolic")
+        mark.set_pixel_size(22)
+        brand.append(mark)
+        brand_name = label("NEXUS  /  LINUX CLIENT")
+        brand_name.add_css_class("nx-brand")
+        brand.append(brand_name)
+        header.set_title_widget(brand)
         self.set_titlebar(header)
         self.refresh_button = Gtk.Button(label="Refresh")
+        self.refresh_button.set_tooltip_text("Read local UrBackup status again")
         self.refresh_button.connect("clicked", self.refresh)
         header.pack_end(self.refresh_button)
 
         scroller = Gtk.ScrolledWindow()
+        scroller.add_css_class("nx-scroller")
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         self.set_child(scroller)
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
-        content.set_margin_top(25)
+        content.add_css_class("nx-root")
+        content.set_margin_top(24)
         content.set_margin_bottom(28)
-        content.set_margin_start(28)
-        content.set_margin_end(28)
+        content.set_margin_start(24)
+        content.set_margin_end(24)
         scroller.set_child(content)
 
+        hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
         title = label("Protect your Linux files")
-        title.add_css_class("title-1")
-        content.append(title)
-        content.append(label("Choose a folder here, approve the change locally, then manage backup schedules in the Nexus console.", muted=True))
+        title.add_css_class("nx-hero-title")
+        hero.append(title)
+        hero.append(label(
+            "Choose a folder, approve it locally, then manage schedules in the Nexus console.",
+            muted=True))
+        content.append(hero)
 
+        status_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
+        status_card.add_css_class("nx-card")
+        status_card.add_css_class("nx-status-card")
         self.client_status = label("Detecting installed UrBackup client…")
-        self.client_status.add_css_class("heading")
-        content.append(self.client_status)
+        self.client_status.add_css_class("nx-status-title")
+        status_card.append(self.client_status)
+        self.connection_badge = label("Checking client connection")
+        self.connection_badge.add_css_class("nx-badge")
+        status_card.append(self.connection_badge)
         self.server_status = label("Checking server discovery…", muted=True)
-        content.append(self.server_status)
-        content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        status_card.append(self.server_status)
+        self.observation_status = label("Local status not yet checked", muted=True)
+        self.observation_status.add_css_class("nx-caption")
+        status_card.append(self.observation_status)
+        content.append(status_card)
 
-        pair_head = label("1 · Connect to the Nexus backup server")
-        pair_head.add_css_class("title-3")
-        content.append(pair_head)
-        content.append(label("On your Nexus server, open UrBackup → Status → Add new client → Internet client. Copy its client name and authentication key. This uses UrBackup TCP port 55415, not the web console port 55414.", muted=True))
-        content.append(label("Nexus server hostname or IPv4 address"))
-        self.pair_host = Gtk.Entry(placeholder_text="backup.home or 192.168.100.10")
-        content.append(self.pair_host)
-        content.append(label("UrBackup Internet client port"))
+        # FlowBox wraps into a single column on narrow GTK4 windows.
+        workflow = Gtk.FlowBox()
+        workflow.add_css_class("nx-workflow")
+        workflow.set_selection_mode(Gtk.SelectionMode.NONE)
+        workflow.set_min_children_per_line(1)
+        workflow.set_max_children_per_line(2)
+        workflow.set_row_spacing(16)
+        workflow.set_column_spacing(16)
+        content.append(workflow)
+        pairing = workflow_card("Connect to backup server", step=1)
+        pairing.set_size_request(360, -1)
+        workflow.append(pairing)
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        right.set_size_request(360, -1)
+        workflow.append(right)
+
+        pairing.append(label(
+            "On the Nexus server, open UrBackup → Status → Add new client → Internet client. "
+            "Copy the client name and generated key. Pairing uses TCP 55415, not the web port 55414.",
+            muted=True))
+        pairing.append(label("Nexus server hostname or IPv4 address"))
+        self.pair_host = Gtk.Entry(placeholder_text="nexus.home or 192.168.100.10")
+        pairing.append(self.pair_host)
+        pairing.append(label("UrBackup Internet client port"))
         self.pair_port = Gtk.Entry(text="55415")
-        content.append(self.pair_port)
-        content.append(label("Client name assigned on the server"))
-        self.pair_name = Gtk.Entry(placeholder_text="Copy from the UrBackup server")
-        content.append(self.pair_name)
-        content.append(label("Server-generated UrBackup client authentication key"))
+        pairing.append(self.pair_port)
+        pairing.append(label("Client name assigned on the server"))
+        self.pair_name = Gtk.Entry(placeholder_text="Exact name from UrBackup"))
+        pairing.append(self.pair_name)
+        pairing.append(label("Server-generated client authentication key"))
         self.pair_key = Gtk.PasswordEntry()
         self.pair_key.set_show_peek_icon(True)
-        content.append(self.pair_key)
+        pairing.append(self.pair_key)
         for entry in (self.pair_host, self.pair_port, self.pair_name, self.pair_key):
             entry.connect("changed", self._pair_changed)
-        self.pair_consent = Gtk.CheckButton(label="I verified the server address and client credentials in the Nexus UrBackup admin screen and approve this local pairing change.")
+        self.pair_consent = Gtk.CheckButton(label=
+            "I verified the server and credentials in UrBackup and approve local pairing.")
         self.pair_consent.connect("toggled", self._sync_pair_buttons)
-        content.append(self.pair_consent)
+        pairing.append(self.pair_consent)
         self.pair_button = Gtk.Button(label="Connect this computer")
         self.pair_button.add_css_class("suggested-action")
         self.pair_button.set_halign(Gtk.Align.START)
         self.pair_button.connect("clicked", self.pair_server)
-        content.append(self.pair_button)
-        self.pair_result = label("Connection will be checked using the installed UrBackup client. A saved setting alone is not a confirmed connection.", muted=True)
-        content.append(self.pair_result)
-        content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        pairing.append(self.pair_button)
+        self.pair_result = label(
+            "Connection is checked using the installed client. Saving settings does not prove a connection.",
+            muted=True)
+        pairing.append(self.pair_result)
 
-        choose_head = label("2 · Choose a folder")
-        choose_head.add_css_class("title-3")
-        content.append(choose_head)
-        content.append(label("For this first build, choose a normal, non-hidden folder inside your home directory. System paths and removable drives are not yet supported.", muted=True))
+        choosing = workflow_card("Choose a folder", step=2)
+        right.append(choosing)
+        choosing.append(label(
+            "Select an existing non-hidden folder inside your home directory. "
+            "System locations and removable drives are not supported yet.", muted=True))
         self.choose_button = Gtk.Button(label="Choose folder…")
-        self.choose_button.add_css_class("suggested-action")
         self.choose_button.set_halign(Gtk.Align.START)
         self.choose_button.connect("clicked", self.choose_folder)
-        content.append(self.choose_button)
+        choosing.append(self.choose_button)
         self.chosen = label("No folder selected", muted=True)
-        content.append(self.chosen)
+        self.chosen.add_css_class("nx-path")
+        choosing.append(self.chosen)
 
-        approval_head = label("3 · Approve on this computer")
-        approval_head.add_css_class("title-3")
-        content.append(approval_head)
-        self.approval = Gtk.CheckButton(label="I authorise adding this folder to this computer's UrBackup file-backup list.")
+        approval_card = workflow_card("Approve on this computer", step=3)
+        right.append(approval_card)
+        self.approval = Gtk.CheckButton(label=
+            "I authorise adding this folder to this computer's UrBackup file-backup list.")
         self.approval.connect("toggled", self.approval_changed)
-        content.append(self.approval)
+        approval_card.append(self.approval)
         self.add_button = Gtk.Button(label="Add folder to UrBackup")
         self.add_button.add_css_class("suggested-action")
         self.add_button.set_halign(Gtk.Align.START)
         self.add_button.connect("clicked", self.add_folder)
-        content.append(self.add_button)
-        self.result = label("A desktop administrator prompt will appear only when you approve a folder change.", muted=True)
-        content.append(self.result)
-        content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        approval_card.append(self.add_button)
+        self.result = label(
+            "A local administrator prompt appears only after you approve the change.",
+            muted=True)
+        approval_card.append(self.result)
 
-        folders_head = label("Current client backup folders")
-        folders_head.add_css_class("title-3")
-        content.append(folders_head)
-        self.folder_rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
-        content.append(self.folder_rows)
-        content.append(label("Folders in this list are client-reported, not proof of a completed backup or restore. If no server is discovered, pair it in a later step or use official UrBackup enrolment.", muted=True))
-        content.append(label("Client name in the Nexus UrBackup server"))
+        folders = workflow_card("Current client backup folders", step=4)
+        content.append(folders)
+        folders.append(label(
+            "Configured folders reported by the local UrBackup client. "
+            "A listed folder is NOT evidence of a completed backup or successful restore.",
+            muted=True))
+        self.folder_rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.folder_rows.add_css_class("nx-folder-list")
+        folders.append(self.folder_rows)
+        folders.append(label("Client name in the Nexus UrBackup server"))
         self.report_name = Gtk.Entry(placeholder_text="Exact name shown in the Nexus console")
-        content.append(self.report_name)
+        folders.append(self.report_name)
         self.report_button = Gtk.Button(label="Copy local folder report")
         self.report_button.set_halign(Gtk.Align.START)
         self.report_button.connect("clicked", self.copy_folder_report)
-        content.append(self.report_button)
-        self.report_status = label("Read-only local report for review in Computers & Backup. No credentials are included.", muted=True)
-        content.append(self.report_status)
+        folders.append(self.report_button)
+        self.report_status = label(
+            "Read-only report for Computers & Backup; no credentials are included.",
+            muted=True)
+        folders.append(self.report_status)
 
-        content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
-        companion_head = label("Nexus backup companion")
-        companion_head.add_css_class("title-3")
-        content.append(companion_head)
-        content.append(label("A separate tray indicator can show UrBackup connection state and open the Nexus console, backup settings or authenticated restore browser. It does not perform an unconfirmed backup or restore.", muted=True))
-        content.append(label("Nexus console HTTPS URL (no credentials)"))
+        companion = workflow_card("Nexus backup companion")
+        title_companion = label("Nexus backup companion")
+        title_companion.add_css_class("nx-section-title")
+        companion.append(title_companion)
+        content.append(companion)
+        companion.append(label(
+            "The optional tray shows observed connection state and opens the console "
+            "or authenticated restore browser. It cannot silently start or restore a backup.",
+            muted=True))
+        companion.append(label("Nexus console HTTPS URL (no credentials)"))
         self.console_url = Gtk.Entry(placeholder_text="https://nexus.home")
         self.console_url.set_text(read_console_url() or "")
-        content.append(self.console_url)
+        companion.append(self.console_url)
         self.console_save = Gtk.Button(label="Save console shortcut")
         self.console_save.set_halign(Gtk.Align.START)
         self.console_save.connect("clicked", self.save_console)
-        content.append(self.console_save)
+        companion.append(self.console_save)
         self.tray_launch = Gtk.Button(label="Start backup tray indicator")
         self.tray_launch.set_halign(Gtk.Align.START)
         self.tray_launch.connect("clicked", self.start_tray)
-        content.append(self.tray_launch)
+        companion.append(self.tray_launch)
         self.tray_autostart = Gtk.CheckButton(label="Start backup indicator when I sign in")
         self.tray_autostart.set_active(autostart_enabled())
         self.tray_autostart.connect("toggled", self.toggle_tray_autostart)
-        content.append(self.tray_autostart)
-        self.companion_status = label("On GNOME, an AppIndicator/KStatusNotifierItem-capable shell extension may be needed to display the tray icon.", muted=True)
-        content.append(self.companion_status)
-        content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
-        content.append(SafeRestorePanel())
+        companion.append(self.tray_autostart)
+        self.companion_status = label(
+            "GNOME may need an AppIndicator/KStatusNotifierItem shell extension to show the tray icon.",
+            muted=True)
+        companion.append(self.companion_status)
+
+        restore = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        restore.add_css_class("nx-card")
+        restore.append(SafeRestorePanel())
+        content.append(restore)
         self._sync_buttons()
         self.refresh()
 
@@ -338,6 +415,21 @@ class ClientWindow(Gtk.ApplicationWindow):
         else:
             message = "Could not read UrBackup status. Check the local service, then refresh."
         self.server_status.set_text(message)
+        # Show the source and freshness of the observation; never invent
+        # a successful backup, protected folder, or verified server identity.
+        self.connection_badge.remove_css_class("nx-badge-ok")
+        self.connection_badge.remove_css_class("nx-badge-warning")
+        if (snapshot.backend_readable and snapshot.connected_reported
+                and snapshot.reported_servers and snapshot.internet_status == "connected"):
+            self.connection_badge.set_text("UrBackup reports connected")
+            self.connection_badge.add_css_class("nx-badge-ok")
+        else:
+            self.connection_badge.set_text(
+                "Connection unverified" if snapshot.backend_readable
+                else "Client status unavailable")
+            self.connection_badge.add_css_class("nx-badge-warning")
+        self.observation_status.set_text(
+            "Last local check: " + time.strftime("%H:%M:%S", time.localtime(self.last_observed_at)))
         child = self.folder_rows.get_first_child()
         while child:
             following = child.get_next_sibling()
@@ -428,8 +520,19 @@ class ClientWindow(Gtk.ApplicationWindow):
 class ClientApplication(Gtk.Application):
     def __init__(self):
         super().__init__(application_id="org.nexus.LinuxClient")
+        self._theme_installed = False
 
     def do_activate(self):
+        if not self._theme_installed:
+            display = Gdk.Display.get_default()
+            if display is not None:
+                stylesheet = Path(__file__).with_name("nexus-theme.css")
+                if stylesheet.is_file():
+                    provider = Gtk.CssProvider()
+                    provider.load_from_path(str(stylesheet))
+                    Gtk.StyleContext.add_provider_for_display(
+                        display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+                    self._theme_installed = True
         settings = Gtk.Settings.get_default()
         if settings is not None:
             settings.set_property("gtk-application-prefer-dark-theme", True)
