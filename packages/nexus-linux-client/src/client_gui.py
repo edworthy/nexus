@@ -19,6 +19,7 @@ from client_core import ClientError, ClientSnapshot, probe, validate_folder
 from client_pair import PairError, validate_pair_request
 from folder_report import make_local_report
 from tray_config import ConfigError, read_console_url, save_console_url, autostart_enabled, set_autostart
+from restore_gui import SafeRestorePanel
 
 HELPER = "/usr/lib/nexus-linux-client/add_folder.py"
 PKEXEC = "/usr/bin/pkexec"
@@ -171,6 +172,8 @@ class ClientWindow(Gtk.ApplicationWindow):
         content.append(self.tray_autostart)
         self.companion_status = label("On GNOME, an AppIndicator/KStatusNotifierItem-capable shell extension may be needed to display the tray icon.", muted=True)
         content.append(self.companion_status)
+        content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        content.append(SafeRestorePanel())
         self._sync_buttons()
         self.refresh()
 
