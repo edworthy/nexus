@@ -527,6 +527,68 @@ class HTTPAuthentication(unittest.TestCase):
         finally:
             auth._urbackup_start_last[0] = old
 
+    def test_backup_version_listing_is_owner_scoped_csrf_and_metadata_only(self):
+        route = '/api/v1/private/backup/urbackup/versions'
+        payload = {'username':'browse-reader','password':'one-time-secret',
+                   'client_id':31,'client_name':'DebianLab'}
+        present = {'package_status':'installed','service_status':'active',
+                   'local_web_port':{'status':'reachable_unverified'}}
+        result = {
+            'api_version':'v1','source':'urbackup_authenticated_backups_api',
+            'scope':'one_selected_client_file_version_metadata',
+            'data_simulated':False,'authenticated':True,
+            'client_id':31,'client_name':'DebianLab','observed_epoch':1796560800,
+            'file_versions':[{'backup_id':101,'backuptime_epoch':1796560500,
+                              'kind':'full_file','size_bytes':10000,
+                              'archived':False,'delete_pending':False}],
+            'returned_count':1,'provider_record_count':1,
+            'limited_to_recent_50':False,'file_contents_included':False,
+            'credentials_stored':False,'backup_integrity_verified':False,
+            'download_available_verified':False,'restore_verified':False,
+            'privileged_actions':False,'note':'Unverified provider file version',
+        }
+        self.assertEqual(self.req('POST',route,payload)[0],401)
+        self.assertEqual(self.req('POST',route,payload,
+                                  cookie=self.owner)[0],403)
+        self.assertEqual(self.req('GET',route,cookie=self.owner)[0],404)
+        for invalid in ({**payload,'backupid':101},
+                        {**payload,'path':'/etc'},
+                        {**payload,'client_id':True},
+                        {**payload,'client_id':-1},
+                        {**payload,'client_name':''}):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(self.req('POST',route,invalid,
+                            cookie=self.owner,csrf=self.csrf)[0],400)
+        with patch.object(auth,'core_urbackup_status',return_value=None), \
+             patch.object(auth,'urbackup_file_versions') as lookup:
+            self.assertEqual(self.req('POST',route,payload,
+                cookie=self.owner,csrf=self.csrf)[0],503)
+            lookup.assert_not_called()
+        with patch.object(auth,'core_urbackup_status',return_value=present), \
+             patch.object(auth,'urbackup_file_versions',return_value=result) as lookup:
+            code,body,headers=self.req('POST',route,payload,
+                cookie=self.owner,csrf=self.csrf)
+            self.assertEqual(code,200)
+            self.assertEqual(headers.get('Cache-Control'),'no-store')
+            self.assertEqual(body['file_versions'][0]['backup_id'],101)
+            self.assertFalse(body['file_contents_included'])
+            self.assertFalse(body['restore_verified'])
+            self.assertNotIn('one-time-secret',json.dumps(body))
+            lookup.assert_called_once_with('browse-reader','one-time-secret',
+                                           31,'DebianLab')
+        with patch.object(auth,'core_urbackup_status',return_value=present), \
+             patch.object(auth,'urbackup_file_versions',
+                          side_effect=auth._ub_clients.ClientStatusError('unavailable')):
+            code,body,_=self.req('POST',route,payload,
+                cookie=self.owner,csrf=self.csrf)
+            self.assertEqual(code,503)
+            self.assertEqual(body['error'],'urbackup_versions_unavailable')
+        with patch.object(auth,'core_urbackup_status',return_value=present), \
+             patch.object(auth,'urbackup_file_versions',
+                          return_value={**result,'restore_verified':True}):
+            self.assertEqual(self.req('POST',route,payload,
+                cookie=self.owner,csrf=self.csrf)[0],503)
+
     def test_file_management_requires_owner_csrf_review_and_cooldown(self):
         inspect='/api/v1/private/backup/urbackup/inspect-management'
         save='/api/v1/private/backup/urbackup/save-management'
