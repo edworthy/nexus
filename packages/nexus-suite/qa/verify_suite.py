@@ -49,6 +49,7 @@ REQUIRED_FILES = {
     "usr/lib/nexus-auth/nexus_build_info.py",
     "usr/lib/nexus-auth/nexus_urbackup_clients.py",
     "usr/lib/nexus-auth/nexus_backup_policy.py",
+    "usr/lib/nexus-auth/nexus_backup_management.py",
     "usr/bin/nexus-urbackup-clients",
     "usr/lib/nexus-suite/nexus_setup_broker.py",
     "usr/lib/nexus-suite/nexus_http_redirect.py",
