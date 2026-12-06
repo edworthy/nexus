@@ -540,3 +540,21 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   background:var(--input);color:var(--ink);border:1px solid var(--border);
   border-radius:8px;min-height:41px;padding:8px 11px;
 }
+
+
+/* Alpha3-55: actual Nexus HTTPS gateway date/time, never browser-local time. */
+.header-server-clock {
+  position:absolute; left:50%; top:4px; transform:translateX(-50%);
+  display:flex; flex-direction:column; align-items:center; justify-content:center;
+  min-width:190px; min-height:43px; line-height:1.2; text-align:center;
+  color:#f3faff; font-variant-numeric:tabular-nums; pointer-events:none;
+}
+.header-server-clock-date { font-size:10px; color:#dfedff; white-space:nowrap; }
+.header-server-clock-time { font-size:17px; font-weight:700; letter-spacing:.04em; }
+.header-server-clock small { font-size:8px; color:#c6e2f7; letter-spacing:.12em; }
+@media (max-width:1300px) {
+  .console-header-row { flex-wrap:wrap; }
+  .header-server-clock { position:static; transform:none; order:3; flex-basis:100%;
+    min-height:36px; padding:3px 0 5px; }
+  .header-server-clock-time { font-size:15px; }
+}
