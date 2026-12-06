@@ -36,7 +36,7 @@ describe('Alpha3-56 download-first file recovery',()=>{
 
   it('requires an observed computer, approved server URL and a reviewed recovery plan',()=>{
     render(<SafeFileRestoreWizard client={client} platform="linux"
-      serviceObserved={true}/>);
+      serviceObserved={true} csrf="test-csrf"/>);
     const panel=screen.getByRole('region',{name:'Safe file restore'});
     expect(within(panel).getByText(/download it, then recover to a separate folder/)).toBeTruthy();
     const confirm=within(panel).getByLabelText(/I have checked that this HTTPS address/);
