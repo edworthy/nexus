@@ -352,6 +352,9 @@ function ModulePage({ id, cap, owner, csrf }: { id: string; cap?: Capability; ow
         <button type="button" className="btn btn-secondary" onClick={()=>{
           document.querySelector('[aria-label="Backup now"]')?.scrollIntoView?.({behavior:'smooth',block:'start'});
         }}>Back Up Now <Icon name="arrow"/></button>
+        <button type="button" className="btn btn-secondary" onClick={()=>{
+          document.querySelector('[aria-label="Safe file restore"]')?.scrollIntoView?.({behavior:'smooth',block:'start'});
+        }}>Restore files <Icon name="arrow"/></button>
       </div>
     </div></Tile>}
     {id==='backup'&&<UrBackupDiscoveryPanel owner={owner} csrf={csrf}/>} 
