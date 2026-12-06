@@ -527,6 +527,67 @@ class HTTPAuthentication(unittest.TestCase):
         finally:
             auth._urbackup_start_last[0] = old
 
+    def test_file_management_requires_owner_csrf_review_and_cooldown(self):
+        inspect='/api/v1/private/backup/urbackup/inspect-management'
+        save='/api/v1/private/backup/urbackup/save-management'
+        base={'username':'operator','password':'ephemeral-secret',
+              'client_id':31,'client_name':'DebianLab','client_os':'linux'}
+        changes={**base,'schedule':'daily','retention':'balanced',
+                 'exclusions':'developer','expected_revision':'a'*64,
+                 'confirmation':'MANAGE LINUX FILE BACKUPS'}
+        service={'package_status':'installed','service_status':'active',
+                 'local_web_port':{'status':'reachable_unverified'}}
+        review={'api_version':'v1','source':'urbackup_selected_client_settings',
+                'scope':'one_selected_client_file_policy','data_simulated':False,
+                'effective_client_folders_verified':False,
+                'backup_completed':False,'restore_verified':False}
+        result={'api_version':'v1','source':'urbackup_selected_client_settings_readback',
+                'scope':'one_selected_client_file_policy','data_simulated':False,
+                'policy_saved':True,'policy_readback_verified':True,
+                'effective_client_folders_verified':False,
+                'backup_completed':False,'restore_verified':False}
+        for route,body in ((inspect,base),(save,changes)):
+            self.assertEqual(self.req('POST',route,body)[0],401)
+            self.assertEqual(self.req('POST',route,body,cookie=self.owner)[0],403)
+            self.assertEqual(self.req('GET',route,cookie=self.owner)[0],404)
+            self.assertEqual(self.req('POST',route,{**body,'backupfolder':'/etc'},
+                            cookie=self.owner,csrf=self.csrf)[0],400)
+        self.assertEqual(self.req('POST',save,{**changes,'confirmation':'WRONG'},
+                        cookie=self.owner,csrf=self.csrf)[0],400)
+        self.assertEqual(self.req('POST',save,{**changes,'expected_revision':'bad'},
+                        cookie=self.owner,csrf=self.csrf)[0],400)
+        with patch.object(auth,'core_urbackup_status',return_value=None), \
+             patch.object(auth,'urbackup_management_save') as saver:
+            self.assertEqual(self.req('POST',save,changes,
+                cookie=self.owner,csrf=self.csrf)[0],503)
+            saver.assert_not_called()
+        with patch.object(auth,'core_urbackup_status',return_value=service), \
+             patch.object(auth,'urbackup_management_inspect',return_value=review) as inspector:
+            code,body,_=self.req('POST',inspect,base,cookie=self.owner,csrf=self.csrf)
+            self.assertEqual(code,200)
+            self.assertIs(body['effective_client_folders_verified'],False)
+            self.assertNotIn(base['password'],json.dumps(body))
+            inspector.assert_called_once()
+        old=auth._urbackup_policy_last[0]
+        auth._urbackup_policy_last[0]=0
+        try:
+            with patch.object(auth,'core_urbackup_status',return_value=service), \
+                 patch.object(auth,'urbackup_management_save',return_value=result) as saver:
+                code,body,_=self.req('POST',save,changes,
+                    cookie=self.owner,csrf=self.csrf)
+                self.assertEqual(code,200)
+                self.assertTrue(body['policy_readback_verified'])
+                self.assertFalse(body['restore_verified'])
+                self.assertNotIn(changes['password'],json.dumps(body))
+                saver.assert_called_once_with('operator','ephemeral-secret',31,
+                    'DebianLab','linux','daily','balanced','developer','a'*64,
+                    'MANAGE LINUX FILE BACKUPS')
+                self.assertEqual(self.req('POST',save,changes,
+                    cookie=self.owner,csrf=self.csrf)[0],429)
+                saver.assert_called_once()
+        finally:
+            auth._urbackup_policy_last[0]=old
+
     def test_owner_scoped_schedule_configuration_is_csrf_protected_and_readback_only(self):
         route = '/api/v1/private/backup/urbackup/configure-schedule'
         payload = {'username':'schedoperator','password':'ephemeral-secret',
