@@ -39,6 +39,8 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.pending: str | None = None
         self.installed = False
         self.busy = False
+        self.pair_eligible = False
+        self.pair_attempted = False
         header = Gtk.HeaderBar()
         self.set_titlebar(header)
         self.refresh_button = Gtk.Button(label="Refresh")
@@ -148,7 +150,8 @@ class ClientWindow(Gtk.ApplicationWindow):
 
     def _sync_pair_buttons(self, *_args):
         self.pair_button.set_sensitive(bool(
-            self.installed and not self.busy and self.pair_consent.get_active()
+            self.installed and not self.busy and self.pair_eligible
+            and not self.pair_attempted and self.pair_consent.get_active()
             and self.pair_host.get_text().strip() and self.pair_name.get_text().strip()
             and self.pair_port.get_text().strip() and self.pair_key.get_text()))
 
@@ -169,6 +172,7 @@ class ClientWindow(Gtk.ApplicationWindow):
             return
         self.pair_key.set_text("")
         self.pair_consent.set_active(False)
+        self.pair_attempted = True  # No same-session replays after unknown outcome.
         self.busy = True
         self._sync_buttons()
         self.pair_result.set_text("Awaiting local approval; checking UrBackup client settings…")
@@ -222,14 +226,22 @@ class ClientWindow(Gtk.ApplicationWindow):
     def _finish_refresh(self, snapshot: ClientSnapshot):
         self.busy = False
         self.installed = snapshot.installed
+        self.pair_eligible = bool(
+            snapshot.backend_readable and snapshot.connected_reported is False
+            and snapshot.reported_servers == 0
+            and snapshot.internet_status in ("no_server", "wait_local"))
         self.client_status.set_text(
             "UrBackup client found" if snapshot.installed
             else "UrBackup client not installed or not trusted")
         if snapshot.backend_readable:
             if snapshot.connected_reported and snapshot.reported_servers == 0:
                 message = "UrBackup reports Internet connectivity but an empty server list. Verify the client is online in the server console; backups are not confirmed."
-            elif snapshot.reported_servers == 0:
+            elif snapshot.reported_servers == 0 and snapshot.internet_status == "connecting_failed":
+                message = "An Internet connection was attempted but failed. Check server DNS, TCP port 55415, firewall and client auth key. Existing configuration is not overwritten here."
+            elif snapshot.reported_servers == 0 and snapshot.internet_status in ("no_server", "wait_local"):
                 message = "No UrBackup servers reported (servers: []). Use the pairing step below."
+            elif snapshot.reported_servers == 0:
+                message = f"No servers listed, connection state {snapshot.internet_status or 'unknown'}. Wait for client startup or inspect its settings before pairing."
             elif snapshot.connected_reported and snapshot.internet_status == "connected":
                 message = f"UrBackup reports an Internet connection ({snapshot.reported_servers} server(s)). This does not verify a backup or server identity independently."
             else:
