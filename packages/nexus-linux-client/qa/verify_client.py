@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 REQUIRED = {
     "usr/lib/nexus-linux-client/client_core.py",
     "usr/lib/nexus-linux-client/client_pair.py",
+    "usr/lib/nexus-linux-client/folder_report.py",
     "usr/lib/nexus-linux-client/client_gui.py",
     "usr/lib/nexus-linux-client/add_folder.py",
     "usr/lib/nexus-linux-client/pair_server.py",
