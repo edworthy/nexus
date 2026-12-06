@@ -1,4 +1,4 @@
-# Nexus Linux Client (Alpha3-54)
+# Nexus Linux Client (Alpha3-55)
 
 Standalone GTK4 desktop endpoint package for Debian 13 / Ubuntu; it is **not**
 installed on the headless Nexus server. The official UrBackup Linux client
@@ -7,7 +7,7 @@ must already be installed and running. Nexus does not install UrBackup.
 ## Use the GUI
 
 1. Install the updated client package on the computer to protect:
-       sudo apt install ./nexus-linux-client_0.1.0-4_all.deb
+       sudo apt install ./nexus-linux-client_0.1.0-5_all.deb
 2. Start **Nexus Linux Client** from the applications menu.
 3. In the **UrBackup web administration** console on the Nexus server, choose
    Status > Add new client > Internet client. Copy the exact client name
@@ -62,7 +62,7 @@ From the Nexus repository root:
 
     python3 -m unittest discover -s packages/nexus-linux-client/tests -v
     bash packages/nexus-linux-client/build-deb.sh out/nexus-client
-    python3 packages/nexus-linux-client/qa/verify_client.py out/nexus-client/nexus-linux-client_0.1.0-4_all.deb
+    python3 packages/nexus-linux-client/qa/verify_client.py out/nexus-client/nexus-linux-client_0.1.0-5_all.deb
 
 Headless tests require no root, UrBackup or GTK installation.
 Disposable Debian/Ubuntu desktop and actual connection tests remain required.
@@ -110,3 +110,15 @@ may still require UrBackup's authenticated IP/hostname hint or Internet
 client pairing. Native discoverability is not mutual cryptographic trust.
 
 Further details: docs/ALPHA3_54_ADD_COMPUTER_TRAY.md
+
+## Alpha3-55: Back Up Now tray shortcut
+
+The optional Linux indicator adds **Back Up Now… (confirm in console)**,
+which opens the previously approved HTTPS Nexus console using the normal
+browser. Select the observed computer and authorise the full-file start
+there. The indicator never starts or cancels a UrBackup job itself and
+never stores a backup-start password. Nexus Console has an optional
+three-minute read-only progress watch; it does not claim a backup or
+restore is verified simply because a provider returns 100% progress.
+
+See docs/ALPHA3_55_BACKUP_NOW.md.
