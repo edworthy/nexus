@@ -39,10 +39,11 @@ def client_version() -> str:
 
 
 
-def label(text: str, *, muted: bool = False) -> Gtk.Label:
+def label(text: str, *, muted: bool = False, selectable: bool = False) -> Gtk.Label:
     item = Gtk.Label(label=text, xalign=0)
     item.set_wrap(True)
-    item.set_selectable(True)
+    # Static headings and help text must not appear as selectable highlighted widgets.
+    item.set_selectable(selectable)
     if muted:
         item.add_css_class("dim-label")
     return item
@@ -78,7 +79,14 @@ class ClientWindow(Gtk.ApplicationWindow):
 
         scroller = Gtk.ScrolledWindow()
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        # GTK's default vexpand is False: without it the viewport can be
+        # allocated only its tiny minimum height, leaving the window blank.
+        scroller.set_vexpand(True)
+        scroller.set_hexpand(True)
+        self.scroller = scroller
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        root.set_vexpand(True)
+        root.set_hexpand(True)
         root.add_css_class("nexus-root")
         self.set_child(root)
         hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
@@ -95,6 +103,8 @@ class ClientWindow(Gtk.ApplicationWindow):
         root.append(hero)
         root.append(scroller)
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        content.set_hexpand(True)
+        content.set_halign(Gtk.Align.FILL)
         content.add_css_class("nexus-content")
         content.set_margin_top(0)
         content.set_margin_bottom(0)
@@ -190,7 +200,7 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.choose_button.set_halign(Gtk.Align.START)
         self.choose_button.connect("clicked", self.choose_folder)
         folders_card.append(self.choose_button)
-        self.chosen = label("No folder selected", muted=True)
+        self.chosen = label("No folder selected", muted=True, selectable=True)
         folders_card.append(self.chosen)
 
         approval_head = label("3 · Approve on this computer")
@@ -436,7 +446,7 @@ class ClientWindow(Gtk.ApplicationWindow):
         if snapshot.folder_list_readable:
             entries = snapshot.folders or ("No configured folders reported",)
             for folder in entries:
-                self.folder_rows.append(label("• " + folder))
+                self.folder_rows.append(label("• " + folder, selectable=True))
         else:
             self.folder_rows.append(label("Folder list unavailable — no folder state verified."))
         self._sync_buttons()
