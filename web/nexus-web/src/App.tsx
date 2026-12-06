@@ -154,6 +154,9 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
   const [username,setUsername]=useState('');
   const [password,setPassword]=useState('');
   const [loadingClients,setLoadingClients]=useState(false);
+  const [scanning,setScanning]=useState(false);
+  const scanRef=useRef<{user:string;pass:string;expires:number}|null>(null);
+  const [scanEnded,setScanEnded]=useState(false);
   const [clientStatus,setClientStatus]=useState<UrBackupClientsReply|null>(null);
   const [selectedClientId,setSelectedClientId]=useState('');
   const [clientPlatform,setClientPlatform]=useState<'windows'|'linux'>('windows');
@@ -181,10 +184,55 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
     }).catch(()=>{if(live){setReport(null);setError(true);}});
     return()=>{live=false;};
   },[]);
+  useEffect(()=>{
+    // UrBackup's own LAN discovery is server-driven. During this explicit,
+    // one-minute owner session, poll only its authenticated *observed list*.
+    // There is no active LAN port scan, client trust change or credentials
+    // persisted to disk.
+    if(!scanning)return;
+    let live=true;
+    let busy=false;
+    const timer=window.setInterval(()=>{
+      const lease=scanRef.current;
+      if(!lease||Date.now()>lease.expires){
+        scanRef.current=null;
+        setScanning(false);setScanEnded(true);
+        return;
+      }
+      if(busy)return;
+      busy=true;
+      void api.urbackupClients(csrf,lease.user,lease.pass).then(observed=>{
+        if(!live)return;
+        if(observed?.api_version!=='v1'||
+           observed.source!=='urbackup_authenticated_status_api'||
+           observed.scope!=='local_urbackup_status_only'||
+           observed.authenticated!==true||observed.data_simulated!==false||
+           observed.credentials_stored!==false||observed.privileged_actions!==false||
+           !Array.isArray(observed.clients)||
+           buildBackupFleetOverview(observed,Math.floor(Date.now()/1000)).state==='unavailable'){
+          throw new Error('Invalid LAN discovery readback');
+        }
+        setClientStatus(observed);
+      }).catch(()=>{
+        if(live){
+          scanRef.current=null;setScanning(false);setScanEnded(true);
+          setClientError('Automatic discovery stopped: UrBackup status became unavailable. Nothing was enrolled.');
+        }
+      }).finally(()=>{busy=false;});
+    },12000);
+    const stop=window.setTimeout(()=>{
+      scanRef.current=null;setScanning(false);setScanEnded(true);
+    },66000);
+    return ()=>{live=false;window.clearInterval(timer);window.clearTimeout(stop);};
+  },[scanning,csrf]);
+  useEffect(()=>()=>{scanRef.current=null;},[]);
   async function loadClients(e:FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if(!owner||loadingClients)return;
+    const submitter=(e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement|null;
+    const autoScan=submitter?.value==='find-lan';
     const oneTimePassword=password;
+    scanRef.current=null;setScanning(false);setScanEnded(false);
     setPassword('');setClientStatus(null);setSelectedClientId('');setClientError(null);setLoadingClients(true);
     try{
       const observed=await api.urbackupClients(csrf,username,oneTimePassword);
@@ -205,6 +253,10 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
         throw new Error('Invalid UrBackup client snapshot');
       }
       setClientStatus(observed);
+      if(autoScan){
+        scanRef.current={user:username,pass:oneTimePassword,expires:Date.now()+65000};
+        setScanning(true);
+      }
     }catch(exc){
       setClientError(exc instanceof ApiError&&exc.code==='urbackup_login_denied'?
         'UrBackup rejected these credentials or status permissions.':
@@ -230,15 +282,32 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
     <p className="small-muted">Port 55414 is probed only on the Nexus server itself. Another process could own that port, and this check does not identify UrBackup or read client data.</p>
     <p className="small-muted">Even if a service is running, it does not establish a usable backup repository, client backups, access control or restore capability. Nexus does not automatically start backup jobs or verify completed restores.</p>
     {owner?<div className="backup-review">
-      <h3>Read client status once</h3>
-      <p className="small-muted">Use a dedicated UrBackup account with only the status permission. Nexus sends the login only to the server's localhost interface. Credentials are not saved and this view does not refresh automatically.</p>
+      <section aria-label="Add computer to Nexus" className="content-stack">
+        <h3>Add computer</h3>
+        <p className="small-muted">Install UrBackup and Nexus Linux Client on the computer you want to protect. On the same trusted LAN, UrBackup automatically discovers running clients through its own UDP broadcasts. Finding a computer may take around a minute.</p>
+        <p className="small-muted">Use a dedicated UrBackup status-only account below. <strong>Find computers automatically</strong> checks the server's observed client list for about 65 seconds, with one-time credentials held in memory only for that search. It does not scan arbitrary IP addresses or approve a server automatically.</p>
+      </section>
+      <h3>Find computers on this network</h3>
       <form className="field-form narrow-form" onSubmit={e=>void loadClients(e)}>
         <label htmlFor="urbackup-username">UrBackup status account</label>
         <input id="urbackup-username" autoComplete="off" required maxLength={64} value={username} onChange={e=>setUsername(e.target.value)}/>
         <label htmlFor="urbackup-password">UrBackup password (one-time)</label>
         <input id="urbackup-password" type="password" autoComplete="off" required value={password} onChange={e=>setPassword(e.target.value)}/>
-        <button type="submit" className="btn btn-primary" disabled={loadingClients||!password}>{loadingClients?'Reading status…':'Read backup client status'}</button>
+        <button type="submit" value="read" className="btn btn-secondary" disabled={loadingClients||scanning||!password}>{loadingClients?'Reading status…':'Read backup client status'}</button>
+        <button type="submit" value="find-lan" className="btn btn-primary" disabled={loadingClients||scanning||!password}>{loadingClients?'Finding computers…':'Find computers automatically'}</button>
       </form>
+      {scanning&&<div role="status" className="content-stack">
+        <p>Discovering on the LAN… Nexus is checking UrBackup's observed client list. Discovered computers appear below. No computer is enrolled without your selection.</p>
+        <button type="button" className="btn btn-secondary" onClick={()=>{
+          scanRef.current=null;setScanning(false);setScanEnded(true);
+        }}>Stop discovery</button>
+      </div>}
+      {scanEnded&&!scanning&&<p role="status">LAN discovery check finished. If your computer is missing, use the network guidance below; no connection was inferred.</p>}
+      <details><summary>Computer not found? Different VLAN, Wi-Fi or remote network</summary>
+        <p className="small-muted">The native UrBackup LAN method needs UDP discovery reaching the client. For a different subnet, use the UrBackup server's <strong>Discover new client via IP/hostname hint</strong> option in its authenticated Status screen. This is not a blind network scan.</p>
+        <p className="small-muted">Across NAT/the Internet, create an Internet client on the UrBackup server, then use <strong>Connect this computer</strong> in Nexus Linux Client with its server-generated name and key. The default Internet client TCP port is <code>55415</code> (web administration is <code>55414</code>). Never trust an unknown server automatically.</p>
+        <p className="small-muted">Allow the applicable trusted-network traffic: UrBackup's discovery on UDP 35622, and client file/command traffic on TCP 35621 and 35623; route and firewall rules depend on the chosen mode.</p>
+      </details>
       {clientError&&<ErrorMessage message={clientError}/>}
       <BackupFleetOverview report={clientStatus}
         selectedClientId={selectedClientId} onSelectClient={setSelectedClientId}/>
