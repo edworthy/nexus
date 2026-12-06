@@ -70,7 +70,7 @@ describe('Alpha3-56 download-first file recovery',()=>{
 
   it('does not allow restore planning without a selected computer',()=>{
     render(<SafeFileRestoreWizard client={null} platform="windows"
-      serviceObserved={false}/>);
+      serviceObserved={false} csrf="test-csrf"/>);
     expect(screen.getByText(/Select a computer in the client list above/)).toBeTruthy();
     expect((screen.getByLabelText(/I have checked that this HTTPS address/) as HTMLInputElement).disabled).toBe(true);
     expect(screen.getByText(/In your browser Save As dialogue/)).toBeTruthy();
