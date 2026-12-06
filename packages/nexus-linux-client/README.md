@@ -1,4 +1,4 @@
-# Nexus Linux Client (Alpha3-52)
+# Nexus Linux Client (Alpha3-53)
 
 Standalone GTK4 desktop endpoint package for Debian 13 / Ubuntu; it is **not**
 installed on the headless Nexus server. The official UrBackup Linux client
@@ -7,7 +7,7 @@ must already be installed and running. Nexus does not install UrBackup.
 ## Use the GUI
 
 1. Install the updated client package on the computer to protect:
-       sudo apt install ./nexus-linux-client_0.1.0-2_all.deb
+       sudo apt install ./nexus-linux-client_0.1.0-3_all.deb
 2. Start **Nexus Linux Client** from the applications menu.
 3. In the **UrBackup web administration** console on the Nexus server, choose
    Status > Add new client > Internet client. Copy the exact client name
@@ -62,7 +62,7 @@ From the Nexus repository root:
 
     python3 -m unittest discover -s packages/nexus-linux-client/tests -v
     bash packages/nexus-linux-client/build-deb.sh out/nexus-client
-    python3 packages/nexus-linux-client/qa/verify_client.py out/nexus-client/nexus-linux-client_0.1.0-2_all.deb
+    python3 packages/nexus-linux-client/qa/verify_client.py out/nexus-client/nexus-linux-client_0.1.0-3_all.deb
 
 Headless tests require no root, UrBackup or GTK installation.
 Disposable Debian/Ubuntu desktop and actual connection tests remain required.
@@ -70,3 +70,19 @@ Disposable Debian/Ubuntu desktop and actual connection tests remain required.
 References:
 - https://www.urbackup.org/administration_manual.html
 - https://www.urbackup.org/faq.html
+
+## Alpha3-53: share a local folder readback (no routine terminal)
+
+The **Current client backup folders** section now includes an exact server
+client-name field and a **Copy local folder report** button. Refresh the
+UrBackup client first. The button becomes available only when the client
+returns a parsed, nonempty local backup-directory list. Enter the exact
+name shown in **Computers & Backup** and copy the report, then paste it in
+Nexus Console > **Manage schedules, exclusions and retention** >
+**Check effective client backup folders**.
+
+This is a read-only local report. It includes folder paths and timestamp,
+not credentials. Verify that the listed paths are the intended sources.
+Because the report is pasted manually, it is **operator supplied, not
+cryptographically authenticated to the client or the Nexus server**. It is
+not proof of a successful backup, a verified destination or a restore.
