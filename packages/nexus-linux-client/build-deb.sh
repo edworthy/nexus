@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Alpha3-51 standalone endpoint package: never installs/enables services.
+# Alpha3-52 standalone endpoint package: never installs/enables services.
 set -euo pipefail
 umask 022
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
@@ -14,11 +14,14 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf -- "$STAGE"' EXIT
 BASE="$ROOT/packages/nexus-linux-client/src"
 install -D -m 0644 "$BASE/client_core.py" "$STAGE/usr/lib/nexus-linux-client/client_core.py"
+install -D -m 0644 "$BASE/client_pair.py" "$STAGE/usr/lib/nexus-linux-client/client_pair.py"
 install -D -m 0644 "$BASE/client_gui.py" "$STAGE/usr/lib/nexus-linux-client/client_gui.py"
 install -D -m 0755 "$BASE/add_folder.py" "$STAGE/usr/lib/nexus-linux-client/add_folder.py"
+install -D -m 0755 "$BASE/pair_server.py" "$STAGE/usr/lib/nexus-linux-client/pair_server.py"
 install -D -m 0755 "$BASE/nexus-linux-client" "$STAGE/usr/bin/nexus-linux-client"
 install -D -m 0644 "$BASE/org.nexus.LinuxClient.desktop" "$STAGE/usr/share/applications/org.nexus.LinuxClient.desktop"
 install -D -m 0644 "$BASE/org.nexus.linux-client.policy" "$STAGE/usr/share/polkit-1/actions/org.nexus.linux-client.policy"
+install -D -m 0644 "$BASE/org.nexus.linux-client.pair.policy" "$STAGE/usr/share/polkit-1/actions/org.nexus.linux-client.pair.policy"
 install -D -m 0644 "$ROOT/packages/nexus-linux-client/README.md" "$STAGE/usr/share/doc/nexus-linux-client/README.md"
 mkdir -p "$STAGE/DEBIAN"
 cat > "$STAGE/DEBIAN/control" <<EOF
@@ -29,10 +32,11 @@ Priority: optional
 Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
 Depends: python3 (>= 3.11), python3-gi, gir1.2-gtk-4.0 (>= 4.10), pkexec
-Description: Nexus GTK4 personal folder setup for UrBackup (alpha)
+Description: Nexus GTK4 UrBackup folder setup and local server pairing (alpha)
  A local, desktop-only GTK4 wizard for choosing personal backup folders.
  Optional PolicyKit approval applies one bounded local UrBackup folder change.
- Does not enrol a server, run backup jobs or certify a restore.
+ Locally approved UrBackup internet-client pairing with a server-generated key.
+ Does not start backup jobs or certify a restore.
 EOF
 # Do not ship maintainer scripts, postinst service starts or privileged files.
 find "$STAGE" -exec touch -d "@$NEXUS_BUILD_EPOCH" '{}' +
