@@ -33,6 +33,8 @@ class ClientSnapshot:
     connected_reported: bool
     folder_list_readable: bool
     folders: tuple[str, ...]
+    internet_status: str | None = None
+    server_names: tuple[str, ...] = ()
 
 
 def cli_path() -> str | None:
@@ -65,18 +67,45 @@ def parse_folders(output: str) -> tuple[str, ...]:
     lines = output.splitlines()
     if not lines or not re.match(r"^\s*PATH\s+NAME\s+FLAGS(?:\s|$)", lines[0]):
         raise ClientError("Backup folder listing is not in the expected format.")
+    # Column positions are defined by UrBackup's header, not by arbitrary
+    # whitespace splitting. Paths can contain spaces and some CLI versions
+    # separate NAME and FLAGS by only one space.
+    header = lines[0].expandtabs(8)
+    match = re.match(r"^\s*PATH\s+NAME\s+FLAGS\s*$", header)
+    if match is None:
+        raise ClientError("Unknown UrBackup backup-directory columns.")
+    name_col = header.index("NAME")
+    flags_col = header.index("FLAGS")
     seen: list[str] = []
-    for line in lines[1:]:
+    for raw in lines[1:]:
+        line = raw.expandtabs(8)
         stripped = line.strip()
-        if not stripped or re.fullmatch(r"[-\s]+", line) or stripped == "* * *":
+        if not stripped or re.fullmatch(r"[-\s]+", line):
             continue
-        # The CLI emits a column-aligned table. Paths may contain spaces;
-        # column boundaries must contain two or more spaces to be trusted.
-        fields = re.split(r"\s{2,}", stripped, maxsplit=2)
-        if len(fields) < 3 or not fields[0].startswith("/"):
-            raise ClientError("Backup folder table contains an unrecognised row.")
-        if fields[0] not in seen:
-            seen.append(fields[0])
+        if name_col <= 6 or flags_col - name_col <= 6:
+            # Compact/old headers do not describe actual column widths.
+            # Accept only explicitly padded rows that can be split safely.
+            fields = re.split(r"\s{2,}", stripped, maxsplit=2)
+            if len(fields) != 3:
+                raise ClientError("UrBackup directory columns are ambiguous.")
+            path, name, flags = fields
+        else:
+            path = line[:name_col].strip()
+            name = line[name_col:flags_col].strip()
+            flags = line[flags_col:].strip()
+        if (not path.startswith("/") or not name or not flags):
+            # Some releases print a compact header but padded data rows.
+            # Require TWO OR MORE spaces between all three columns in that
+            # fallback; one-space rows are impossible to parse unambiguously.
+            fields = re.split(r"\s{2,}", stripped, maxsplit=2)
+            if len(fields) != 3:
+                raise ClientError("UrBackup directory table could not be parsed reliably.")
+            path, name, flags = fields
+        if (not path.startswith("/") or not name or not flags
+                or len(path) > 4096 or any(ord(char) < 32 for char in path)):
+            raise ClientError("UrBackup directory table contains an unsafe row.")
+        if path not in seen:
+            seen.append(path)
     return tuple(seen)
 
 
@@ -92,14 +121,22 @@ def probe() -> ClientSnapshot:
     if cli is None:
         return ClientSnapshot(False, False, None, False, False, ())
     readable, servers, connected = False, None, False
+    internet_status, server_names = None, ()
     try:
         response = command(cli, ("status",))
         if response.returncode == 0 and len(response.stdout) <= MAX_OUTPUT:
             parsed = json.loads(response.stdout)
-            if isinstance(parsed, dict) and isinstance(parsed.get("servers"), list):
+            if (isinstance(parsed, dict) and isinstance(parsed.get("servers"), list)
+                    and type(parsed.get("internet_connected")) is bool
+                    and (parsed.get("internet_status") is None
+                         or isinstance(parsed.get("internet_status"), str))
+                    and all(isinstance(item, dict) and isinstance(item.get("name"), str)
+                            for item in parsed["servers"])):
                 readable = True
                 servers = len(parsed["servers"])
-                connected = parsed.get("internet_connected") is True
+                connected = parsed["internet_connected"]
+                internet_status = parsed.get("internet_status")
+                server_names = tuple(item["name"] for item in parsed["servers"][:32])
     except (ClientError, json.JSONDecodeError):
         pass
     try:
@@ -109,7 +146,8 @@ def probe() -> ClientSnapshot:
         folders = ()
         folder_list_readable = False
     return ClientSnapshot(True, readable, servers, connected,
-                          folder_list_readable, folders)
+                          folder_list_readable, folders, internet_status,
+                          server_names)
 
 
 def validate_folder(selected: str, home: Path) -> Path:
