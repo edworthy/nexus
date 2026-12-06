@@ -123,7 +123,7 @@ def apply_pairing(request: PairRequest, *, cli: str | None = None,
         raise PairError('An existing server is reported. Automatic replacement is blocked.')
     # A connection failure may reflect existing settings; this first release
     # only provisions a client which explicitly reports no Internet server.
-    if status_before['internet_status'] not in ('no_server', 'wait_local', 'initializing'):
+    if status_before['internet_status'] not in ('no_server', 'wait_local'):
         raise PairError('Client already has a connection configuration or an unknown state.')
     arguments = ('set-settings',
                  '-k', 'internet_mode_enabled', '-v', 'true',
