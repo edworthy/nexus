@@ -2,7 +2,7 @@
 
 These are **feature gates, not promised release dates**. Existing pre-alpha prototypes/components are recorded separately; a release train becomes complete only after its end-to-end test gate passes.
 
-**Execution plan:** [B001–B041 with dependencies and pass gates](BUILD_BY_BUILD.md) · [99 feature requirements](FEATURE_INVENTORY.md) · [Release QA standards](RELEASE_GATES.md) · [Build tracker JSON](../planning/builds.json) · [Master issue #16](https://github.com/edworthy/nexus/issues/16).
+**Execution plan:** [B001–B041 with dependencies and pass gates](BUILD_BY_BUILD.md) · [107 feature requirements](FEATURE_INVENTORY.md) · [Release QA standards](RELEASE_GATES.md) · [Build tracker JSON](../planning/builds.json) · [Master issue #16](https://github.com/edworthy/nexus/issues/16).
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
@@ -267,7 +267,7 @@ Keep the secure install, package, Core, authentication and console foundation (B
 | Backup | B012–B013: detect/manage one compatible server and prove one Windows file backup plus file restore. | B014–B016: broaden client OS support, then scheduling, exclusions, retention, quotas and restore workflows. |
 | Recovery | B017: prove one Windows image restore from USB on a blank UEFI/GPT test disk as soon as B013 passes. | B018–B021: network boot, Linux rescue, Windows PXE evaluation and recorded restore rehearsals. |
 | Drive Extender | B022–B023: mount a small mixed-size test pool and add one explicitly selected disposable disk. | B024–B031: evacuation, balancing, full share permissions, verified duplication, repair and parity options. |
-| Applications | B032: manage one sample container with persistent data in a disposable VM, after B025. | B033: reviewed catalogue, multiple apps, upgrades, rollback and data restore. |
+| Applications | B032: manage one sample container with persistent data in a disposable VM, after B025; separately plan an opt-in native Music Server. | B033: reviewed catalogue, multiple apps, upgrades, rollback and data restore; Music Server Alpha3-56–60 follows its own service, library, DAAP, web player and output acceptance gates. |
 | Virtualisation | B034: create, start and stop one Linux guest with a private console, after B031. | B035: snapshots, backup and tested VM recovery. |
 | Connected operations | Start with one truthful local alert for an observed failure after B008, B016 and B029. | B036–B039: gateway flows, broader alert rules/UPS, offsite recovery and opt-in VPN management. |
 | Stable release | No partial stable claim. | B040–B041: signed updates, migration/release hardening and the complete cross-platform acceptance matrix. |
@@ -288,7 +288,7 @@ Keep the secure install, package, Core, authentication and console foundation (B
 | 0.2 | Protection | UrBackup managed clients: Windows, macOS, Debian/Ubuntu, Arch and Fedora; optional Time Machine | File restores tested per OS; Windows image test, macOS Time Machine validation |
 | 0.3 | Recovery | Optional netboot.xyz/iPXE PXE service, ReaR Linux and candidate UrBackup Windows recovery, with USB fallback | Network boot + blank-disk restore tested per advertised profile |
 | 0.4 | **Drive Extender** | WHS-style mixed-size mergerfs pool, guarded balancing/evacuation, optional SnapRAID and verified per-share duplication | Non-destructive installation; real tests of add/remove, balancing, failure handling and claimed copy counts |
-| 0.5 | Applications | Optional Docker and Compose app catalogue | Create/update/stop/restore data test |
+| 0.5 | Applications | Optional Docker/Compose catalogue plus an independent native OwnTone-based Music Server | App lifecycle/data restoration plus tested DAAP library/client, web-player and optional speaker compatibility |
 | 0.6 | Virtualisation | Optional KVM/libvirt and Windows guests | VM lifecycle and recovery test |
 | 0.7 | Connected | Offsite backups, alerts, secure VPN access | Offsite recovery exercise and security review |
 | 1.0 | Stable | Signed deliveries, docs, reliability and security | Test matrix, repeatable restoration and upgrades |
