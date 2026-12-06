@@ -56,6 +56,7 @@ class NexusTray:
         self._action(menu, "Open Nexus Linux Client", self.open_client)
         self._action(menu, "Backup setup & folders…", self.open_client)
         self._action(menu, "Open Nexus console", self.open_console)
+        self._action(menu, "Back Up Now… (confirm in console)", self.open_console)
         self._action(menu, "Browse / restore backups in console…", self.open_console)
         self._action(menu, "Check connection now", self.refresh)
         menu.append(Gtk.SeparatorMenuItem())
