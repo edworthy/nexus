@@ -4,6 +4,41 @@ Standalone GTK4 desktop endpoint package for Debian 13 / Ubuntu; it is **not**
 installed on the headless Nexus server. The official UrBackup Linux client
 must already be installed and running. Nexus does not install UrBackup.
 
+## Linux Client 0.1.0-7 — blank window layout regression fix
+
+The 0.1.0-6 GTK4 Classic Glass GUI can show only the *Backup setup*
+heading with an otherwise empty dark window. The scrolling content was not
+marked to expand vertically inside the main GTK4 box. Version 0.1.0-7 makes
+that viewport fill the available window height, and ensures long instructions,
+connection status, and all three setup tabs can be scrolled and seen.
+
+Static labels and headings are no longer mistakenly selectable; actual
+reported folder paths remain selectable for copying. No backup or pairing
+logic changes in this patch.
+
+**Upgrade the desktop client** (not the headless Nexus Suite):
+
+```bash
+cd ~/Git/nexus
+bash packages/nexus-linux-client/build-deb.sh "$PWD/out/nexus-client"
+python3 packages/nexus-linux-client/qa/verify_client.py
+sudo apt install ./out/nexus-client/nexus-linux-client_0.1.0-7_all.deb
+nexus-linux-client
+```
+
+For a genuine GTK4 layout smoke test, run in a Linux GUI session:
+
+```bash
+/usr/bin/python3 packages/nexus-linux-client/qa/gtk_layout_smoke.py
+```
+
+The smoke test opens an unprivileged, non-interactive GTK4 window with the
+UrBackup probe disabled; it checks the actual scroll viewport allocation
+and cycles through all three pages. It does not pair with a server or start
+a backup. If no display is available, run under `xvfb-run` on a test
+machine. The ordinary headless source tests alone cannot catch GTK sizing
+regressions.
+
 ## Use the GUI
 
 1. Install the updated client package on the computer to protect:
