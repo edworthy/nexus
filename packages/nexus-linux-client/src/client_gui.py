@@ -145,7 +145,7 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.pair_port = Gtk.Entry(text="55415")
         pairing.append(self.pair_port)
         pairing.append(label("Client name assigned on the server"))
-        self.pair_name = Gtk.Entry(placeholder_text="Exact name from UrBackup"))
+        self.pair_name = Gtk.Entry(placeholder_text="Exact name from UrBackup")
         pairing.append(self.pair_name)
         pairing.append(label("Server-generated client authentication key"))
         self.pair_key = Gtk.PasswordEntry()
