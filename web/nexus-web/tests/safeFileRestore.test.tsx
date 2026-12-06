@@ -1,10 +1,10 @@
-import {afterEach,describe,expect,it} from 'vitest';
+import {afterEach,describe,expect,it,vi} from 'vitest';
 import {cleanup,fireEvent,render,screen,within} from '@testing-library/react';
-import type {UrBackupClientsReply} from '../src/api';
+import {api,type UrBackupClientsReply,type UrBackupFileVersionsReply} from '../src/api';
 import SafeFileRestoreWizard from '../src/SafeFileRestoreWizard';
 import {safeRestorePlan,verifiedUrBackupLink} from '../src/safeFileRestore';
 
-afterEach(()=>cleanup());
+afterEach(()=>{cleanup();vi.restoreAllMocks();});
 const client = {id:31,name:'DebianLab',online:true}
   as UrBackupClientsReply['clients'][number];
 
@@ -75,4 +75,48 @@ describe('Alpha3-56 download-first file recovery',()=>{
     expect((screen.getByLabelText(/I have checked that this HTTPS address/) as HTMLInputElement).disabled).toBe(true);
     expect(screen.getByText(/In your browser Save As dialogue/)).toBeTruthy();
   });
+  it('selects a genuine UrBackup-listed backup ID without downloading or restoring',async()=>{
+    const observed=Math.floor(Date.now()/1000);
+    const response:UrBackupFileVersionsReply={
+      api_version:'v1',source:'urbackup_authenticated_backups_api',
+      scope:'one_selected_client_file_version_metadata',
+      data_simulated:false,authenticated:true,client_id:31,client_name:'DebianLab',
+      observed_epoch:observed,file_versions:[{
+        backup_id:103,backuptime_epoch:observed-900,
+        kind:'full_file',size_bytes:100000,
+        archived:false,delete_pending:false,
+      }],returned_count:1,provider_record_count:1,
+      limited_to_recent_50:false,file_contents_included:false,
+      credentials_stored:false,backup_integrity_verified:false,
+      download_available_verified:false,restore_verified:false,
+      privileged_actions:false,note:'Provider metadata only',
+    };
+    const fetchVersions=vi.spyOn(api,'urbackupFileVersions').mockResolvedValue(response);
+    const {rerender}=render(<SafeFileRestoreWizard client={client}
+      platform="linux" serviceObserved={true} csrf="test-csrf"/>);
+    fireEvent.change(screen.getByLabelText('UrBackup version-reader account'),
+      {target:{value:'version-reader'}});
+    fireEvent.change(screen.getByLabelText('Version-reader password (one-time)'),
+      {target:{value:'single-use'}});
+    fireEvent.click(screen.getByRole('button',{name:'Read backup versions'}));
+    const listing=await screen.findByRole('region',{name:'Observed file backup versions'});
+    fireEvent.click(within(listing).getByRole('button',{name:'Select version'}));
+    const version=screen.getByLabelText(/Backup version shown in UrBackup/);
+    expect((version as HTMLInputElement).value).toBe('Backup 103');
+    fireEvent.change(screen.getByLabelText('UrBackup restore web address (HTTPS)'),
+      {target:{value:'https://backups.home/urbackup/'}});
+    fireEvent.click(screen.getByLabelText(/I have checked that this HTTPS address/));
+    fireEvent.change(screen.getByLabelText(/Filename downloaded from the selected backup version/),
+      {target:{value:'report.txt'}});
+    const plan=screen.getByRole('region',{name:'Reviewed recovery plan'});
+    expect(within(plan).getByText(/UrBackup provider-reported version 103/)).toBeTruthy();
+    expect(within(plan).getByText(/New separate folder/)).toBeTruthy();
+    expect(fetchVersions).toHaveBeenCalledTimes(1);
+    expect((screen.getByLabelText('Version-reader password (one-time)') as HTMLInputElement).value).toBe('');
+    rerender(<SafeFileRestoreWizard client={{...client,id:44,name:'Other'} as UrBackupClientsReply['clients'][number]}
+      platform="linux" serviceObserved={true} csrf="test-csrf"/>);
+    expect((screen.getByLabelText(/Backup version shown in UrBackup/) as HTMLInputElement).value).toBe('');
+    expect(screen.queryByRole('region',{name:'Observed file backup versions'})).toBeNull();
+  });
+
 });
