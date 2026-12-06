@@ -6,6 +6,29 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Alpha3-56 — safe file recovery with explicit destination protection
+
+**Source implemented, end-to-end restore acceptance pending.** The
+Computers & Backup console exposes **Restore files** and guides owners to
+the real authenticated UrBackup browser for file-backup version selection
+and file download. Nexus never relays backup data or performs a
+server-to-client restore with implicit overwrite.
+
+The standalone GTK4 Linux Client 0.1.0-6 can copy one selected downloaded
+file (up to 512 MiB) into a different, user-owned home subfolder. It uses
+descriptor-anchored symlink-resistant paths, a private temporary file and
+atomic exclusive publication; **existing files are never overwritten**.
+ZIP archives are not extracted. The local SHA-256 is reported but the
+backup version's origin is not independently verified.
+
+[Alpha3-56 recovery workflow, security and QA](ALPHA3_56_SAFE_FILE_RESTORE.md).
+
+**Alpha3-57 next:** authenticated source/client/version inventory and
+download evidence, with source identity and permissions verified without
+enabling arbitrary server-side file restoration. Keep the machine's
+protected/verified-recovery state blocked until an independent restore
+test has passed.
+
 ## Alpha3-55 — Back Up Now and observed progress
 
 **Source built, live acceptance pending.** Add a visible **Back Up Now**
