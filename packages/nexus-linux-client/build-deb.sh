@@ -21,6 +21,7 @@ install -D -m 0644 "$BASE/client_tray.py" "$STAGE/usr/lib/nexus-linux-client/cli
 install -D -m 0755 "$BASE/nexus-client-tray" "$STAGE/usr/bin/nexus-client-tray"
 install -D -m 0644 "$BASE/org.nexus.LinuxClient.tray.desktop" "$STAGE/usr/share/applications/org.nexus.LinuxClient.tray.desktop"
 install -D -m 0644 "$BASE/client_gui.py" "$STAGE/usr/lib/nexus-linux-client/client_gui.py"
+install -D -m 0644 "$BASE/nexus-theme.css" "$STAGE/usr/lib/nexus-linux-client/nexus-theme.css"
 install -D -m 0644 "$BASE/safe_restore.py" "$STAGE/usr/lib/nexus-linux-client/safe_restore.py"
 install -D -m 0644 "$BASE/restore_gui.py" "$STAGE/usr/lib/nexus-linux-client/restore_gui.py"
 install -D -m 0755 "$BASE/add_folder.py" "$STAGE/usr/lib/nexus-linux-client/add_folder.py"
