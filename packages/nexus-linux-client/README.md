@@ -1,4 +1,4 @@
-# Nexus Linux Client (Alpha3-55)
+# Nexus Linux Client (Alpha3-56)
 
 Standalone GTK4 desktop endpoint package for Debian 13 / Ubuntu; it is **not**
 installed on the headless Nexus server. The official UrBackup Linux client
@@ -7,7 +7,7 @@ must already be installed and running. Nexus does not install UrBackup.
 ## Use the GUI
 
 1. Install the updated client package on the computer to protect:
-       sudo apt install ./nexus-linux-client_0.1.0-5_all.deb
+       sudo apt install ./nexus-linux-client_0.1.0-6_all.deb
 2. Start **Nexus Linux Client** from the applications menu.
 3. In the **UrBackup web administration** console on the Nexus server, choose
    Status > Add new client > Internet client. Copy the exact client name
@@ -62,7 +62,7 @@ From the Nexus repository root:
 
     python3 -m unittest discover -s packages/nexus-linux-client/tests -v
     bash packages/nexus-linux-client/build-deb.sh out/nexus-client
-    python3 packages/nexus-linux-client/qa/verify_client.py out/nexus-client/nexus-linux-client_0.1.0-5_all.deb
+    python3 packages/nexus-linux-client/qa/verify_client.py out/nexus-client/nexus-linux-client_0.1.0-6_all.deb
 
 Headless tests require no root, UrBackup or GTK installation.
 Disposable Debian/Ubuntu desktop and actual connection tests remain required.
@@ -122,3 +122,25 @@ three-minute read-only progress watch; it does not claim a backup or
 restore is verified simply because a provider returns 100% progress.
 
 See docs/ALPHA3_55_BACKUP_NOW.md.
+
+## Alpha3-56: Safe file recovery (no overwrite)
+
+In **Computers & Backup**, select a computer and use **Restore files** to
+open the authenticated UrBackup restore browser at the HTTPS address you
+have explicitly checked. UrBackup supplies the file backup versions and
+file downloads; Nexus does not fetch your backup contents or cache credentials.
+
+In the Linux Client, scroll to **Safe file recovery**. Choose one file
+downloaded from UrBackup, then choose a **different existing home subfolder**
+(e.g. `~/NexusRestores`). Approve the one-time, unprivileged copy.
+It refuses symlinks, hidden/system paths, original-file replacement,
+existing destination filenames and files larger than 512 MiB.
+It copies ZIP files without extracting them.
+
+The GUI reports the local SHA-256 after copying, but it cannot verify
+that the file was downloaded from the intended UrBackup backup version,
+or that a backup or restore was independently verified.
+
+There is **no direct server-triggered restore** and no root permissions
+are needed to copy a downloaded file. See
+`docs/ALPHA3_56_SAFE_FILE_RESTORE.md` for restrictions and tests.
