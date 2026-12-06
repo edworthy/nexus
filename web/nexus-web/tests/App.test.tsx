@@ -338,10 +338,10 @@ describe('Alpha3-50 console-controlled backup scheduling',()=>{
       backup_completed:false,restore_verified:false,credentials_stored:false,
       note:'Schedule only'
     });
-    render(<App/>);
+    const {container}=render(<App/>);
     fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
     fireEvent.click(screen.getByRole('button',{name:'Linux backups'}));
-    const setup=screen.getByLabelText('Console backup policy setup');
+    const setup=within(container).getByRole('region',{name:'Console backup policy setup'});
     expect(within(setup).getByText(/Select a computer from the observed list/)).toBeTruthy();
     expect(within(setup).queryByRole('option',{name:/volume image/})).toBeNull();
     const submit=within(setup).getByRole('button',{name:'Save automatic backup policy'}) as HTMLButtonElement;
@@ -371,18 +371,18 @@ describe('Alpha3-50 console-controlled backup scheduling',()=>{
 
   it('offers Windows C volume image mode and refuses made-up complete recovery',async()=>{
     loggedIn();
-    render(<App/>);
+    const {container}=render(<App/>);
     fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
-    const setup=screen.getByLabelText('Console backup policy setup');
+    const setup=within(container).getByRole('region',{name:'Console backup policy setup'});
     expect(within(setup).getByRole('option',{name:'Windows C: volume image'})).toBeTruthy();
     expect(within(setup).getByRole('option',{name:'Files + Windows C: image'})).toBeTruthy();
     fireEvent.change(within(setup).getByLabelText('What should be backed up?'),
       {target:{value:'both'}});
     expect(within(setup).getByText(/not an independently verified entire-disk/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button',{name:'Linux backups'}));
-    expect(within(screen.getByLabelText('Console backup policy setup'))
+    expect(within(within(container).getByRole('region',{name:'Console backup policy setup'}))
       .queryByRole('option',{name:/volume image/})).toBeNull();
-    expect((within(screen.getByLabelText('Console backup policy setup'))
+    expect((within(within(container).getByRole('region',{name:'Console backup policy setup'}))
       .getByLabelText('What should be backed up?') as HTMLSelectElement).value).toBe('files');
   });
 
@@ -390,7 +390,7 @@ describe('Alpha3-50 console-controlled backup scheduling',()=>{
     loggedIn({...owner,role:'viewer'});
     render(<App/>);
     fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
-    expect(screen.queryByLabelText('Console backup policy setup')).toBeNull();
+    expect(screen.queryByRole('region',{name:'Console backup policy setup'})).toBeNull();
   });
 });
 describe('B015 Linux UrBackup first file backup',()=>{
