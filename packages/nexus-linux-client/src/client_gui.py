@@ -15,9 +15,11 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, GLib, Gtk
 
 from client_core import ClientError, ClientSnapshot, probe, validate_folder
+from client_pair import PairError, validate_pair_request
 
 HELPER = "/usr/lib/nexus-linux-client/add_folder.py"
 PKEXEC = "/usr/bin/pkexec"
+PAIR_HELPER = "/usr/lib/nexus-linux-client/pair_server.py"
 
 
 def label(text: str, *, muted: bool = False) -> Gtk.Label:
@@ -65,7 +67,38 @@ class ClientWindow(Gtk.ApplicationWindow):
         content.append(self.server_status)
         content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
 
-        choose_head = label("1 · Choose a folder")
+        pair_head = label("1 · Connect to the Nexus backup server")
+        pair_head.add_css_class("title-3")
+        content.append(pair_head)
+        content.append(label("On your Nexus server, open UrBackup → Status → Add new client → Internet client. Copy its client name and authentication key. This uses UrBackup TCP port 55415, not the web console port 55414.", muted=True))
+        content.append(label("Nexus server hostname or IPv4 address"))
+        self.pair_host = Gtk.Entry(placeholder_text="backup.home or 192.168.100.10")
+        content.append(self.pair_host)
+        content.append(label("UrBackup Internet client port"))
+        self.pair_port = Gtk.Entry(text="55415")
+        content.append(self.pair_port)
+        content.append(label("Client name assigned on the server"))
+        self.pair_name = Gtk.Entry(placeholder_text="Copy from the UrBackup server")
+        content.append(self.pair_name)
+        content.append(label("Server-generated UrBackup client authentication key"))
+        self.pair_key = Gtk.PasswordEntry()
+        self.pair_key.set_show_peek_icon(True)
+        content.append(self.pair_key)
+        for entry in (self.pair_host, self.pair_port, self.pair_name, self.pair_key):
+            entry.connect("changed", self._pair_changed)
+        self.pair_consent = Gtk.CheckButton(label="I verified the server address and client credentials in the Nexus UrBackup admin screen and approve this local pairing change.")
+        self.pair_consent.connect("toggled", self._sync_pair_buttons)
+        content.append(self.pair_consent)
+        self.pair_button = Gtk.Button(label="Connect this computer")
+        self.pair_button.add_css_class("suggested-action")
+        self.pair_button.set_halign(Gtk.Align.START)
+        self.pair_button.connect("clicked", self.pair_server)
+        content.append(self.pair_button)
+        self.pair_result = label("Connection will be checked using the installed UrBackup client. A saved setting alone is not a confirmed connection.", muted=True)
+        content.append(self.pair_result)
+        content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+
+        choose_head = label("2 · Choose a folder")
         choose_head.add_css_class("title-3")
         content.append(choose_head)
         content.append(label("For this first build, choose a normal, non-hidden folder inside your home directory. System paths and removable drives are not yet supported.", muted=True))
@@ -77,7 +110,7 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.chosen = label("No folder selected", muted=True)
         content.append(self.chosen)
 
-        approval_head = label("2 · Approve on this computer")
+        approval_head = label("3 · Approve on this computer")
         approval_head.add_css_class("title-3")
         content.append(approval_head)
         self.approval = Gtk.CheckButton(label="I authorise adding this folder to this computer's UrBackup file-backup list.")
@@ -107,6 +140,68 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.approval.set_sensitive(self.pending is not None and not self.busy and self.installed)
         self.add_button.set_sensitive(bool(self.pending and self.approval.get_active()
                                            and self.installed and not self.busy))
+        self._sync_pair_buttons()
+
+    def _pair_changed(self, *_args):
+        self.pair_consent.set_active(False)
+        self._sync_pair_buttons()
+
+    def _sync_pair_buttons(self, *_args):
+        self.pair_button.set_sensitive(bool(
+            self.installed and not self.busy and self.pair_consent.get_active()
+            and self.pair_host.get_text().strip() and self.pair_name.get_text().strip()
+            and self.pair_port.get_text().strip() and self.pair_key.get_text()))
+
+    def pair_server(self, *_args):
+        if not self.installed or self.busy or not self.pair_consent.get_active():
+            return
+        try:
+            data = {
+                "server": self.pair_host.get_text(),
+                "port": int(self.pair_port.get_text()),
+                "client_name": self.pair_name.get_text(),
+                "auth_key": self.pair_key.get_text(),
+            }
+            validate_pair_request(data)
+        except (PairError, ValueError) as exc:
+            self.pair_result.set_text(str(exc) if isinstance(exc, PairError)
+                                      else "Enter a valid UrBackup port number.")
+            return
+        self.pair_key.set_text("")
+        self.pair_consent.set_active(False)
+        self.busy = True
+        self._sync_buttons()
+        self.pair_result.set_text("Awaiting local approval; checking UrBackup client settings…")
+
+        def worker():
+            try:
+                outcome = subprocess.run([PKEXEC, PAIR_HELPER, "--pair"],
+                    input=json.dumps(data), stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL, text=True, timeout=120, check=False)
+                if outcome.returncode in (126, 127):
+                    message = "Administrator approval cancelled or unavailable. No pairing confirmed."
+                elif outcome.returncode != 0:
+                    message = "Pairing refused or outcome unknown. Inspect client status before retrying."
+                else:
+                    result = json.loads(outcome.stdout)
+                    if result.get("status") == "connection_reported" and result.get("connection_reported") is True:
+                        message = "UrBackup reports a connection to the selected server. No backup or restore verified."
+                    elif result.get("status") == "settings_submitted_unverified":
+                        message = "UrBackup settings submitted; connection not yet verified. Click Refresh after the client reconnects."
+                    else:
+                        message = "Unexpected pairing result. Inspect UrBackup before retrying."
+            except (OSError, ValueError, TypeError, subprocess.TimeoutExpired):
+                message = "Pairing outcome unknown. Inspect UrBackup status before retrying."
+            GLib.idle_add(self._finish_pair, message)
+
+        Thread(target=worker, daemon=True).start()
+
+    def _finish_pair(self, message: str):
+        self.busy = False
+        self.pair_result.set_text(message)
+        self._sync_buttons()
+        self.refresh()
+        return False
 
     def refresh(self, *_args):
         if self.busy:
@@ -131,10 +226,14 @@ class ClientWindow(Gtk.ApplicationWindow):
             "UrBackup client found" if snapshot.installed
             else "UrBackup client not installed or not trusted")
         if snapshot.backend_readable:
-            if snapshot.reported_servers == 0:
-                message = "Client reports no servers (servers: []). Backup scheduling is not ready."
+            if snapshot.connected_reported and snapshot.reported_servers == 0:
+                message = "UrBackup reports Internet connectivity but an empty server list. Verify the client is online in the server console; backups are not confirmed."
+            elif snapshot.reported_servers == 0:
+                message = "No UrBackup servers reported (servers: []). Use the pairing step below."
+            elif snapshot.connected_reported and snapshot.internet_status == "connected":
+                message = f"UrBackup reports an Internet connection ({snapshot.reported_servers} server(s)). This does not verify a backup or server identity independently."
             else:
-                message = f"Client reports {snapshot.reported_servers} server(s); actual server-side backup health is unverified."
+                message = f"UrBackup reports {snapshot.reported_servers} server(s), connection state {snapshot.internet_status or 'unknown'}. Backups are unverified."
         else:
             message = "Could not read UrBackup status. Check the local service, then refresh."
         self.server_status.set_text(message)
