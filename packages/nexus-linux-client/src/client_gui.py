@@ -16,6 +16,7 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, GLib, Gtk
 
 from client_core import ClientError, ClientSnapshot, probe, validate_folder
+from client_presentation import connection_presentation
 from client_pair import PairError, validate_pair_request
 from folder_report import make_local_report
 from tray_config import ConfigError, read_console_url, save_console_url, autostart_enabled, set_autostart
@@ -24,6 +25,18 @@ HELPER = "/usr/lib/nexus-linux-client/add_folder.py"
 PKEXEC = "/usr/bin/pkexec"
 PAIR_HELPER = "/usr/lib/nexus-linux-client/pair_server.py"
 GLASS_CSS = "/usr/lib/nexus-linux-client/classic-glass.css"
+CLIENT_VERSION = "/usr/lib/nexus-linux-client/VERSION"
+
+
+def client_version() -> str:
+    """Show the package identity so users can confirm a GUI upgrade."""
+    try:
+        value = Path(CLIENT_VERSION).read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError):
+        return "development"
+    import re
+    return value if re.fullmatch(r"[0-9A-Za-z.+~:-]{1,48}", value) else "unknown"
+
 
 
 def label(text: str, *, muted: bool = False) -> Gtk.Label:
@@ -76,6 +89,9 @@ class ClientWindow(Gtk.ApplicationWindow):
         subtitle = label("Protect your files  ·  Connect  /  Choose  /  Approve")
         subtitle.add_css_class("nexus-subtitle")
         hero.append(subtitle)
+        version = label("LINUX CLIENT " + client_version() + "  ·  LOCAL UI")
+        version.add_css_class("nexus-version")
+        hero.append(version)
         root.append(hero)
         root.append(scroller)
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
@@ -456,11 +472,16 @@ class ClientApplication(Gtk.Application):
         if settings is not None:
             settings.set_property("gtk-application-prefer-dark-theme", True)
         display = Gdk.Display.get_default()
-        if display is not None and Path(GLASS_CSS).is_file():
-            provider = Gtk.CssProvider()
-            provider.load_from_path(GLASS_CSS)
-            Gtk.StyleContext.add_provider_for_display(
-                display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        if display is not None and not getattr(self, "_glass_css_loaded", False):
+            css_path = Path(GLASS_CSS)
+            if not css_path.is_file():
+                css_path = Path(__file__).with_name("classic-glass.css")
+            if css_path.is_file():
+                provider = Gtk.CssProvider()
+                provider.load_from_path(str(css_path))
+                Gtk.StyleContext.add_provider_for_display(
+                    display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+                self._glass_css_loaded = True
         window = self.props.active_window
         if window is None:
             window = ClientWindow(self)
