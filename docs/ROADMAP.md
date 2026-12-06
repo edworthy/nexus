@@ -6,6 +6,21 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Linux Client 0.1.0-7 — GTK4 viewport regression
+
+**Source fix ready, real desktop verification pending.** The 0.1.0-6 GTK
+Client could display the Classic Glass banner and *Backup setup* heading
+but leave the remaining window blank. The vertical `Gtk.ScrolledWindow`
+did not have `vexpand` enabled after refactoring from a single child
+window to the banner + content box. The new client expands the viewport,
+fills content width and avoids selectable static headings. A dedicated
+opt-in GTK smoke test verifies actual widget allocation and all three
+pages, supplementing the existing headless source and package checks.
+
+Only the standalone client version advances to `0.1.0-7`.
+Install and visually check on Debian/Ubuntu GUI endpoints before closing
+the regression. The server Suite and backup permissions are unchanged.
+
 ## Linux Client 0.1.0-6 — Guided Classic Glass pages
 
 **Source implemented, full build and live GUI acceptance pending.** The
