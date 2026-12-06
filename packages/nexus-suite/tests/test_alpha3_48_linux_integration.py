@@ -63,7 +63,10 @@ class Alpha348LinuxBackupIntegration(unittest.TestCase):
         guide = read("web/nexus-web/src/LinuxClientSetup.tsx")
         self.assertIn("setClientPlatform('linux')", app)
         self.assertIn("setSelectedClientId('')", app)
-        self.assertIn("<WindowsFirstBackup key={clientPlatform} platform={clientPlatform}", app)
+        # Both platform-dependent workflows must reset when the OS changes,
+        # but sibling React keys must be distinct to preserve reconciliation.
+        self.assertIn("<BackupPolicyWizard key={`backup-policy-${clientPlatform}`}", app)
+        self.assertIn("<WindowsFirstBackup key={`first-backup-${clientPlatform}`} platform={clientPlatform}", app)
         self.assertIn("platform = 'windows'", ui)
         self.assertIn("START LINUX FILE BACKUP", ui)
         self.assertIn("linuxMachineConfirmed", ui)
