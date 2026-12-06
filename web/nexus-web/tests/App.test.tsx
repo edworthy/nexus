@@ -549,6 +549,7 @@ describe('B014 consolidated computer backup overview',()=>{
     loggedIn();
     render(<App/>);
     fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    expect(screen.getByRole('button',{name:'Add computer'})).toBeTruthy();
     const guide=screen.getByRole('region',{name:'Add computer to Nexus'});
     expect(within(guide).getByRole('heading',{name:'Add computer'})).toBeTruthy();
     expect(screen.getByRole('button',{name:'Find computers automatically'})).toBeTruthy();
