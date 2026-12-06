@@ -6,6 +6,7 @@ window.nexus-client { background: #0d1b29; color: #eaf4ff; }
   border-bottom: 1px solid #568bb3; padding: 22px 28px;
 }
 .nexus-brand { font-weight: 800; font-size: 28px; color: #ffffff; }
+.nexus-content label.title-1 { color: #f1f8ff; }
 .nexus-subtitle { color: #d1e8fb; font-size: 12px; }
 .nexus-content { padding: 22px 24px 30px; }
 .nexus-card {
