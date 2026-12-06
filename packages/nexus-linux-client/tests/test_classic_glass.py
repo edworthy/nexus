@@ -62,6 +62,14 @@ class ClassicGlassTests(unittest.TestCase):
         self.assertIn("self.scroller = scroller", source)
         self.assertIn("content.set_hexpand(True)", source)
         self.assertIn("content.set_halign(Gtk.Align.FILL)", source)
+        # The real GUI smoke test checks allocated height, not only symbols.
+        smoke = ROOT / "qa/gtk_layout_smoke.py"
+        self.assertTrue(smoke.is_file())
+        smoke_source = smoke.read_text(encoding="utf-8")
+        ast.parse(smoke_source, filename=str(smoke))
+        self.assertIn("window.scroller.get_allocated_height()", smoke_source)
+        self.assertIn("window.sections.set_visible_child_name(page)", smoke_source)
+        self.assertIn("patch.object(client_gui.ClientWindow, \"refresh\"", smoke_source)
 
     def test_headings_are_not_text_selection_surfaces(self):
         source = GUI.read_text(encoding="utf-8")
