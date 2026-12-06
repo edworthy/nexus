@@ -18,7 +18,7 @@ from gi.repository import Gdk, GLib, Gtk
 from client_core import ClientError, ClientSnapshot, probe, validate_folder
 from client_pair import PairError, validate_pair_request
 from folder_report import make_local_report
-from tray_config import ConfigError, read_console_url, save_console_url
+from tray_config import ConfigError, read_console_url, save_console_url, autostart_enabled, set_autostart
 
 HELPER = "/usr/lib/nexus-linux-client/add_folder.py"
 PKEXEC = "/usr/bin/pkexec"
@@ -165,6 +165,10 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.tray_launch.set_halign(Gtk.Align.START)
         self.tray_launch.connect("clicked", self.start_tray)
         content.append(self.tray_launch)
+        self.tray_autostart = Gtk.CheckButton(label="Start backup indicator when I sign in")
+        self.tray_autostart.set_active(autostart_enabled())
+        self.tray_autostart.connect("toggled", self.toggle_tray_autostart)
+        content.append(self.tray_autostart)
         self.companion_status = label("On GNOME, an AppIndicator/KStatusNotifierItem-capable shell extension may be needed to display the tray icon.", muted=True)
         content.append(self.companion_status)
         self._sync_buttons()
@@ -203,6 +207,16 @@ class ClientWindow(Gtk.ApplicationWindow):
             return
         self.companion_status.set_text("Saved user-approved HTTPS console: " + url
             + ". The browser will still verify its TLS certificate.")
+
+    def toggle_tray_autostart(self, button):
+        try:
+            set_autostart(button.get_active())
+        except ConfigError as exc:
+            self.companion_status.set_text(str(exc))
+            return
+        self.companion_status.set_text(
+            "Tray startup enabled for this user." if button.get_active()
+            else "Tray startup disabled for this user.")
 
     def start_tray(self, *_args):
         try:
