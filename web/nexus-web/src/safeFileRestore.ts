@@ -12,7 +12,7 @@ export type RestorePlan = {
 
 export function verifiedUrBackupLink(raw: string): string | null {
   if(raw.length < 9 || raw.length > 512 || raw.trim()!==raw ||
-     /[\u0000-\u001f\u007f\\]/.test(raw))return null;
+     /[\u0000-\u001f\u007f\\]/.test(raw) || /%(?:2f|5c|2e)/i.test(raw))return null;
   try{
     const url = new URL(raw);
     if(url.protocol!=='https:' || !url.hostname || url.username ||
