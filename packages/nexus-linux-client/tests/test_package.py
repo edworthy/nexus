@@ -10,7 +10,7 @@ SRC = ROOT / "packages/nexus-linux-client/src"
 
 class ClientPackagingGate(unittest.TestCase):
     def test_source_parses_and_contains_no_shell_or_network_writer(self):
-        for name in ("client_core.py", "client_gui.py", "add_folder.py", "client_pair.py", "pair_server.py", "folder_report.py", "tray_config.py", "client_tray.py"):
+        for name in ("client_core.py", "client_presentation.py", "client_gui.py", "add_folder.py", "client_pair.py", "pair_server.py", "folder_report.py", "tray_config.py", "client_tray.py"):
             source = (SRC / name).read_text()
             ast.parse(source)
             self.assertNotIn("shell=True", source)
@@ -36,8 +36,17 @@ class ClientPackagingGate(unittest.TestCase):
     def test_version_and_build_wiring(self):
         manifest = (ROOT / "installer/packaging/versions.env").read_text()
         # The standalone client has a version independent of the server suite.
-        self.assertIn("NEXUS_LINUX_CLIENT_VERSION=0.1.0-4", manifest)
-        self.assertIn("NEXUS_SUITE_VERSION=0.1.0~alpha3-54", manifest)
+        # A historical source gate must not freeze the current release.
+        # Validate manifest declarations and their use by real builders.
+        self.assertRegex(
+            manifest, r"(?m)^NEXUS_LINUX_CLIENT_VERSION=[0-9][0-9A-Za-z.+~:-]*$")
+        self.assertRegex(
+            manifest, r"(?m)^NEXUS_SUITE_VERSION=[0-9][0-9A-Za-z.+~:-]*$")
+        client_build = (ROOT / "packages/nexus-linux-client/build-deb.sh").read_text()
+        suite_build = (ROOT / "packages/nexus-suite/build-deb.sh").read_text()
+        self.assertIn('VERSION="$NEXUS_LINUX_CLIENT_VERSION"', client_build)
+        self.assertIn('nexus-linux-client_${VERSION}_all.deb', client_build)
+        self.assertIn('nexus-suite_${NEXUS_SUITE_VERSION}_all.deb', suite_build)
         builder = (ROOT / "build-next-deb.sh").read_text()
         self.assertIn("packages/nexus-linux-client/tests", builder)
         self.assertIn("packages/nexus-linux-client/build-deb.sh", builder)
