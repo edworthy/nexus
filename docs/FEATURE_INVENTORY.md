@@ -22,7 +22,7 @@
 - **Planned:** no working integrated feature exists yet.
 - **Experimental:** a supported upstream capability may need a version-specific recovery test before Nexus can advertise it.
 
-## Feature register (99 requirements)
+## Feature register (107 requirements)
 
 ### Platform and installation
 
@@ -177,6 +177,21 @@
 | F097 | Automated cross-platform release smoke and VM install matrix | B041 | Core | Current local unit CI only |
 | F098 | Operator documentation, accessible UX and support diagnostics | B041 | Core | Planned |
 | F099 | v1.0 stable release criteria and compatibility claims | B041 | Core | Planned |
+
+### Planned optional Music Server expansion (Alpha3-56–60)
+
+These are future requirements in the Applications lane. Their target slices are not additional signed-off B-number release gates; B033 application acceptance and platform/security requirements remain applicable. See [Music Server design and QA](MUSIC_SERVER.md).
+
+| ID | Feature | Target build(s) | Priority | Present state / boundary |
+|---|---|---|---|---|
+| F100 | Opt-in native OwnTone service lifecycle and honest health in Nexus | Alpha3-56 / B033 | Optional | Planned; no working media service |
+| F101 | Approved local/SMB music folder selection and read-only indexing | Alpha3-57 / B033 | Optional | Planned; no arbitrary-path or symlink traversal |
+| F102 | iTunes-compatible DAAP library advertisement via mDNS/Bonjour | Alpha3-58 / B033 | Optional | Planned; client/version and LAN tests required |
+| F103 | Authenticated Nexus music browsing, artwork and browser playback | Alpha3-59 / B033 | Optional | Planned; restricted media proxy, no direct admin API |
+| F104 | Playlist browsing and management without silent tag mutations | Alpha3-59 / B033 | Optional | Planned; metadata editing deferred |
+| F105 | Supported AirPlay and Chromecast playback/output management | Alpha3-60 / B033 | Optional | Planned; receiver-specific compatibility testing |
+| F106 | Optional separate Gerbera DLNA/UPnP serving | Alpha3-60 / B033 | Optional | Planned; default disabled; explicit LAN access |
+| F107 | Least-privilege packaging, path/role/network controls and regression tests | Alpha3-56–60 / B033 | Core gate for optional feature | Planned; no unconditional dependency or WAN port |
 
 ## Invariants that every build must maintain
 
