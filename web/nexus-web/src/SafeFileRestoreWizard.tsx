@@ -48,6 +48,7 @@ export default function SafeFileRestoreWizard({client,platform,serviceObserved,c
       serviceObserved={serviceObserved} onSelectVersion={item=>{
         setVersion('Backup '+item.backup_id);
         setProviderSelectedId(item.backup_id);
+        setFile('');  // A different backup may contain different files.
         setApprovedCopy(false);
       }}/>
     <p><strong>2 · In UrBackup,</strong> sign in using an account restricted to the intended computer's <code>browse_backups</code> permission. Select that computer, a file-backup version, then an individual file. Use <strong>Download</strong>, not a direct server-to-client Restore action.</p>
