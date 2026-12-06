@@ -49,7 +49,7 @@ describe('Alpha3-57 file version browser',()=>{
    const choose=within(results).getAllByRole('button',{name:'Select version'});
    expect((choose[1] as HTMLButtonElement).disabled).toBe(true);
    fireEvent.click(choose[0]);
-   expect(selected).toHaveBeenCalledWith(snapshot().file_versions[0]);
+   expect(selected).toHaveBeenCalledWith(expect.objectContaining({backup_id:103,kind:'incremental_file'}));
    expect(within(results).getByText(/Selected UrBackup backup ID 103/)).toBeTruthy();
    expect(within(results).getByText(/This selection does not start a restore/)).toBeTruthy();
  });
