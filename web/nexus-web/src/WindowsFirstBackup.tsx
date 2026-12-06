@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { api, ApiError, type UrBackupClientsReply, type UrBackupStartFileReply, type UrBackupStatus } from './api';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { api, ApiError, type UrBackupClientsReply, type UrBackupStartFileReply, type UrBackupStatus, type UrBackupFileProgressReply, type UrBackupFileHistoryReply } from './api';
 import { assessFirstFileBackup } from './windowsFirstBackup';
+import { assessBackupNowObservation } from './backupNow';
 import BackupProgressAndRestore from './BackupProgressAndRestore';
 import LinuxEasyBackup from './LinuxEasyBackup';
 
@@ -21,14 +22,83 @@ export default function WindowsFirstBackup({ clients, server, csrf, selectedClie
   const [attempted, setAttempted] = useState(false);
   const [startResult, setStartResult] = useState<UrBackupStartFileReply | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
+  const [watchConsent,setWatchConsent] = useState(false);
+  const [watching,setWatching] = useState(false);
+  const [watchError,setWatchError] = useState('');
+  const [latestProgress,setLatestProgress] = useState<UrBackupFileProgressReply|null>(null);
+  const [latestHistory,setLatestHistory] = useState<UrBackupFileHistoryReply|null>(null);
+  const [watchStartEpoch,setWatchStartEpoch] = useState<number|null>(null);
+  const watcher = useRef<{user:string;pass:string;id:number;name:string;expires:number;started:number}|null>(null);
+  const watchTimer = useRef<ReturnType<typeof setInterval>|null>(null);
+  const watchBusy = useRef(false);
+  const watchVersion = useRef(0);
+  const watchSamples = useRef(0);
+
+  function stopWatching(){
+    watchVersion.current++;
+    watcher.current=null;
+    if(watchTimer.current!==null){window.clearInterval(watchTimer.current);watchTimer.current=null;}
+    setWatching(false);
+  }
+  async function checkProgressNow(){
+    const lease=watcher.current;
+    if(!lease || watchBusy.current) return;
+    if(Date.now()>=lease.expires){
+      stopWatching();
+      setWatchError('Live watch expired after three minutes. Enter the restricted credentials again to resume observation.');
+      return;
+    }
+    const version=watchVersion.current;
+    watchBusy.current=true;
+    try{
+      const reply=await api.urbackupFileProgress(csrf,lease.user,lease.pass,lease.id,lease.name);
+      if(watchVersion.current!==version||watcher.current!==lease)return;
+      const result=assessBackupNowObservation(lease.id,lease.name,lease.started,
+        Math.floor(Date.now()/1000),reply,null);
+      if(result.state==='unavailable')throw new Error('Progress validation failed');
+      setLatestProgress(reply);
+      watchSamples.current+=1;
+      // No active job is not completion; independently inspect history.
+      // One-time account may lack lastacts permission: surface an unknown,
+      // but do not convert this into a false job failure.
+      if(reply.progress_state==='none_reported'&&watchSamples.current%3===0){
+        try{
+          const history=await api.urbackupFileHistory(csrf,lease.user,lease.pass,lease.id,lease.name);
+          if(watchVersion.current!==version||watcher.current!==lease)return;
+          const observed=assessBackupNowObservation(lease.id,lease.name,lease.started,
+            Math.floor(Date.now()/1000),reply,history);
+          if(observed.state==='unavailable')throw new Error('History validation failed');
+          setLatestHistory(history);
+        }catch{
+          if(watchVersion.current===version&&watcher.current===lease)
+            setWatchError('Recent history could not be verified. The running job is not marked complete.');
+        }
+      }
+    }catch{
+      if(watchVersion.current===version){
+        stopWatching();
+        setWatchError('Live UrBackup progress unavailable. The backup may still be running; inspect the UrBackup server before retrying.');
+      }
+    }finally{watchBusy.current=false;}
+  }
 
   // A new one-time login/status snapshot requires the operator to reselect
   // the computer, preventing a stale selection from silently carrying over.
   useEffect(() => {
     setStartPassword(''); setConfirmation(''); setLinuxMachineConfirmed(false);
-    setAttempted(false);
-    setStartResult(null); setStartError(null);
+    setAttempted(false);setWatchConsent(false);
+    setStartResult(null); setStartError(null);setWatchError('');
+    setLatestProgress(null);setLatestHistory(null);setWatchStartEpoch(null);
+    watchVersion.current++;
+    watcher.current=null;
+    if(watchTimer.current!==null){window.clearInterval(watchTimer.current);watchTimer.current=null;}
+    setWatching(false);
   }, [clients, selectedId, platform]);
+  useEffect(()=>()=> {
+    watcher.current=null;
+    watchVersion.current++;
+    if(watchTimer.current!==null)window.clearInterval(watchTimer.current);
+  },[]);
 
   const chosen = clients?.clients.find(client => String(client.id) === selectedId) ?? null;
   const observedEpoch = clients?.observed_epoch ?? null;
@@ -68,6 +138,17 @@ export default function WindowsFirstBackup({ clients, server, csrf, selectedClie
         throw new Error('Invalid backup request acknowledgement');
       }
       setStartResult(reply);
+      if(reply.request_state==='accepted_unverified'&&watchConsent){
+        const started=Math.floor(Date.now()/1000);
+        const lease={user:startUsername,pass:passwordOnce,id:chosen.id,name:chosen.name,
+          started,expires:Date.now()+180000};
+        watcher.current=lease;
+        watchSamples.current=0;
+        setWatchStartEpoch(started);setLatestProgress(null);setLatestHistory(null);
+        setWatching(true);setWatchError('');
+        void checkProgressNow();
+        watchTimer.current=window.setInterval(()=>{void checkProgressNow();},15000);
+      }
     } catch (error) {
       setStartError(error instanceof ApiError && error.status===429
         ? 'Backup-start cooldown active. Read client status again before retrying.'
@@ -107,9 +188,10 @@ export default function WindowsFirstBackup({ clients, server, csrf, selectedClie
           <p className="small-muted">Last reported file backup: {new Date(observation.lastFileBackupEpoch * 1000).toLocaleString('en-GB')}</p>}
       </div>
     </div>
-    <div className="backup-review">
-      <h4>{isLinux?'Start your first Linux file backup':'Request one full file backup'}</h4>
-      <p className="small-muted">Only for a test computer you own or administer. Use a dedicated UrBackup account with <code>status</code> and <code>start_backup</code> permissions. UrBackup grants start_backup at server scope, so keep this account restricted and do not save its password.</p>
+    <div className="backup-review" id="nexus-backup-now" aria-label="Backup now">
+      <h4>Back Up Now · {platformLabel} full-file backup</h4>
+      <p className="small-muted">Start one explicitly confirmed full-file backup of the selected computer. This uses UrBackup's existing backup engine, not an independent Nexus data copy.</p>
+      <p className="small-muted">Only for a computer you own or administer. Use a restricted UrBackup account with <code>status</code> and <code>start_backup</code> permissions. For optional monitoring it also needs <code>progress</code> and <code>lastacts</code>. The password is never sent to Nexus storage.</p>
       {isLinux && <label>
         <input type="checkbox" checked={linuxMachineConfirmed}
           disabled={!chosen || chosen.online !== true}
@@ -128,6 +210,11 @@ export default function WindowsFirstBackup({ clients, server, csrf, selectedClie
           <input id="urbackup-start-confirm" required autoComplete="off"
             value={confirmation} onChange={event=>setConfirmation(event.target.value)}/>
         </>}
+        <label>
+          <input type="checkbox" checked={watchConsent} disabled={requesting||attempted}
+            onChange={event=>setWatchConsent(event.target.checked)}/>
+          Watch live progress for three minutes after starting (one-time credentials retained only in this browser tab during that window).
+        </label>
         <button type="submit" className="btn btn-primary" disabled={!canStart}>
           {requesting?'Sending request…':isLinux?'Start first Linux backup':'Request full file backup'}
         </button>
@@ -138,6 +225,27 @@ export default function WindowsFirstBackup({ clients, server, csrf, selectedClie
           ? 'The provider response was uncertain. The request may have started; inspect UrBackup before retrying.'
           : 'UrBackup rejected the start request. No successful backup is claimed.'}</p>}
       {startError && <p role="alert">{startError}</p>}
+      {watchStartEpoch!==null&&startResult?.request_state==='accepted_unverified'&&
+        <section role="region" aria-label="Live backup monitoring">
+          <h5>Live backup status · provider reported</h5>
+          {(()=>{
+            const status=assessBackupNowObservation(chosen?.id??0,chosen?.name??'',
+              watchStartEpoch,Math.floor(Date.now()/1000),latestProgress,latestHistory);
+            return <div role="status">
+              <strong>{status.text}</strong>
+              {status.percent!==null&&<p>Progress reported: {status.percent.toFixed(1)}%</p>}
+              <p className="small-muted">Backup integrity independently verified: No. Restore verified: No.</p>
+            </div>;
+          })()}
+          {watching&&<div className="row">
+            <button type="button" className="btn btn-secondary"
+              onClick={()=>{void checkProgressNow();}}>Refresh backup progress</button>
+            <button type="button" className="btn btn-secondary"
+              onClick={()=>stopWatching()}>Stop watching (backup continues)</button>
+          </div>}
+          {!watching&&<p className="small-muted">Monitoring stopped. This does not stop or cancel a backup job.</p>}
+        </section>}
+      {watchError&&<p role="alert">{watchError}</p>}
       {attempted && <p className="small-muted">For another attempt, refresh the one-time client list above. Nexus also limits repeat requests on the server.</p>}
       <p className="small-muted">A request is not proof of a completed backup. Restore a disposable file to a different folder and compare contents before accepting the workflow. Subsequent backups are scheduled by UrBackup if configured and connected, not by repeatedly pressing Start here.</p>
     </div>
