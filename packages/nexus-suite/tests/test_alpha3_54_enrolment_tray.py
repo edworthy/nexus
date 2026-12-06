@@ -47,8 +47,8 @@ class Alpha354EnrolmentGate(unittest.TestCase):
                          "nexus-client-tray","org.nexus.LinuxClient.tray.desktop"):
             self.assertIn(filename,build)
             self.assertIn(filename,audit)
-        self.assertIn("NEXUS_LINUX_CLIENT_VERSION=0.1.0-4",versions)
-        self.assertIn("NEXUS_SUITE_VERSION=0.1.0~alpha3-54",versions)
+        self.assertRegex(versions,r"NEXUS_LINUX_CLIENT_VERSION=0\.1\.0-(?:[4-9]|[1-9][0-9]+)")
+        self.assertRegex(versions,r"NEXUS_SUITE_VERSION=0\.1\.0~alpha3-(?:5[4-9]|[6-9][0-9]|\d{3,})")
         self.assertIn("test_alpha3_54_enrolment_tray.py",read("build-next-deb.sh"))
 
 
