@@ -6,6 +6,29 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Alpha3-55 — Back Up Now and observed progress
+
+**Source built, live acceptance pending.** Add a visible **Back Up Now**
+shortcut beside **Add computer**. One selected online client can submit a
+previously supported owner-confirmed full-file backup request. An
+optional, explicitly approved three-minute monitoring window reads the
+existing UrBackup progress API every 15 seconds and checks recent history
+when no active action is reported. The session keeps one-time credentials
+only in transient browser memory and stops on expiry, navigation, client
+change or manual stop.
+
+The progress UI never claims completion from a 100% indicator, a vanished
+job or a provider-reported recent backup record. File integrity, actual
+source folders and restore checks remain separate. The optional Linux
+tray adds **Back Up Now… (confirm in console)** as an HTTPS-browser
+shortcut only; it does not silently start/cancel a backup.
+
+**Alpha3-56** follows with a safe file-version restore flow and
+explicit destination/overwrite protection; job stop/cancel requires
+independent action-identity and owner-confirmation review.
+
+[Alpha3-55 scope and QA](ALPHA3_55_BACKUP_NOW.md).
+
 ## Alpha3-54 — Add Computer and optional Linux tray companion
 
 **Source implemented, pending integrated verification.** The Computers &
