@@ -63,6 +63,7 @@ _ub_clients_spec.loader.exec_module(_ub_clients)
 urbackup_client_lookup = _ub_clients.fetch_clients
 urbackup_file_progress = _ub_clients.fetch_file_progress
 urbackup_file_history = _ub_clients.fetch_file_history
+urbackup_file_versions = _ub_clients.fetch_file_backup_versions
 urbackup_log_diagnostics = _ub_clients.fetch_file_log_diagnostics
 # B016: a separate tightly bounded per-client schedule configurator.
 _ub_policy_path = Path(__file__).with_name('nexus_backup_policy.py')
@@ -944,6 +945,50 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
                     return self.respond(403, {'error': 'urbackup_login_denied'})
                 except (_ub_clients.ClientStatusError, OSError, TimeoutError, ValueError):
                     return self.respond(503, {'error': 'urbackup_diagnostics_unavailable'})
+                finally:
+                    _urbackup_lookup_slots.release()
+            if path == '/api/v1/private/backup/urbackup/versions':
+                # Owner/CSRF required. One selected client; metadata-only
+                # UrBackup browse_backups permission; no file/path access.
+                if user['role'] != 'owner':
+                    return self.respond(403, {'error': 'owner_required'})
+                required = {'username', 'password', 'client_id', 'client_name'}
+                if (set(payload) != required or
+                        type(payload['client_id']) is not int or
+                        not 0 < payload['client_id'] <= 2147483647 or
+                        not all(isinstance(payload[k], str)
+                                for k in ('username', 'password', 'client_name')) or
+                        not payload['username'] or not payload['password'] or
+                        not 1 <= len(payload['client_name']) <= 100):
+                    return self.respond(400, {'error': 'invalid_backup_versions_request'})
+                observed = core_urbackup_status()
+                if (not isinstance(observed, dict) or
+                        observed.get('package_status') != 'installed' or
+                        observed.get('service_status') != 'active' or
+                        not isinstance(observed.get('local_web_port'), dict) or
+                        observed['local_web_port'].get('status') != 'reachable_unverified'):
+                    return self.respond(503, {'error': 'urbackup_local_service_unverified'})
+                if not _urbackup_lookup_slots.acquire(blocking=False):
+                    return self.respond(429, {'error': 'urbackup_lookup_busy'})
+                try:
+                    result = urbackup_file_versions(
+                        payload['username'], payload['password'],
+                        payload['client_id'], payload['client_name'])
+                    if (not isinstance(result, dict) or
+                            result.get('source') != 'urbackup_authenticated_backups_api' or
+                            result.get('client_id') != payload['client_id'] or
+                            result.get('client_name') != payload['client_name'] or
+                            result.get('file_contents_included') is not False or
+                            result.get('backup_integrity_verified') is not False or
+                            result.get('restore_verified') is not False or
+                            result.get('credentials_stored') is not False or
+                            result.get('privileged_actions') is not False):
+                        return self.respond(503, {'error': 'urbackup_versions_unavailable'})
+                    return self.respond(200, result)
+                except _ub_clients.ClientAuthenticationError:
+                    return self.respond(403, {'error': 'urbackup_login_denied'})
+                except (_ub_clients.ClientStatusError, OSError, TimeoutError, ValueError):
+                    return self.respond(503, {'error': 'urbackup_versions_unavailable'})
                 finally:
                     _urbackup_lookup_slots.release()
             if path == '/api/v1/private/backup/urbackup/history':
