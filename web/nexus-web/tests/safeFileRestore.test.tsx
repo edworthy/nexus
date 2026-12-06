@@ -94,6 +94,9 @@ describe('Alpha3-56 download-first file recovery',()=>{
     const fetchVersions=vi.spyOn(api,'urbackupFileVersions').mockResolvedValue(response);
     const {rerender}=render(<SafeFileRestoreWizard client={client}
       platform="linux" serviceObserved={true} csrf="test-csrf"/>);
+    fireEvent.change(screen.getByLabelText('UrBackup restore web address (HTTPS)'),
+      {target:{value:'https://backups.home/urbackup/'}});
+    fireEvent.click(screen.getByLabelText(/I have checked that this HTTPS address/));
     fireEvent.change(screen.getByLabelText('UrBackup version-reader account'),
       {target:{value:'version-reader'}});
     fireEvent.change(screen.getByLabelText('Version-reader password (one-time)'),
@@ -103,9 +106,6 @@ describe('Alpha3-56 download-first file recovery',()=>{
     fireEvent.click(within(listing).getByRole('button',{name:'Select version'}));
     const version=screen.getByLabelText(/Backup version shown in UrBackup/);
     expect((version as HTMLInputElement).value).toBe('Backup 103');
-    fireEvent.change(screen.getByLabelText('UrBackup restore web address (HTTPS)'),
-      {target:{value:'https://backups.home/urbackup/'}});
-    fireEvent.click(screen.getByLabelText(/I have checked that this HTTPS address/));
     fireEvent.change(screen.getByLabelText(/Filename downloaded from the selected backup version/),
       {target:{value:'report.txt'}});
     const plan=screen.getByRole('region',{name:'Reviewed recovery plan'});
