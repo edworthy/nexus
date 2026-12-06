@@ -6,6 +6,22 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Alpha3-51 — local Linux client GUI (first usable path)
+
+**Built prototype, pending Debian/Ubuntu desktop acceptance:** standalone
+`nexus-linux-client_0.1.0-1_all.deb` with GTK4 folder picker, per-change
+local consent, authenticated fixed PolicyKit helper and read-only UrBackup
+client/status/folder inspection. The client does not require terminal commands
+for routine folder setup. It intentionally supports only regular, non-hidden
+home subfolders; it never writes server configuration or starts a backup.
+
+**Next milestones:** Alpha3-52 guided server pairing/connection assurance;
+Alpha3-53 effective folder/schedule verification; Alpha3-54 independently
+verified file restores; Alpha3-55 simple consolidated protection dashboard.
+No machine is called **protected** until a real job and restore test pass.
+
+[Alpha3-51 scope, QA and constraints](ALPHA3_51_LINUX_CLIENT_GUI.md).
+
 ## Alpha3-50 — console-first backup setup and dark default
 
 Glass now defaults to **dark mode** (including initial login/setup), with
