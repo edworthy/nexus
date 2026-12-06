@@ -14,6 +14,7 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf -- "$STAGE"' EXIT
 BASE="$ROOT/packages/nexus-linux-client/src"
 install -D -m 0644 "$BASE/client_core.py" "$STAGE/usr/lib/nexus-linux-client/client_core.py"
+install -D -m 0644 "$BASE/client_presentation.py" "$STAGE/usr/lib/nexus-linux-client/client_presentation.py"
 install -D -m 0644 "$BASE/client_pair.py" "$STAGE/usr/lib/nexus-linux-client/client_pair.py"
 install -D -m 0644 "$BASE/folder_report.py" "$STAGE/usr/lib/nexus-linux-client/folder_report.py"
 install -D -m 0644 "$BASE/tray_config.py" "$STAGE/usr/lib/nexus-linux-client/tray_config.py"
