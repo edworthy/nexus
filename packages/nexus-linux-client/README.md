@@ -1,4 +1,4 @@
-# Nexus Linux Client (Alpha3-54)
+# Nexus Linux Client (Classic Glass refresh)
 
 Standalone GTK4 desktop endpoint package for Debian 13 / Ubuntu; it is **not**
 installed on the headless Nexus server. The official UrBackup Linux client
@@ -7,7 +7,7 @@ must already be installed and running. Nexus does not install UrBackup.
 ## Use the GUI
 
 1. Install the updated client package on the computer to protect:
-       sudo apt install ./nexus-linux-client_0.1.0-4_all.deb
+       sudo apt install ./nexus-linux-client_0.1.0-5_all.deb
 2. Start **Nexus Linux Client** from the applications menu.
 3. In the **UrBackup web administration** console on the Nexus server, choose
    Status > Add new client > Internet client. Copy the exact client name
@@ -62,7 +62,7 @@ From the Nexus repository root:
 
     python3 -m unittest discover -s packages/nexus-linux-client/tests -v
     bash packages/nexus-linux-client/build-deb.sh out/nexus-client
-    python3 packages/nexus-linux-client/qa/verify_client.py out/nexus-client/nexus-linux-client_0.1.0-4_all.deb
+    python3 packages/nexus-linux-client/qa/verify_client.py out/nexus-client/nexus-linux-client_0.1.0-5_all.deb
 
 Headless tests require no root, UrBackup or GTK installation.
 Disposable Debian/Ubuntu desktop and actual connection tests remain required.
@@ -110,3 +110,33 @@ may still require UrBackup's authenticated IP/hostname hint or Internet
 client pairing. Native discoverability is not mutual cryptographic trust.
 
 Further details: docs/ALPHA3_54_ADD_COMPUTER_TRAY.md
+
+## GTK4 Classic Glass visual refresh (client 0.1.0-5)
+
+This is an actual change to the standalone **Linux desktop client's GTK4
+window**, not the server web console. It adds the dark blue Nexus banner,
+server-connection status tile, card-based pairing and folder setup,
+backup-folder inventory, tray companion panel and visually consistent primary
+actions. All existing local PolicyKit approval and UrBackup safety boundaries
+remain unchanged. The stylesheet is installed in
+`/usr/lib/nexus-linux-client/classic-glass.css` and verified in the DEB audit.
+
+To see the new interface, install the standalone client package **on the Linux
+computer being backed up**, not only the `nexus-suite` server package:
+
+```bash
+bash packages/nexus-linux-client/build-deb.sh "$PWD/out/nexus-client"
+python3 packages/nexus-linux-client/qa/verify_client.py "$PWD/out/nexus-client/nexus-linux-client_0.1.0-5_all.deb"
+sudo apt install ./out/nexus-client/nexus-linux-client_0.1.0-5_all.deb
+nexus-linux-client
+```
+
+`nexus-linux-client` launches the GTK4 client; `nexus-client-tray` is
+a separate optional indicator. Close and reopen the app after upgrading to
+load the installed stylesheet. Do not install the endpoint package on a
+headless Nexus server unless you deliberately want its desktop dependencies.
+
+**Acceptance pending:** exercise Debian 13.8 and Ubuntu 26.04 graphical
+sessions, small windows, GNOME dark/light settings, visible focus outlines,
+screen readers and a real local UrBackup client. Unit and package checks
+alone do not establish graphical acceptance or actual backup success.
