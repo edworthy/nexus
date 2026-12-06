@@ -113,8 +113,43 @@ class ClientWindow(Gtk.ApplicationWindow):
         status_card.append(self.client_status)
         self.server_status = label("Checking server discovery…", muted=True)
         status_card.append(self.server_status)
+        self.connection_badge = label("Checking connection…")
+        self.connection_badge.set_selectable(False)
+        self.connection_badge.add_css_class("nexus-connection-badge")
+        self.connection_badge.add_css_class("nexus-unknown")
+        status_card.append(self.connection_badge)
+        status_card.append(label(
+            "Connection state comes from the local UrBackup client. "
+            "It does not prove a completed backup or a successful restore.", muted=True))
 
-        pair_card = glass_card(content)
+        # Focused pages replace the previous long single-column form. The
+        # status remains visible regardless of which page is selected.
+        self.sections = Gtk.Stack()
+        self.sections.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.sections.set_vhomogeneous(False)
+        self.sections.set_hhomogeneous(True)
+        switcher = Gtk.StackSwitcher()
+        switcher.set_stack(self.sections)
+        switcher.set_hexpand(True)
+        switcher.set_halign(Gtk.Align.FILL)
+        switcher.add_css_class("nexus-section-switcher")
+        content.append(switcher)
+        content.append(self.sections)
+
+        connect_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        connect_page.add_css_class("nexus-page")
+        folders_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        folders_page.add_css_class("nexus-page")
+        companion_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        companion_page.add_css_class("nexus-page")
+        self.sections.add_titled(connect_page, "connect", "1 · Connect")
+        self.sections.add_titled(folders_page, "folders", "2 · Folders")
+        self.sections.add_titled(companion_page, "companion", "3 · Companion")
+        self.sections.set_visible_child_name("connect")
+        self.sections.connect("notify::visible-child-name",
+            lambda *_: scroller.get_vadjustment().set_value(0))
+
+        pair_card = glass_card(connect_page)
         pair_head = label("1 · Connect to the Nexus backup server")
         pair_head.add_css_class("title-3")
         pair_card.append(pair_head)
@@ -145,7 +180,7 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.pair_result = label("Connection will be checked using the installed UrBackup client. A saved setting alone is not a confirmed connection.", muted=True)
         pair_card.append(self.pair_result)
 
-        folders_card = glass_card(content)
+        folders_card = glass_card(folders_page)
         choose_head = label("2 · Choose a folder")
         choose_head.add_css_class("title-3")
         folders_card.append(choose_head)
@@ -172,7 +207,7 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.result = label("A desktop administrator prompt will appear only when you approve a folder change.", muted=True)
         folders_card.append(self.result)
 
-        inventory_card = glass_card(content)
+        inventory_card = glass_card(folders_page)
         folders_head = label("Current client backup folders")
         folders_head.add_css_class("title-3")
         inventory_card.append(folders_head)
@@ -189,7 +224,7 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.report_status = label("Read-only local report for review in Computers & Backup. No credentials are included.", muted=True)
         inventory_card.append(self.report_status)
 
-        companion_card = glass_card(content)
+        companion_card = glass_card(companion_page)
         companion_head = label("Nexus backup companion")
         companion_head.add_css_class("title-3")
         companion_card.append(companion_head)
@@ -376,6 +411,11 @@ class ClientWindow(Gtk.ApplicationWindow):
         else:
             message = "Could not read UrBackup status. Check the local service, then refresh."
         self.server_status.set_text(message)
+        presentation = connection_presentation(snapshot)
+        self.connection_badge.set_text(presentation.text)
+        for css_class in ("nexus-reported", "nexus-warning", "nexus-unknown"):
+            self.connection_badge.remove_css_class(css_class)
+        self.connection_badge.add_css_class("nexus-" + presentation.style)
         child = self.folder_rows.get_first_child()
         while child:
             following = child.get_next_sibling()
