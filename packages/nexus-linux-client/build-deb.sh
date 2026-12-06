@@ -21,6 +21,7 @@ install -D -m 0644 "$BASE/client_tray.py" "$STAGE/usr/lib/nexus-linux-client/cli
 install -D -m 0755 "$BASE/nexus-client-tray" "$STAGE/usr/bin/nexus-client-tray"
 install -D -m 0644 "$BASE/org.nexus.LinuxClient.tray.desktop" "$STAGE/usr/share/applications/org.nexus.LinuxClient.tray.desktop"
 install -D -m 0644 "$BASE/client_gui.py" "$STAGE/usr/lib/nexus-linux-client/client_gui.py"
+install -D -m 0644 "$BASE/classic-glass.css" "$STAGE/usr/lib/nexus-linux-client/classic-glass.css"
 install -D -m 0755 "$BASE/add_folder.py" "$STAGE/usr/lib/nexus-linux-client/add_folder.py"
 install -D -m 0755 "$BASE/pair_server.py" "$STAGE/usr/lib/nexus-linux-client/pair_server.py"
 install -D -m 0755 "$BASE/nexus-linux-client" "$STAGE/usr/bin/nexus-linux-client"
