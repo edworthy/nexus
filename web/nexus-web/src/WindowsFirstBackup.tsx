@@ -30,6 +30,7 @@ export default function WindowsFirstBackup({ clients, server, csrf, selectedClie
   const [watchStartEpoch,setWatchStartEpoch] = useState<number|null>(null);
   const watcher = useRef<{user:string;pass:string;id:number;name:string;expires:number;started:number}|null>(null);
   const watchTimer = useRef<number|null>(null);
+  const watchExpiry = useRef<number|null>(null);
   const watchBusy = useRef(false);
   const watchVersion = useRef(0);
   const watchSamples = useRef(0);
@@ -38,6 +39,7 @@ export default function WindowsFirstBackup({ clients, server, csrf, selectedClie
     watchVersion.current++;
     watcher.current=null;
     if(watchTimer.current!==null){window.clearInterval(watchTimer.current);watchTimer.current=null;}
+    if(watchExpiry.current!==null){window.clearTimeout(watchExpiry.current);watchExpiry.current=null;}
     setWatching(false);
   }
   async function checkProgressNow(){
@@ -92,12 +94,24 @@ export default function WindowsFirstBackup({ clients, server, csrf, selectedClie
     watchVersion.current++;
     watcher.current=null;
     if(watchTimer.current!==null){window.clearInterval(watchTimer.current);watchTimer.current=null;}
+    if(watchExpiry.current!==null){window.clearTimeout(watchExpiry.current);watchExpiry.current=null;}
     setWatching(false);
   }, [clients, selectedId, platform]);
   useEffect(()=>()=> {
     watcher.current=null;
     watchVersion.current++;
     if(watchTimer.current!==null)window.clearInterval(watchTimer.current);
+    if(watchExpiry.current!==null)window.clearTimeout(watchExpiry.current);
+  },[]);
+  useEffect(()=>{
+    const onHide=()=>{
+      if(document.hidden && watcher.current){
+        stopWatching();
+        setWatchError('Live watch stopped when the tab was hidden. The backup itself continues.');
+      }
+    };
+    document.addEventListener('visibilitychange',onHide);
+    return ()=>document.removeEventListener('visibilitychange',onHide);
   },[]);
 
   const chosen = clients?.clients.find(client => String(client.id) === selectedId) ?? null;
@@ -148,6 +162,10 @@ export default function WindowsFirstBackup({ clients, server, csrf, selectedClie
         setWatching(true);setWatchError('');
         void checkProgressNow();
         watchTimer.current=window.setInterval(()=>{void checkProgressNow();},15000);
+        watchExpiry.current=window.setTimeout(()=>{
+          stopWatching();
+          setWatchError('Live watch expired after three minutes. Backup may continue in UrBackup.');
+        },180000);
       }
     } catch (error) {
       setStartError(error instanceof ApiError && error.status===429
