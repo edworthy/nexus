@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Nexus Linux Client
+Comment=Choose local folders for UrBackup file backups
+Exec=nexus-linux-client
+Icon=folder-documents-symbolic
+Terminal=false
+Categories=Utility;System;
+StartupNotify=true
