@@ -30,6 +30,28 @@ class ClassicGlassTests(unittest.TestCase):
             with self.subTest(required=required):
                 self.assertIn(required, source)
 
+    def test_guided_pages_and_installed_version_are_exposed(self):
+        source = GUI.read_text(encoding="utf-8")
+        for required in (
+            "Gtk.StackSwitcher()", "Gtk.Stack()", "set_vhomogeneous(False)",
+            '"connect", "1 · Connect"', '"folders", "2 · Folders"',
+            '"companion", "3 · Companion"',
+            "glass_card(connect_page)", "glass_card(folders_page)",
+            "glass_card(companion_page)", "self.connection_badge",
+            'Path(__file__).with_name("classic-glass.css")',
+            "CLIENT_VERSION", "client_version()", "probe_failed",
+        ):
+            with self.subTest(required=required):
+                self.assertIn(required, source)
+
+    def test_version_marker_is_built_and_audited(self):
+        builder = BUILDER.read_text(encoding="utf-8")
+        verifier = AUDIT.read_text(encoding="utf-8")
+        for required in ("client_presentation.py", "/VERSION", "classic-glass.css"):
+            with self.subTest(required=required):
+                self.assertIn(required, builder)
+                self.assertIn(required, verifier)
+
     def test_glass_css_is_bundled_and_audited(self):
         css = CSS.read_text(encoding="utf-8")
         self.assertIn(".nexus-banner", css)
