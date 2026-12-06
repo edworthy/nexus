@@ -43,7 +43,7 @@ class ClientPackagingGate(unittest.TestCase):
     def test_version_and_build_wiring(self):
         manifest = (ROOT / "installer/packaging/versions.env").read_text()
         # The standalone client has a version independent of the server suite.
-        self.assertIn("NEXUS_LINUX_CLIENT_VERSION=0.1.0-6", manifest)
+        self.assertIn("NEXUS_LINUX_CLIENT_VERSION=0.1.0-7", manifest)
         self.assertIn("NEXUS_SUITE_VERSION=0.1.0~alpha3-56", manifest)
         builder = (ROOT / "build-next-deb.sh").read_text()
         self.assertIn("packages/nexus-linux-client/tests", builder)
