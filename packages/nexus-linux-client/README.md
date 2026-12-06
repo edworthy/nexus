@@ -1,4 +1,4 @@
-# Nexus Linux Client (Alpha3-56)
+# Nexus Linux Client (Glass UI polish)
 
 Standalone GTK4 desktop endpoint package for Debian 13 / Ubuntu; it is **not**
 installed on the headless Nexus server. The official UrBackup Linux client
@@ -7,7 +7,7 @@ must already be installed and running. Nexus does not install UrBackup.
 ## Use the GUI
 
 1. Install the updated client package on the computer to protect:
-       sudo apt install ./nexus-linux-client_0.1.0-6_all.deb
+       sudo apt install ./nexus-linux-client_0.1.0-7_all.deb
 2. Start **Nexus Linux Client** from the applications menu.
 3. In the **UrBackup web administration** console on the Nexus server, choose
    Status > Add new client > Internet client. Copy the exact client name
@@ -62,7 +62,7 @@ From the Nexus repository root:
 
     python3 -m unittest discover -s packages/nexus-linux-client/tests -v
     bash packages/nexus-linux-client/build-deb.sh out/nexus-client
-    python3 packages/nexus-linux-client/qa/verify_client.py out/nexus-client/nexus-linux-client_0.1.0-6_all.deb
+    python3 packages/nexus-linux-client/qa/verify_client.py out/nexus-client/nexus-linux-client_0.1.0-7_all.deb
 
 Headless tests require no root, UrBackup or GTK installation.
 Disposable Debian/Ubuntu desktop and actual connection tests remain required.
@@ -144,3 +144,17 @@ or that a backup or restore was independently verified.
 There is **no direct server-triggered restore** and no root permissions
 are needed to copy a downloaded file. See
 `docs/ALPHA3_56_SAFE_FILE_RESTORE.md` for restrictions and tests.
+
+
+## Glass UI preview (development)
+
+The GTK4 companion now follows Nexus Glass: blue header, grouped pairing and folder
+setup, adaptive workflow cards and local status freshness. The interface only
+labels a client as **UrBackup reports connected** when the CLI reports an
+Internet connection with a non-empty server list. A listed folder is still
+**not** a completed backup; a backup remains unverified until server job and
+independent restore evidence are available. The existing PolicyKit confirmation,
+rootless GUI, safe file copy, companion tray and no-overwrite constraints remain.
+
+The dark stylesheet is installed alongside `client_gui.py` in the standalone
+client package. It does not affect the headless Nexus server or web console.
