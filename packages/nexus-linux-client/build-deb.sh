@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Alpha3-51 standalone endpoint package: never installs/enables services.
+set -euo pipefail
+umask 022
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+source "$ROOT/installer/packaging/versions.env"
+export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$NEXUS_BUILD_EPOCH}"
+VERSION="$NEXUS_LINUX_CLIENT_VERSION"
+[[ "$VERSION" =~ ^[0-9A-Za-z.+~:-]+$ ]] || { echo 'Invalid client version' >&2; exit 2; }
+DEST="${1:-$ROOT/out/nexus-client}"
+mkdir -p -- "$DEST"
+DEST="$(cd -- "$DEST" && pwd -P)"
+STAGE="$(mktemp -d)"
+trap 'rm -rf -- "$STAGE"' EXIT
+BASE="$ROOT/packages/nexus-linux-client/src"
+install -D -m 0644 "$BASE/client_core.py" "$STAGE/usr/lib/nexus-linux-client/client_core.py"
+install -D -m 0644 "$BASE/client_gui.py" "$STAGE/usr/lib/nexus-linux-client/client_gui.py"
+install -D -m 0755 "$BASE/add_folder.py" "$STAGE/usr/lib/nexus-linux-client/add_folder.py"
+install -D -m 0755 "$BASE/nexus-linux-client" "$STAGE/usr/bin/nexus-linux-client"
+install -D -m 0644 "$BASE/org.nexus.LinuxClient.desktop" "$STAGE/usr/share/applications/org.nexus.LinuxClient.desktop"
+install -D -m 0644 "$BASE/org.nexus.linux-client.policy" "$STAGE/usr/share/polkit-1/actions/org.nexus.linux-client.policy"
+install -D -m 0644 "$ROOT/packages/nexus-linux-client/README.md" "$STAGE/usr/share/doc/nexus-linux-client/README.md"
+mkdir -p "$STAGE/DEBIAN"
+cat > "$STAGE/DEBIAN/control" <<EOF
+Package: nexus-linux-client
+Version: $VERSION
+Section: utils
+Priority: optional
+Architecture: all
+Maintainer: Project Nexus <noreply@github.com>
+Depends: python3 (>= 3.11), python3-gi, gir1.2-gtk-4.0 (>= 4.10), pkexec
+Description: Nexus GTK4 personal folder setup for UrBackup (alpha)
+ A local, desktop-only GTK4 wizard for choosing personal backup folders.
+ Optional PolicyKit approval applies one bounded local UrBackup folder change.
+ Does not enrol a server, run backup jobs or certify a restore.
+EOF
+# Do not ship maintainer scripts, postinst service starts or privileged files.
+find "$STAGE" -exec touch -d "@$NEXUS_BUILD_EPOCH" '{}' +
+DEB="$DEST/nexus-linux-client_${VERSION}_all.deb"
+dpkg-deb --root-owner-group --build "$STAGE" "$DEB" >/dev/null
+(cd "$DEST" && sha256sum "nexus-linux-client_${VERSION}_all.deb" > "nexus-linux-client_${VERSION}_all.deb.sha256")
+printf 'Built standalone Linux endpoint GUI: %s\n' "$DEB"
