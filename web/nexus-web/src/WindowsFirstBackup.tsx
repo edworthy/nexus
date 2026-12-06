@@ -4,6 +4,7 @@ import { assessFirstFileBackup } from './windowsFirstBackup';
 import { assessBackupNowObservation } from './backupNow';
 import BackupProgressAndRestore from './BackupProgressAndRestore';
 import LinuxEasyBackup from './LinuxEasyBackup';
+import SafeFileRestoreWizard from './SafeFileRestoreWizard';
 
 type Props = { clients: UrBackupClientsReply | null; server: UrBackupStatus | null;
   csrf: string; selectedClientId: string; onSelectClient: (id:string)=>void;
@@ -267,6 +268,7 @@ export default function WindowsFirstBackup({ clients, server, csrf, selectedClie
       {attempted && <p className="small-muted">For another attempt, refresh the one-time client list above. Nexus also limits repeat requests on the server.</p>}
       <p className="small-muted">A request is not proof of a completed backup. Restore a disposable file to a different folder and compare contents before accepting the workflow. Subsequent backups are scheduled by UrBackup if configured and connected, not by repeatedly pressing Start here.</p>
     </div>
+    <SafeFileRestoreWizard client={chosen} platform={platform} serviceObserved={serviceObserved}/>
     {isLinux ?
       <details className="backup-review">
         <summary>Advanced: backup progress, history, errors and restore checks</summary>
