@@ -6,6 +6,19 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Linux Client Classic Glass visual refresh (0.1.0-5)
+
+**Source implemented, graphical installation testing pending.** The standalone
+Linux Client now uses the Nexus dark blue banner, native GTK4 status and
+setup tiles, matching rounded actions and clearer grouped pairing/folder/tray
+steps. The actual GTK4 desktop program and its packaged stylesheet change;
+installing the server Suite alone does not update the endpoint UI.
+The client remains unprivileged with unchanged local PolicyKit confirmation,
+and showing a configured folder is not a verified backup.
+
+Run headless client regression, package audit and fast/full build, then confirm
+appearance and accessibility in Debian 13.8 and Ubuntu 26.04 GUI sessions.
+
 ## Alpha3-55 — Back Up Now (basic-first development)
 
 **In progress; no backup functionality newly certified.** Build on the

@@ -1,0 +1,33 @@
+/* Nexus Linux Client - Classic Glass visual system, local GTK4 only. */
+window.nexus-client { background: #0d1b29; color: #eaf4ff; }
+.nexus-root { background: #0d1b29; }
+.nexus-banner {
+  background: linear-gradient(110deg, #102f54, #17619a, #10375c);
+  border-bottom: 1px solid #568bb3; padding: 22px 28px;
+}
+.nexus-brand { font-weight: 800; font-size: 28px; color: #ffffff; }
+.nexus-subtitle { color: #d1e8fb; font-size: 12px; }
+.nexus-content { padding: 22px 24px 30px; }
+.nexus-card {
+  background: #182e43; border: 1px solid #35536d;
+  border-radius: 14px; padding: 18px; margin-bottom: 5px;
+}
+.nexus-card-title { font-size: 18px; font-weight: 700; color: #f1f8ff; }
+.nexus-section-number { color: #8ad0ff; font-weight: 700; }
+.nexus-status-card { background: #173850; border-color: #4084b2; }
+.nexus-status-heading { font-size: 15px; font-weight: 700; color: #f2fbff; }
+.nexus-note { color: #c0d4e4; font-size: 12px; }
+.nexus-client button.suggested-action {
+  background: #2478b6; color: #ffffff;
+  border: 1px solid #70bbeb; border-radius: 8px;
+  padding: 7px 14px; font-weight: 700;
+}
+.nexus-client button.suggested-action:hover { background: #328aca; }
+.nexus-client button { border-radius: 8px; }
+.nexus-client entry, .nexus-client passwordentry {
+  border-radius: 8px; min-height: 36px;
+}
+.nexus-client checkbutton { margin: 5px 0; }
+.nexus-client checkbutton label { color: #e0edf7; }
+.nexus-client .dim-label { color: #b7cadb; }
+.nexus-client .nexus-card separator { background: #35536d; }
