@@ -24,7 +24,7 @@ MAX_REPLY = 131072
 MAX_CLIENTS = 128
 USERNAME = re.compile(r"[A-Za-z0-9_.@-]{1,64}\Z", re.ASCII)
 SESSION = re.compile(r"[A-Za-z0-9_-]{1,128}\Z", re.ASCII)
-ALLOWED_ACTIONS = {"salt", "login", "status", "progress", "lastacts", "logs", "settings"}
+ALLOWED_ACTIONS = {"salt", "login", "status", "progress", "lastacts", "logs", "settings", "backups"}
 
 
 class ClientStatusError(ValueError):
@@ -42,6 +42,16 @@ def _api(action: str, values: dict[str, str], *, method: str = "GET",
         raise ClientStatusError("Unsupported UrBackup API operation")
     if any(not isinstance(k, str) or not isinstance(v, str) for k, v in values.items()):
         raise ClientStatusError("Invalid request parameters")
+    # UrBackup's "backups" action has archive, delete and nested file/download
+    # sub-actions. Only GET a=backups&sa=backups for exactly one numeric client
+    # is permitted; never accept arbitrary backup IDs, file paths or actions.
+    if action == "backups":
+        cid = values.get("clientid", "")
+        if (method != "GET" or set(values) != {"ses", "sa", "clientid"} or
+                values.get("sa") != "backups" or
+                not 1 <= len(cid) <= 10 or not cid.isascii() or
+                not cid.isdecimal() or not 0 < int(cid) <= 2147483647):
+            raise ClientStatusError("Only one-client backup version reads are permitted")
     # The progress API also has an unsafe stop-action variant. Only a bare
     # session token is ever allowed for this read-only request.
     if action == "progress" and (method != "GET" or set(values) != {"ses"}):
@@ -259,6 +269,92 @@ def fetch_clients(username: str, password: str, *, api=_api, clock=time.time) ->
         "credentials_stored": False, "client_ips_included": False,
         "restore_verified": False, "privileged_actions": False,
         "note": "UrBackup-reported backup state; no files or restores checked by Nexus.",
+    }
+
+
+
+MAX_BACKUP_RECORDS = 512
+MAX_RETURNED_VERSIONS = 50
+
+
+def _selected_file_versions(payload: object, client_id: int,
+                            client_name: str, observed: int) -> tuple[list[dict], int]:
+    """Return safe file-version metadata, never raw provider payloads or paths.
+
+    The official web API returns image versions alongside file versions.
+    Only the 'backups' file list is read and all other fields are discarded.
+    """
+    if (not isinstance(payload, dict) or type(payload.get("clientid")) is not int or
+            payload["clientid"] != client_id or
+            payload.get("clientname") != client_name or
+            not isinstance(payload.get("backups"), list)):
+        raise ClientStatusError("UrBackup version response does not match the selected client")
+    entries = payload["backups"]
+    if len(entries) > MAX_BACKUP_RECORDS:
+        raise ClientStatusError("Too many UrBackup versions for one bounded read")
+    result, seen = [], set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise ClientStatusError("Invalid UrBackup backup-version entry")
+        version_id = entry.get("id")
+        source_id = entry.get("clientid")
+        timestamp = entry.get("backuptime")
+        incremental = entry.get("incremental")
+        size = entry.get("size_bytes")
+        archived = entry.get("archived", 0)
+        pending = entry.get("delete_pending", False)
+        if (type(version_id) is not int or version_id <= 0 or version_id in seen or
+                type(source_id) is not int or source_id != client_id or
+                type(timestamp) is not int or not 946684800 <= timestamp <= observed + 86400 or
+                type(incremental) is not int or incremental not in (0, 1) or
+                size is not None and (type(size) is not int or not 0 <= size <= 2**63 - 1) or
+                type(archived) is not int or archived not in (0, 1) or
+                type(pending) is not bool):
+            raise ClientStatusError("Invalid or mismatched UrBackup file backup version")
+        seen.add(version_id)
+        result.append({
+            "backup_id": version_id,
+            "backuptime_epoch": timestamp,
+            "kind": "incremental_file" if incremental else "full_file",
+            "size_bytes": size,
+            "archived": bool(archived),
+            "delete_pending": pending,
+        })
+    result.sort(key=lambda x: (-x["backuptime_epoch"], -x["backup_id"]))
+    return result[:MAX_RETURNED_VERSIONS], len(result)
+
+
+def fetch_file_backup_versions(username: str, password: str, client_id: int,
+                               client_name: str, *, api=_api, clock=time.time) -> dict:
+    """Authenticate and list only existing file version metadata for one client.
+
+    UrBackup's browse_backups permission controls access to version listings.
+    A fresh visible status lookup binds the selected ID to the same credentials.
+    """
+    if (type(client_id) is not int or not 0 < client_id <= 2147483647 or
+            not isinstance(client_name, str) or not 1 <= len(client_name) <= 100 or
+            any(ord(c) < 32 or ord(c) == 127 for c in client_name)):
+        raise ClientStatusError("Explicit, safe selected-client identity required")
+    ses = _login_session(username, password, api)
+    observed = int(clock())
+    clients = _clients(api("status", {"ses": ses}), observed)
+    if sum(c["id"] == client_id and c["name"] == client_name for c in clients) != 1:
+        raise ClientStatusError("Selected client not visible to this UrBackup account")
+    versions, total = _selected_file_versions(
+        api("backups", {"ses": ses, "sa": "backups", "clientid": str(client_id)}),
+        client_id, client_name, observed)
+    return {
+        "api_version": "v1", "source": "urbackup_authenticated_backups_api",
+        "scope": "one_selected_client_file_version_metadata",
+        "data_simulated": False, "authenticated": True,
+        "client_id": client_id, "client_name": client_name,
+        "observed_epoch": observed, "file_versions": versions,
+        "returned_count": len(versions), "provider_record_count": total,
+        "limited_to_recent_50": total > MAX_RETURNED_VERSIONS,
+        "file_contents_included": False, "credentials_stored": False,
+        "backup_integrity_verified": False, "download_available_verified": False,
+        "restore_verified": False, "privileged_actions": False,
+        "note": "UrBackup-listed file versions only. No file contents, version integrity or restore independently verified.",
     }
 
 
