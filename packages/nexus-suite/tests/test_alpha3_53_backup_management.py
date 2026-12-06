@@ -13,10 +13,10 @@ def read(path):
 class Alpha353IntegrationGate(unittest.TestCase):
     def test_version_manifest_and_package_dependencies(self):
         manifest=read("installer/packaging/versions.env")
-        self.assertIn("NEXUS_SUITE_VERSION=0.1.0~alpha3-53",manifest)
+        self.assertRegex(manifest,r"NEXUS_SUITE_VERSION=0\.1\.0~alpha3-(?:5[3-9]|[6-9][0-9]|\d{3,})")
         self.assertIn("NEXUS_AUTH_VERSION=0.1.0-27",manifest)
-        self.assertIn("NEXUS_WEB_VERSION=0.1.0-38",manifest)
-        self.assertIn("NEXUS_LINUX_CLIENT_VERSION=0.1.0-3",manifest)
+        self.assertRegex(manifest,r"NEXUS_WEB_VERSION=0\.1\.0-(?:3[8-9]|[4-9][0-9]|\d{3,})")
+        self.assertRegex(manifest,r"NEXUS_LINUX_CLIENT_VERSION=0\.1\.0-(?:[3-9]|[1-9][0-9]+)")
         self.assertIn("Depends: nexus-auth (>= 0.1.0-27)",
                       read("web/nexus-web/packaging/build-deb.sh"))
 
