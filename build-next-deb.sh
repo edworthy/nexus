@@ -60,6 +60,9 @@ python3 -m unittest discover -s packages/nexus-suite/tests -p 'test_alpha3_54_en
 python3 -m unittest discover -s packages/nexus-suite/tests -p 'test_alpha3_55_backup_now.py' -q
 # Alpha3-56: safe, no-overwrite recovery and conservative version guide.
 python3 -m unittest discover -s packages/nexus-suite/tests -p 'test_alpha3_56_safe_restore.py' -q
+# Alpha3-57: restricted read-only UrBackup backup-version metadata and API guards.
+python3 -m unittest discover -s packages/nexus-suite/tests -p 'test_alpha3_57_versions.py' -q
+python3 -m unittest discover -s services/nexus-auth/tests -p 'test_alpha3_57_file_versions.py' -q
 
 # Alpha3-51: headless GTK4 client safety and packaging source checks.
 python3 -m unittest discover -s packages/nexus-linux-client/tests -p 'test_*.py' -q
@@ -108,7 +111,7 @@ printf '[2/4] Building and testing Classic Glass (locked npm dependencies)...\n'
     npm test
   else
     # Keep the fast loop quick but test the new B013 decision logic.
-    npm test -- tests/windowsFirstBackup.test.ts tests/linuxFirstBackup.test.ts tests/linuxEasyBackup.test.ts tests/restoreComparison.test.ts tests/recoveryEvidence.test.ts tests/RecoveryEvidenceReview.test.tsx tests/BackupJobDiagnostics.test.tsx tests/backupFleetOverview.test.ts tests/BackupFleetOverview.test.tsx tests/BackupManagementPanel.test.tsx tests/backupNow.test.ts tests/safeFileRestore.test.tsx tests/App.test.tsx
+    npm test -- tests/windowsFirstBackup.test.ts tests/linuxFirstBackup.test.ts tests/linuxEasyBackup.test.ts tests/restoreComparison.test.ts tests/recoveryEvidence.test.ts tests/RecoveryEvidenceReview.test.tsx tests/BackupJobDiagnostics.test.tsx tests/backupFleetOverview.test.ts tests/BackupFleetOverview.test.tsx tests/BackupManagementPanel.test.tsx tests/backupNow.test.ts tests/safeFileRestore.test.tsx tests/backupVersions.test.ts tests/BackupVersionList.test.tsx tests/App.test.tsx
   fi
   # TypeScript was already checked above; avoid compiling it twice.
   npm run build:assets
