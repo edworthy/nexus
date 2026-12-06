@@ -29,7 +29,7 @@ export default function WindowsFirstBackup({ clients, server, csrf, selectedClie
   const [latestHistory,setLatestHistory] = useState<UrBackupFileHistoryReply|null>(null);
   const [watchStartEpoch,setWatchStartEpoch] = useState<number|null>(null);
   const watcher = useRef<{user:string;pass:string;id:number;name:string;expires:number;started:number}|null>(null);
-  const watchTimer = useRef<ReturnType<typeof setInterval>|null>(null);
+  const watchTimer = useRef<number|null>(null);
   const watchBusy = useRef(false);
   const watchVersion = useRef(0);
   const watchSamples = useRef(0);
