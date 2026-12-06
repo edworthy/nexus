@@ -11,6 +11,7 @@ import BackupManagementPanel from './BackupManagementPanel';
 import BackupFleetOverview from './BackupFleetOverview';
 import { buildBackupFleetOverview } from './backupFleetOverview';
 import GlassIcon from './GlassIcon';
+import ServerClock from './ServerClock';
 import { addHostPoint, trendPath, observedPercent, gpuKey, buildLabel, cpuTeam, type HostPoint } from './hostReadings';
 
 type Page = 'overview' | 'backups' | 'recovery' | 'storage' | 'network' | 'apps' | 'virtualisation' | 'users' | 'settings' | 'server-setup' | 'shares';
@@ -1067,6 +1068,7 @@ export default function App(){
     <header className="console-header"><div className="console-header-row">
       <div className="console-brand"><GlassIcon name="brand"/><span className="console-brand-text"><strong>Nexus <span>NX</span></strong><small>HOME SERVER CONSOLE</small></span></div>
       <div className="header-build"><span>GENESIS · PRE-ALPHA</span><strong aria-label="Installed Nexus build">{buildLabel(installedBuild)}</strong></div>
+        <ServerClock/>
       <div className="header-actions"><span className="header-transport" title="Check your browser's certificate indicator">{transport}</span>
         {session.role==='owner'&&<button className="header-link" onClick={()=>setPage('server-setup')}><Icon name="server" size={15}/> Server setup</button>}
         <button className="header-link" onClick={()=>setPage('settings')}><Icon name="settings" size={15}/> My account</button>
