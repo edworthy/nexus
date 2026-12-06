@@ -63,10 +63,8 @@ class Alpha356SafeRestoreGate(unittest.TestCase):
         builder=source("build-next-deb.sh")
         self.assertIn("test_alpha3_56_safe_restore.py",builder)
         self.assertIn("tests/safeFileRestore.test.tsx",builder)
-        self.assertIn("test_safe_restore.py",
-                      source("packages/nexus-linux-client/tests/test_safe_restore.py").replace(
-                      '"""Alpha3-56:', 'test_safe_restore.py"""Alpha3-56:') if False else
-                      "test_safe_restore.py")
+        self.assertIn("class SafeRestoreTests",source(
+            "packages/nexus-linux-client/tests/test_safe_restore.py"))
         self.assertIn("python3 -m unittest discover -s packages/nexus-linux-client/tests",builder)
 
 
