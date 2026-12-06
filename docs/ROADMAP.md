@@ -6,24 +6,18 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
-## Alpha3-55 — Centred server date/time (source implementation)
+## Linux Client Classic Glass visual refresh (0.1.0-5)
 
-**Implemented in source, pending build and installed-system verification.**
-The Classic Glass top banner now shows a centrally aligned live date and
-24-hour time sourced from the authenticated Nexus HTTPS gateway's HTTP
-`Date` response header. It resynchronises every 30 seconds and shows
-**Server time unavailable** when the authoritative response is missing,
-invalid or stale; it never substitutes the browser's clock. Display is
-explicitly **UTC** (not the host's configured local timezone). On compact
-screens, the clock wraps into a centred second header row. Suite version
-`0.1.0~alpha3-55`, Web version `0.1.0-40`; Linux Client unchanged.
+**Source implemented, graphical installation testing pending.** The standalone
+Linux Client now uses the Nexus dark blue banner, native GTK4 status and
+setup tiles, matching rounded actions and clearer grouped pairing/folder/tray
+steps. The actual GTK4 desktop program and its packaged stylesheet change;
+installing the server Suite alone does not update the endpoint UI.
+The client remains unprivileged with unchanged local PolicyKit confirmation,
+and showing a configured folder is not a verified backup.
 
-**Acceptance:** fast/full TS regression tests and byte-identical package
-rebuild, followed by testing on Debian 13.8 in both light/dark and mobile
-layouts, and checking clock sync after incorrect browser time, auth expiry
-and network interruption. This is a UI increment only: the separate
-**Back Up Now** milestone below remains in development and is not
-certified by the Alpha3-55 version number.
+Run headless client regression, package audit and fast/full build, then confirm
+appearance and accessibility in Debian 13.8 and Ubuntu 26.04 GUI sessions.
 
 ## Alpha3-55 — Back Up Now (basic-first development)
 
