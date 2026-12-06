@@ -1,0 +1,6 @@
+#!/usr/bin/python3 -I
+"""Start Nexus Client in the unprivileged desktop session."""
+import sys
+sys.path.insert(0, "/usr/lib/nexus-linux-client")
+from client_gui import main
+raise SystemExit(main())
