@@ -31,3 +31,28 @@ window.nexus-client { background: #0d1b29; color: #eaf4ff; }
 .nexus-client checkbutton label { color: #e0edf7; }
 .nexus-client .dim-label { color: #b7cadb; }
 .nexus-client .nexus-card separator { background: #35536d; }
+
+
+/* Client 0.1.0-6: shorter workflow, unambiguous connection state. */
+.nexus-version { color:#b8ddf5; font-size:10px; letter-spacing:1px; }
+.nexus-section-switcher { margin-top:2px; margin-bottom:8px; }
+.nexus-section-switcher button {
+  background:#132c42; color:#d7eafd; border:1px solid #355a78;
+  padding:10px 14px; font-weight:700; min-height:42px;
+}
+.nexus-section-switcher button:checked {
+  background:#246a9d; color:#ffffff; border-color:#8bc7ef;
+}
+.nexus-section-switcher button:focus {
+  outline:2px solid #9fdcff; outline-offset:2px;
+}
+.nexus-page { padding:2px; }
+.nexus-connection-badge {
+  border-radius:8px; padding:7px 12px; font-weight:700;
+  font-size:12px;
+}
+.nexus-connection-badge.nexus-reported { background:#174b57; color:#aff7df; }
+.nexus-connection-badge.nexus-warning { background:#563e24; color:#ffe0a5; }
+.nexus-connection-badge.nexus-unknown { background:#34455a; color:#e4edf8; }
+.nexus-client headerbar { background:#102c46; color:#e9f5ff; border-bottom:1px solid #416b8c; }
+.nexus-client button:focus { outline:2px solid #9fdcff; outline-offset:2px; }
