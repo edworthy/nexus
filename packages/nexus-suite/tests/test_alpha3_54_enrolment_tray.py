@@ -47,8 +47,16 @@ class Alpha354EnrolmentGate(unittest.TestCase):
                          "nexus-client-tray","org.nexus.LinuxClient.tray.desktop"):
             self.assertIn(filename,build)
             self.assertIn(filename,audit)
-        self.assertIn("NEXUS_LINUX_CLIENT_VERSION=0.1.0-4",versions)
-        self.assertIn("NEXUS_SUITE_VERSION=0.1.0~alpha3-54",versions)
+        # The Alpha3-54 gate must validate package wiring, not freeze the
+        # release manifest at Alpha3-54. Future client and Suite bumps are
+        # expected, and each builder must consume its declared version.
+        self.assertRegex(versions, r"(?m)^NEXUS_LINUX_CLIENT_VERSION=[0-9][0-9A-Za-z.+~:-]*$")
+        self.assertRegex(versions, r"(?m)^NEXUS_SUITE_VERSION=[0-9][0-9A-Za-z.+~:-]*$")
+        self.assertIn('VERSION="$NEXUS_LINUX_CLIENT_VERSION"', build)
+        suite_build=read("packages/nexus-suite/build-deb.sh")
+        self.assertIn('nexus-suite_${NEXUS_SUITE_VERSION}_all.deb',suite_build)
+        self.assertIn('nexus-linux-client_${NEXUS_LINUX_CLIENT_VERSION}_all.deb',
+                      read("build-next-deb.sh"))
         self.assertIn("test_alpha3_54_enrolment_tray.py",read("build-next-deb.sh"))
 
 
