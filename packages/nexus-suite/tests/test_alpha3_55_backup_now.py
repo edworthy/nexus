@@ -32,6 +32,8 @@ class BackupNowIntegrationTests(unittest.TestCase):
         self.assertIn("Date.now()+180000",component)
         self.assertIn("window.setInterval",component)
         self.assertIn("window.clearInterval",component)
+        self.assertIn("window.clearTimeout",component)
+        self.assertIn("visibilitychange",component)
         self.assertIn("watchVersion.current++",component)
         self.assertIn("watcher.current=null",component)
         self.assertIn("stopWatching()",component)
