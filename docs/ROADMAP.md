@@ -6,6 +6,19 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Alpha3-55 — Back Up Now (basic-first development)
+
+**In progress; no backup functionality newly certified.** Build on the
+existing client status and confirmed UrBackup start API. Ship one selected
+online Linux/Windows **full file backup** request, with owner+CSRF,
+client revalidation, restricted one-time credentials, explicit confirmation,
+no automatic retries and truthful *accepted/unknown/failed* results.
+Follow with optional manual progress refresh; never equate acceptance
+with completed or restorable backup. Advanced cancellation and independently
+verified restore evidence are separate acceptance gates.
+
+[Alpha3-55 scope and test gates](ALPHA3_55_BACKUP_NOW.md).
+
 ## Alpha3-54 — Add Computer and optional Linux tray companion
 
 **Source implemented, pending integrated verification.** The Computers &
