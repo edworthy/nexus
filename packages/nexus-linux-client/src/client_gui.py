@@ -1,0 +1,444 @@
+"""Nexus Linux Client: a GTK4-only, user-session folder setup experience.
+
+The GTK process never runs as root. A fixed local helper handles a single
+user-approved change after a separate desktop PolicyKit authorisation.
+"""
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+import subprocess
+from threading import Thread
+
+import gi
+gi.require_version("Gtk", "4.0")
+from gi.repository import Gdk, GLib, Gtk
+
+from client_core import ClientError, ClientSnapshot, probe, validate_folder
+from client_pair import PairError, validate_pair_request
+from folder_report import make_local_report
+from tray_config import ConfigError, read_console_url, save_console_url, autostart_enabled, set_autostart
+
+HELPER = "/usr/lib/nexus-linux-client/add_folder.py"
+PKEXEC = "/usr/bin/pkexec"
+PAIR_HELPER = "/usr/lib/nexus-linux-client/pair_server.py"
+
+
+def label(text: str, *, muted: bool = False) -> Gtk.Label:
+    item = Gtk.Label(label=text, xalign=0)
+    item.set_wrap(True)
+    item.set_selectable(True)
+    if muted:
+        item.add_css_class("dim-label")
+    return item
+
+
+class ClientWindow(Gtk.ApplicationWindow):
+    def __init__(self, app: Gtk.Application):
+        super().__init__(application=app, title="Nexus Linux Client")
+        self.set_default_size(600, 640)
+        self.set_size_request(440, 480)
+        self.pending: str | None = None
+        self.installed = False
+        self.busy = False
+        self.pair_eligible = False
+        self.pair_attempted = False
+        self.last_snapshot: ClientSnapshot | None = None
+        self.last_observed_at: float = 0
+        header = Gtk.HeaderBar()
+        self.set_titlebar(header)
+        self.refresh_button = Gtk.Button(label="Refresh")
+        self.refresh_button.connect("clicked", self.refresh)
+        header.pack_end(self.refresh_button)
+
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.set_child(scroller)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        content.set_margin_top(25)
+        content.set_margin_bottom(28)
+        content.set_margin_start(28)
+        content.set_margin_end(28)
+        scroller.set_child(content)
+
+        title = label("Protect your Linux files")
+        title.add_css_class("title-1")
+        content.append(title)
+        content.append(label("Choose a folder here, approve the change locally, then manage backup schedules in the Nexus console.", muted=True))
+
+        self.client_status = label("Detecting installed UrBackup client…")
+        self.client_status.add_css_class("heading")
+        content.append(self.client_status)
+        self.server_status = label("Checking server discovery…", muted=True)
+        content.append(self.server_status)
+        content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+
+        pair_head = label("1 · Connect to the Nexus backup server")
+        pair_head.add_css_class("title-3")
+        content.append(pair_head)
+        content.append(label("On your Nexus server, open UrBackup → Status → Add new client → Internet client. Copy its client name and authentication key. This uses UrBackup TCP port 55415, not the web console port 55414.", muted=True))
+        content.append(label("Nexus server hostname or IPv4 address"))
+        self.pair_host = Gtk.Entry(placeholder_text="backup.home or 192.168.100.10")
+        content.append(self.pair_host)
+        content.append(label("UrBackup Internet client port"))
+        self.pair_port = Gtk.Entry(text="55415")
+        content.append(self.pair_port)
+        content.append(label("Client name assigned on the server"))
+        self.pair_name = Gtk.Entry(placeholder_text="Copy from the UrBackup server")
+        content.append(self.pair_name)
+        content.append(label("Server-generated UrBackup client authentication key"))
+        self.pair_key = Gtk.PasswordEntry()
+        self.pair_key.set_show_peek_icon(True)
+        content.append(self.pair_key)
+        for entry in (self.pair_host, self.pair_port, self.pair_name, self.pair_key):
+            entry.connect("changed", self._pair_changed)
+        self.pair_consent = Gtk.CheckButton(label="I verified the server address and client credentials in the Nexus UrBackup admin screen and approve this local pairing change.")
+        self.pair_consent.connect("toggled", self._sync_pair_buttons)
+        content.append(self.pair_consent)
+        self.pair_button = Gtk.Button(label="Connect this computer")
+        self.pair_button.add_css_class("suggested-action")
+        self.pair_button.set_halign(Gtk.Align.START)
+        self.pair_button.connect("clicked", self.pair_server)
+        content.append(self.pair_button)
+        self.pair_result = label("Connection will be checked using the installed UrBackup client. A saved setting alone is not a confirmed connection.", muted=True)
+        content.append(self.pair_result)
+        content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+
+        choose_head = label("2 · Choose a folder")
+        choose_head.add_css_class("title-3")
+        content.append(choose_head)
+        content.append(label("For this first build, choose a normal, non-hidden folder inside your home directory. System paths and removable drives are not yet supported.", muted=True))
+        self.choose_button = Gtk.Button(label="Choose folder…")
+        self.choose_button.add_css_class("suggested-action")
+        self.choose_button.set_halign(Gtk.Align.START)
+        self.choose_button.connect("clicked", self.choose_folder)
+        content.append(self.choose_button)
+        self.chosen = label("No folder selected", muted=True)
+        content.append(self.chosen)
+
+        approval_head = label("3 · Approve on this computer")
+        approval_head.add_css_class("title-3")
+        content.append(approval_head)
+        self.approval = Gtk.CheckButton(label="I authorise adding this folder to this computer's UrBackup file-backup list.")
+        self.approval.connect("toggled", self.approval_changed)
+        content.append(self.approval)
+        self.add_button = Gtk.Button(label="Add folder to UrBackup")
+        self.add_button.add_css_class("suggested-action")
+        self.add_button.set_halign(Gtk.Align.START)
+        self.add_button.connect("clicked", self.add_folder)
+        content.append(self.add_button)
+        self.result = label("A desktop administrator prompt will appear only when you approve a folder change.", muted=True)
+        content.append(self.result)
+        content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+
+        folders_head = label("Current client backup folders")
+        folders_head.add_css_class("title-3")
+        content.append(folders_head)
+        self.folder_rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
+        content.append(self.folder_rows)
+        content.append(label("Folders in this list are client-reported, not proof of a completed backup or restore. If no server is discovered, pair it in a later step or use official UrBackup enrolment.", muted=True))
+        content.append(label("Client name in the Nexus UrBackup server"))
+        self.report_name = Gtk.Entry(placeholder_text="Exact name shown in the Nexus console")
+        content.append(self.report_name)
+        self.report_button = Gtk.Button(label="Copy local folder report")
+        self.report_button.set_halign(Gtk.Align.START)
+        self.report_button.connect("clicked", self.copy_folder_report)
+        content.append(self.report_button)
+        self.report_status = label("Read-only local report for review in Computers & Backup. No credentials are included.", muted=True)
+        content.append(self.report_status)
+
+        content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        companion_head = label("Nexus backup companion")
+        companion_head.add_css_class("title-3")
+        content.append(companion_head)
+        content.append(label("A separate tray indicator can show UrBackup connection state and open the Nexus console, backup settings or authenticated restore browser. It does not perform an unconfirmed backup or restore.", muted=True))
+        content.append(label("Nexus console HTTPS URL (no credentials)"))
+        self.console_url = Gtk.Entry(placeholder_text="https://nexus.home")
+        self.console_url.set_text(read_console_url() or "")
+        content.append(self.console_url)
+        self.console_save = Gtk.Button(label="Save console shortcut")
+        self.console_save.set_halign(Gtk.Align.START)
+        self.console_save.connect("clicked", self.save_console)
+        content.append(self.console_save)
+        self.tray_launch = Gtk.Button(label="Start backup tray indicator")
+        self.tray_launch.set_halign(Gtk.Align.START)
+        self.tray_launch.connect("clicked", self.start_tray)
+        content.append(self.tray_launch)
+        self.tray_autostart = Gtk.CheckButton(label="Start backup indicator when I sign in")
+        self.tray_autostart.set_active(autostart_enabled())
+        self.tray_autostart.connect("toggled", self.toggle_tray_autostart)
+        content.append(self.tray_autostart)
+        self.companion_status = label("On GNOME, an AppIndicator/KStatusNotifierItem-capable shell extension may be needed to display the tray icon.", muted=True)
+        content.append(self.companion_status)
+        self._sync_buttons()
+        self.refresh()
+
+    def _sync_buttons(self):
+        self.choose_button.set_sensitive(not self.busy)
+        self.refresh_button.set_sensitive(not self.busy)
+        self.approval.set_sensitive(self.pending is not None and not self.busy and self.installed)
+        self.add_button.set_sensitive(bool(self.pending and self.approval.get_active()
+                                           and self.installed and not self.busy))
+        self._sync_pair_buttons()
+        self.report_button.set_sensitive(bool(not self.busy and self.last_snapshot
+            and self.last_snapshot.folder_list_readable and self.last_snapshot.folders))
+
+    def copy_folder_report(self, *_args):
+        if self.busy or self.last_snapshot is None:
+            return
+        try:
+            report = make_local_report(self.last_snapshot,
+                self.report_name.get_text(), self.last_observed_at)
+            display = Gdk.Display.get_default()
+            if display is None:
+                raise ClientError("Clipboard unavailable in this desktop session.")
+            display.get_clipboard().set_text(report)
+        except ClientError as exc:
+            self.report_status.set_text(str(exc))
+            return
+        self.report_status.set_text("Copied a local UrBackup folder report. Paste it into the matching computer in Nexus. This report is operator supplied, not cryptographically authenticated.")
+
+    def save_console(self, *_args):
+        try:
+            url = save_console_url(self.console_url.get_text())
+        except ConfigError as exc:
+            self.companion_status.set_text(str(exc))
+            return
+        self.companion_status.set_text("Saved user-approved HTTPS console: " + url
+            + ". The browser will still verify its TLS certificate.")
+
+    def toggle_tray_autostart(self, button):
+        try:
+            set_autostart(button.get_active())
+        except ConfigError as exc:
+            self.companion_status.set_text(str(exc))
+            return
+        self.companion_status.set_text(
+            "Tray startup enabled for this user." if button.get_active()
+            else "Tray startup disabled for this user.")
+
+    def start_tray(self, *_args):
+        try:
+            subprocess.Popen(["/usr/bin/nexus-client-tray"], close_fds=True,
+                start_new_session=True, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL)
+        except OSError:
+            self.companion_status.set_text("Tray companion unavailable. Check the optional Ayatana AppIndicator dependencies.")
+            return
+        self.companion_status.set_text("Tray launch requested. If no icon appears, enable AppIndicator support in your desktop or open Nexus Client from the applications menu.")
+
+    def _pair_changed(self, *_args):
+        self.pair_consent.set_active(False)
+        self._sync_pair_buttons()
+
+    def _sync_pair_buttons(self, *_args):
+        self.pair_button.set_sensitive(bool(
+            self.installed and not self.busy and self.pair_eligible
+            and not self.pair_attempted and self.pair_consent.get_active()
+            and self.pair_host.get_text().strip() and self.pair_name.get_text().strip()
+            and self.pair_port.get_text().strip() and self.pair_key.get_text()))
+
+    def pair_server(self, *_args):
+        if not self.installed or self.busy or not self.pair_consent.get_active():
+            return
+        try:
+            data = {
+                "server": self.pair_host.get_text(),
+                "port": int(self.pair_port.get_text()),
+                "client_name": self.pair_name.get_text(),
+                "auth_key": self.pair_key.get_text(),
+            }
+            validate_pair_request(data)
+        except (PairError, ValueError) as exc:
+            self.pair_result.set_text(str(exc) if isinstance(exc, PairError)
+                                      else "Enter a valid UrBackup port number.")
+            return
+        self.pair_key.set_text("")
+        self.pair_consent.set_active(False)
+        self.pair_attempted = True  # No same-session replays after unknown outcome.
+        self.busy = True
+        self._sync_buttons()
+        self.pair_result.set_text("Awaiting local approval; checking UrBackup client settings…")
+
+        def worker():
+            try:
+                outcome = subprocess.run([PKEXEC, PAIR_HELPER, "--pair"],
+                    input=json.dumps(data), stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL, text=True, timeout=120, check=False)
+                if outcome.returncode in (126, 127):
+                    message = "Administrator approval cancelled or unavailable. No pairing confirmed."
+                elif outcome.returncode != 0:
+                    message = "Pairing refused or outcome unknown. Inspect client status before retrying."
+                else:
+                    result = json.loads(outcome.stdout)
+                    if result.get("status") == "connection_reported" and result.get("connection_reported") is True:
+                        message = "UrBackup reports a connection to the selected server. No backup or restore verified."
+                    elif result.get("status") == "settings_submitted_unverified":
+                        message = "UrBackup settings submitted; connection not yet verified. Click Refresh after the client reconnects."
+                    else:
+                        message = "Unexpected pairing result. Inspect UrBackup before retrying."
+            except (OSError, ValueError, TypeError, subprocess.TimeoutExpired):
+                message = "Pairing outcome unknown. Inspect UrBackup status before retrying."
+            GLib.idle_add(self._finish_pair, message)
+
+        Thread(target=worker, daemon=True).start()
+
+    def _finish_pair(self, message: str):
+        self.busy = False
+        self.pair_result.set_text(message)
+        self._sync_buttons()
+        self.refresh()
+        return False
+
+    def refresh(self, *_args):
+        if self.busy:
+            return
+        self.busy = True
+        self.client_status.set_text("Checking local UrBackup client…")
+        self._sync_buttons()
+
+        def worker():
+            try:
+                snapshot = probe()
+            except Exception:
+                snapshot = ClientSnapshot(False, False, None, False, False, ())
+            GLib.idle_add(self._finish_refresh, snapshot)
+
+        Thread(target=worker, daemon=True).start()
+
+    def _finish_refresh(self, snapshot: ClientSnapshot):
+        self.busy = False
+        self.installed = snapshot.installed
+        self.last_snapshot = snapshot
+        self.last_observed_at = time.time()
+        self.pair_eligible = bool(
+            snapshot.backend_readable and snapshot.connected_reported is False
+            and snapshot.reported_servers == 0
+            and snapshot.internet_status in ("no_server", "wait_local"))
+        self.client_status.set_text(
+            "UrBackup client found" if snapshot.installed
+            else "UrBackup client not installed or not trusted")
+        if snapshot.backend_readable:
+            if snapshot.connected_reported and snapshot.reported_servers == 0:
+                message = "UrBackup reports Internet connectivity but an empty server list. Verify the client is online in the server console; backups are not confirmed."
+            elif snapshot.reported_servers == 0 and snapshot.internet_status == "connecting_failed":
+                message = "An Internet connection was attempted but failed. Check server DNS, TCP port 55415, firewall and client auth key. Existing configuration is not overwritten here."
+            elif snapshot.reported_servers == 0 and snapshot.internet_status in ("no_server", "wait_local"):
+                message = "No UrBackup servers reported (servers: []). Use the pairing step below."
+            elif snapshot.reported_servers == 0:
+                message = f"No servers listed, connection state {snapshot.internet_status or 'unknown'}. Wait for client startup or inspect its settings before pairing."
+            elif snapshot.connected_reported and snapshot.internet_status == "connected":
+                message = f"UrBackup reports an Internet connection ({snapshot.reported_servers} server(s)). This does not verify a backup or server identity independently."
+            else:
+                message = f"UrBackup reports {snapshot.reported_servers} server(s), connection state {snapshot.internet_status or 'unknown'}. Backups are unverified."
+        else:
+            message = "Could not read UrBackup status. Check the local service, then refresh."
+        self.server_status.set_text(message)
+        child = self.folder_rows.get_first_child()
+        while child:
+            following = child.get_next_sibling()
+            self.folder_rows.remove(child)
+            child = following
+        if snapshot.folder_list_readable:
+            entries = snapshot.folders or ("No configured folders reported",)
+            for folder in entries:
+                self.folder_rows.append(label("• " + folder))
+        else:
+            self.folder_rows.append(label("Folder list unavailable — no folder state verified."))
+        self._sync_buttons()
+        return False
+
+    def choose_folder(self, *_args):
+        dialog = Gtk.FileDialog(title="Choose a personal folder to back up")
+        dialog.select_folder(self, None, self._folder_selected)
+
+    def _folder_selected(self, dialog: Gtk.FileDialog, response):
+        try:
+            folder = dialog.select_folder_finish(response)
+            path = folder.get_path()
+            if path is None:
+                raise ClientError("Choose a local filesystem folder.")
+            validated = validate_folder(path, Path.home())
+        except GLib.Error:
+            return  # Cancel is not an error or approval.
+        except (ClientError, OSError) as exc:
+            self.pending = None
+            self.chosen.set_text(str(exc))
+            self.approval.set_active(False)
+            self._sync_buttons()
+            return
+        self.pending = str(validated)
+        self.chosen.set_text(self.pending)
+        self.approval.set_active(False)
+        self.result.set_text("Review the selected folder, then tick the approval box to continue.")
+        self._sync_buttons()
+
+    def approval_changed(self, *_args):
+        self._sync_buttons()
+
+    def add_folder(self, *_args):
+        if not self.pending or not self.approval.get_active() or not self.installed or self.busy:
+            return
+        selected = self.pending
+        try:
+            validate_folder(selected, Path.home())
+        except ClientError as exc:
+            self.result.set_text(str(exc))
+            return
+        self.busy = True
+        self._sync_buttons()
+        self.result.set_text("Awaiting local administrator authorisation…")
+
+        def worker():
+            try:
+                outcome = subprocess.run([PKEXEC, HELPER, "--path", selected],
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                    text=True, timeout=120, check=False)
+                if outcome.returncode in (126, 127):
+                    message = "Administrator approval was cancelled or is unavailable. No change confirmed."
+                elif outcome.returncode != 0:
+                    message = "UrBackup folder change was refused. No change confirmed."
+                else:
+                    payload = json.loads(outcome.stdout)
+                    if payload.get("status") in ("folder_listed", "already_listed") and payload.get("folder_listed") is True:
+                        message = "Folder appears in the local UrBackup list. A backup and restore are not yet verified."
+                    elif payload.get("status") == "submitted_unverified":
+                        message = "UrBackup accepted the request, but folder readback is unverified. Check client status before retrying."
+                    else:
+                        message = "Unexpected helper response. Folder state unverified; inspect the local client."
+            except (OSError, subprocess.TimeoutExpired, ValueError, TypeError):
+                message = "No verified result from the local helper. Inspect UrBackup before retrying."
+            GLib.idle_add(self._finish_add, message)
+
+        Thread(target=worker, daemon=True).start()
+
+    def _finish_add(self, message: str):
+        self.busy = False
+        self.approval.set_active(False)
+        self.result.set_text(message)
+        self._sync_buttons()
+        self.refresh()
+        return False
+
+
+class ClientApplication(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id="org.nexus.LinuxClient")
+
+    def do_activate(self):
+        settings = Gtk.Settings.get_default()
+        if settings is not None:
+            settings.set_property("gtk-application-prefer-dark-theme", True)
+        window = self.props.active_window
+        if window is None:
+            window = ClientWindow(self)
+        window.present()
+
+
+def main() -> int:
+    return ClientApplication().run([])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

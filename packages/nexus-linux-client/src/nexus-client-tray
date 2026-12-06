@@ -1,0 +1,6 @@
+#!/usr/bin/python3 -I
+"""Optional user-session AppIndicator launcher. No root permissions."""
+import sys
+sys.path.insert(0, "/usr/lib/nexus-linux-client")
+from client_tray import main
+raise SystemExit(main())

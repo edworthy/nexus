@@ -73,6 +73,17 @@ _ub_policy = module_from_spec(_ub_policy_spec)
 _ub_policy_spec.loader.exec_module(_ub_policy)
 urbackup_policy_save = lambda *args: _ub_policy.save_client_schedule(
     *args, provider=_ub_clients)
+# Alpha3-53: restricted file-management inspection and owner-confirmed save.
+_ub_management_path = Path(__file__).with_name('nexus_backup_management.py')
+_ub_management_spec = spec_from_file_location('_nexus_backup_management', _ub_management_path)
+if _ub_management_spec is None or _ub_management_spec.loader is None:
+    raise RuntimeError('UrBackup management adapter missing')
+_ub_management = module_from_spec(_ub_management_spec)
+_ub_management_spec.loader.exec_module(_ub_management)
+urbackup_management_inspect = lambda *args: _ub_management.inspect_client_management(
+    *args, provider=_ub_clients)
+urbackup_management_save = lambda *args: _ub_management.save_client_management(
+    *args, provider=_ub_clients)
 _urbackup_policy_guard = threading.Lock()
 _urbackup_policy_last = [0.0]
 
@@ -998,6 +1009,98 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
                     return self.respond(503, {'error': 'urbackup_progress_unavailable'})
                 finally:
                     _urbackup_lookup_slots.release()
+            if path == '/api/v1/private/backup/urbackup/inspect-management':
+                # One-time restricted UrBackup settings credentials; not stored.
+                if user['role'] != 'owner':
+                    return self.respond(403, {'error': 'owner_required'})
+                expected = {'username', 'password', 'client_id', 'client_name', 'client_os'}
+                if (set(payload) != expected or
+                        type(payload['client_id']) is not int or
+                        not 0 < payload['client_id'] <= 2147483647 or
+                        not all(isinstance(payload[k], str) for k in expected - {'client_id'}) or
+                        not payload['username'] or not payload['password'] or
+                        payload['client_os'] not in _ub_management.CONFIRM):
+                    return self.respond(400, {'error': 'invalid_backup_management_review'})
+                observed = core_urbackup_status()
+                port = observed.get('local_web_port') if isinstance(observed, dict) else None
+                if (not isinstance(observed, dict) or
+                        observed.get('package_status') != 'installed' or
+                        observed.get('service_status') != 'active' or
+                        not isinstance(port, dict) or
+                        port.get('status') != 'reachable_unverified'):
+                    return self.respond(503, {'error': 'urbackup_local_service_unverified'})
+                if not _urbackup_lookup_slots.acquire(blocking=False):
+                    return self.respond(429, {'error': 'backup_management_review_busy'})
+                try:
+                    try:
+                        answer = urbackup_management_inspect(
+                            payload['username'], payload['password'],
+                            payload['client_id'], payload['client_name'], payload['client_os'])
+                    except _ub_clients.ClientAuthenticationError:
+                        return self.respond(403, {'error': 'urbackup_login_denied'})
+                    except (_ub_clients.ClientStatusError, OSError, TimeoutError, ValueError):
+                        return self.respond(503, {'error': 'backup_management_review_unavailable'})
+                    if (not isinstance(answer,dict) or
+                            answer.get('effective_client_folders_verified') is not False or
+                            answer.get('backup_completed') is not False or
+                            answer.get('restore_verified') is not False):
+                        return self.respond(503, {'error': 'backup_management_review_unavailable'})
+                    return self.respond(200, answer)
+                finally:
+                    _urbackup_lookup_slots.release()
+            if path == '/api/v1/private/backup/urbackup/save-management':
+                # Shares the 60s fail-closed policy mutation lock/cooldown.
+                if user['role'] != 'owner':
+                    return self.respond(403, {'error': 'owner_required'})
+                expected = {'username','password','client_id','client_name','client_os',
+                            'schedule','retention','exclusions','expected_revision','confirmation'}
+                if (set(payload) != expected or
+                        type(payload['client_id']) is not int or
+                        not 0 < payload['client_id'] <= 2147483647 or
+                        not all(isinstance(payload[k], str) for k in expected - {'client_id'}) or
+                        not payload['username'] or not payload['password'] or
+                        payload['client_os'] not in _ub_management.CONFIRM or
+                        payload['schedule'] not in _ub_management.FILE_SCHEDULES or
+                        payload['retention'] not in _ub_management.RETENTION or
+                        payload['exclusions'] not in _ub_management.EXCLUSIONS or
+                        re.fullmatch(r'[0-9a-f]{64}',payload['expected_revision']) is None or
+                        payload['confirmation'] != _ub_management.CONFIRM[payload['client_os']]):
+                    return self.respond(400, {'error': 'invalid_backup_management_request'})
+                observed = core_urbackup_status()
+                port = observed.get('local_web_port') if isinstance(observed, dict) else None
+                if (not isinstance(observed, dict) or
+                        observed.get('package_status') != 'installed' or
+                        observed.get('service_status') != 'active' or
+                        not isinstance(port, dict) or
+                        port.get('status') != 'reachable_unverified'):
+                    return self.respond(503, {'error': 'urbackup_local_service_unverified'})
+                if not _urbackup_policy_guard.acquire(blocking=False):
+                    return self.respond(429, {'error': 'backup_management_busy'})
+                try:
+                    now = time.monotonic()
+                    if now - _urbackup_policy_last[0] < 60:
+                        return self.respond(429, {'error': 'backup_schedule_cooldown'})
+                    _urbackup_policy_last[0] = now  # Unknown write outcomes never retried.
+                    try:
+                        answer = urbackup_management_save(
+                            payload['username'], payload['password'],
+                            payload['client_id'], payload['client_name'], payload['client_os'],
+                            payload['schedule'], payload['retention'], payload['exclusions'],
+                            payload['expected_revision'], payload['confirmation'])
+                    except _ub_clients.ClientAuthenticationError:
+                        return self.respond(403, {'error': 'urbackup_login_denied'})
+                    except (_ub_clients.ClientStatusError, OSError, TimeoutError, ValueError):
+                        return self.respond(503, {'error': 'backup_management_outcome_unverified'})
+                    if (not isinstance(answer,dict) or
+                            answer.get('policy_saved') is not True or
+                            answer.get('policy_readback_verified') is not True or
+                            answer.get('effective_client_folders_verified') is not False or
+                            answer.get('backup_completed') is not False or
+                            answer.get('restore_verified') is not False):
+                        return self.respond(503, {'error': 'backup_management_outcome_unverified'})
+                    return self.respond(200, answer)
+                finally:
+                    _urbackup_policy_guard.release()
             if path == '/api/v1/private/backup/urbackup/configure-schedule':
                 # Owner+CSRF (checked earlier), one selected online client,
                 # restricted UrBackup client_settings account and exact intent.

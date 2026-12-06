@@ -33,6 +33,7 @@ jobs:
           source installer/packaging/versions.env
           echo "NEXUS_SUITE_VERSION=$NEXUS_SUITE_VERSION" >> "$GITHUB_ENV"
           echo "NEXUS_CORE_VERSION=$NEXUS_CORE_VERSION" >> "$GITHUB_ENV"
+          echo "NEXUS_LINUX_CLIENT_VERSION=$NEXUS_LINUX_CLIENT_VERSION" >> "$GITHUB_ENV"
           echo "Building current manifest: $NEXUS_SUITE_VERSION (Core $NEXUS_CORE_VERSION)"
 
       - name: Compile and test existing Nexus features
@@ -65,6 +66,21 @@ jobs:
           set -euo pipefail
           bash packages/nexus-suite/build-deb.sh out/nexus-suite-repeated
           cmp out/nexus-suite/nexus-suite_${NEXUS_SUITE_VERSION}_all.deb out/nexus-suite-repeated/nexus-suite_${NEXUS_SUITE_VERSION}_all.deb
+
+      - name: Build and audit standalone GTK4 Linux endpoint package
+        shell: bash
+        run: |
+          set -euo pipefail
+          source installer/packaging/versions.env
+          bash packages/nexus-linux-client/build-deb.sh out/nexus-client
+          CLIENT="out/nexus-client/nexus-linux-client_${NEXUS_LINUX_CLIENT_VERSION}_all.deb"
+          python3 packages/nexus-linux-client/qa/verify_client.py "$CLIENT"
+          (cd out/nexus-client && sha256sum -c "nexus-linux-client_${NEXUS_LINUX_CLIENT_VERSION}_all.deb.sha256")
+          REPEAT="$(mktemp -d)"
+          trap 'rm -rf "$REPEAT"' EXIT
+          bash packages/nexus-linux-client/build-deb.sh "$REPEAT"
+          cmp -- "$CLIENT" "$REPEAT/nexus-linux-client_${NEXUS_LINUX_CLIENT_VERSION}_all.deb"
+          echo "Client DEB reproducibility verified."
 
       - name: APT install in disposable Debian 13 container
         shell: bash
@@ -213,6 +229,17 @@ jobs:
               dpkg -s nexus-suite | grep -q "^Status: install ok installed$"
               echo "Modular Core replacement and runtime state preservation passed."
             '
+
+      - name: Upload standalone Linux Client DEB and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus-linux-client-debian-ubuntu-${{ env.NEXUS_LINUX_CLIENT_VERSION }}
+          path: |
+            out/nexus-client/nexus-linux-client_${{ env.NEXUS_LINUX_CLIENT_VERSION }}_all.deb
+            out/nexus-client/nexus-linux-client_${{ env.NEXUS_LINUX_CLIENT_VERSION }}_all.deb.sha256
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
 
       - name: Upload one-file Debian package, checksum and source audit
         uses: actions/upload-artifact@v4

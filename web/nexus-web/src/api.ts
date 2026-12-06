@@ -65,6 +65,32 @@ export type SmbServiceStatus = {
     shares:string[];preview_contents_read:false;active:false;privileged_actions:false;note:string};
   note: string;
 };
+export type UrBackupManagementInspection={
+  api_version:'v1';source:'urbackup_selected_client_settings';
+  scope:'one_selected_client_file_policy';data_simulated:false;
+  client_id:number;client_name:string;client_os:'windows'|'linux';
+  observed_epoch:number;revision:string;
+  schedule_seconds:{incremental:number;full:number};
+  retention_max_counts:{incremental:number;full:number};
+  retention_min_counts:{incremental:number;full:number};
+  excluded_patterns:string;client_os_verified:false;
+  effective_client_folders_verified:false;
+  backup_repository_verified:false;automatic_backups_active:false;
+  backup_completed:false;restore_verified:false;credentials_stored:false;note:string;
+};
+export type UrBackupManagementSaved={
+  api_version:'v1';source:'urbackup_selected_client_settings_readback';
+  scope:'one_selected_client_file_policy';data_simulated:false;
+  client_id:number;client_name:string;client_os:'windows'|'linux';
+  schedule:'standard'|'daily'|'frequent';
+  retention:'keep'|'compact'|'balanced'|'extended';
+  exclusions:'keep'|'none'|'temporary'|'developer';
+  policy_saved:true;policy_readback_verified:true;
+  retention_changed:boolean;exclusions_changed:boolean;
+  client_os_verified:false;effective_client_folders_verified:false;
+  backup_repository_verified:false;automatic_backups_active:false;
+  backup_completed:false;restore_verified:false;credentials_stored:false;note:string;
+};
 export type UrBackupScheduleReply = {
   api_version:'v1';source:'urbackup_client_settings_readback';
   scope:'one_selected_client_schedule';data_simulated:false;
@@ -266,6 +292,19 @@ export const api = {
                          client_id:number,client_name:string) =>
     request<UrBackupFileProgressReply>('private/backup/urbackup/progress','POST',
       {username,password,client_id,client_name},csrf),
+  urbackupInspectManagement: (csrf:string,username:string,password:string,
+      client_id:number,client_name:string,client_os:'windows'|'linux') =>
+    request<UrBackupManagementInspection>('private/backup/urbackup/inspect-management','POST',
+      {username,password,client_id,client_name,client_os},csrf),
+  urbackupSaveManagement: (csrf:string,username:string,password:string,
+      client_id:number,client_name:string,client_os:'windows'|'linux',
+      schedule:'standard'|'daily'|'frequent',
+      retention:'keep'|'compact'|'balanced'|'extended',
+      exclusions:'keep'|'none'|'temporary'|'developer',
+      expected_revision:string,confirmation:string) =>
+    request<UrBackupManagementSaved>('private/backup/urbackup/save-management','POST',
+      {username,password,client_id,client_name,client_os,schedule,retention,exclusions,
+       expected_revision,confirmation},csrf),
   urbackupConfigureSchedule: (csrf:string,username:string,password:string,
       client_id:number,client_name:string,client_os:'windows'|'linux',
       backup_mode:'files'|'windows_image'|'both',

@@ -6,23 +6,81 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
-## Planned application workstream — Nexus Music Server (Alpha3-56–60)
+## Alpha3-54 — Add Computer and optional Linux tray companion
 
-**Status: planned only.** These are five small pre-alpha implementation slices, not completed or release-accepted features. Preserve the existing **Alpha3-53 automatic backup management**, **Alpha3-54 backup verification**, and **Alpha3-55 unified backup dashboard** milestones; the Music Server starts at **Alpha3-56** so backup work is not displaced.
+**Source implemented, pending integrated verification.** The Computers &
+Backup console adds a prominent **Add computer** journey that watches
+UrBackup's native same-LAN client discovery for a time-limited, user-approved
+65-second window. It only displays provider-reported clients and does not
+automatically trust an unknown server. Existing cross-VLAN IP-hint and
+Internet-client pairing paths remain available with explicit approval.
 
-**Goal:** An opt-in, iTunes-compatible local music server managed from **Applications → Music Server**, using a separately supervised, least-privilege **OwnTone** daemon and a Nexus-authenticated UI. This is a **native service option**, not a hard dependency on Docker, iTunes, Apple Music subscriptions, GNOME or the base Nexus Core. Formal optional application acceptance remains within B033, subject to the existing B006/B007 authentication and B005 privilege boundaries.
+The standalone Linux Client version 0.1.0-4 adds an optional GTK3/Ayatana
+AppIndicator (separate from its GTK4 window). The icon reports local client
+connection state and opens backup setup or a user-configured HTTPS console
+for authenticated backup/restore access. Login autostart is opt-in. Starting
+backup jobs or restoring files directly from the icon is **not yet enabled**.
 
-| Slice | Basic-first deliverable | Verification before any supported claim |
-|---|---|---|
-| **Alpha3-56 — foundation** | Optional OwnTone packaging/provider review; service enable/disable, real health/status, setup card, safe defaults. | Install/start/stop/restart/upgrade/removal on disposable Debian 13; unavailable service shown truthfully; no unexpected network exposure. |
-| **Alpha3-57 — library** | Select only approved local or mounted SMB music directories; read-only scan/index progress, albums and library counts. | Reject untrusted paths/symlinks and missing mounts; permissions, indexing/rescan, data preservation and resource limits verified. |
-| **Alpha3-58 — iTunes-compatible sharing** | Opt-in DAAP sharing and Bonjour/mDNS discovery for supported locally owned audio files, with LAN access controls. | Compatibility tested with explicitly named desktop clients and network segments; no Apple Music DRM/subscription or real iTunes-on-Linux claim. |
-| **Alpha3-59 — Nexus web player** | Authenticated albums/artists/search, artwork, playback and playlists; use a bounded, safe media/API proxy. | Real end-to-end audio and seeking on supported formats, auth/access tests, large library, missing-artwork and offline cases. |
-| **Alpha3-60 — speaker and DLNA outputs** | AirPlay and Chromecast output discovery/control where supported; optional separate Gerbera DLNA service. | Real receiver playback, discovery failures, isolation, stop/restart behavior, secure optional LAN exposure and upgrade/rollback. |
+Prioritised next: **Alpha3-55 verified Backup Now**, **Alpha3-56 restore
+flow with explicit destination protection**, **Alpha3-57 optional client-side
+Nexus mDNS discovery with pinned identity/approval**, **Alpha3-58 dashboard**.
+A discovery response is not proof of backup or restore.
 
-**Principles:** Music Server is disabled by default and never silently exposes a WAN port, mounts arbitrary paths or elevates the browser to service-admin access. No simulated online/playing/library success state. Metadata *editing*, internet radio, remote playback and richer media management are later enhancements unless explicitly tested. Prefer the simplest working OwnTone-backed path first, then add polish.
+[Alpha3-54 scope and QA](ALPHA3_54_ADD_COMPUTER_TRAY.md).
 
-[Detailed Music Server scope, architecture and gates](MUSIC_SERVER.md) · [Feature inventory F100–F107](FEATURE_INVENTORY.md) · [B033 application acceptance](BUILD_BY_BUILD.md)
+## Alpha3-53 — automatic backup management and local folder review
+
+**Source implemented; live UrBackup acceptance pending.** Nexus Console
+owners can review per-client file schedule, exclusion globs and maximum
+backup-count retention, then approve bounded changes with an up-to-date
+policy revision, restricted credentials and strict post-save readback.
+The existing server scheduler remains responsible for actual backup jobs.
+Windows image policy, global settings and server repository are unchanged.
+
+The standalone GTK4 Linux Client 0.1.0-3 adds a clipboard report of the
+local UrBackup directory list. Nexus allows an owner to review this report
+beside the selected computer, but does **not** misrepresent a pasted report
+as authenticated client attestation or proof of a completed backup.
+Maximum counts are not days of retention and reductions may lead UrBackup
+to prune old backups.
+
+[Alpha3-53 management scope and QA](ALPHA3_53_BACKUP_MANAGEMENT.md).
+
+## Alpha3-52 — guided Linux server pairing and truthful connection status
+
+**Implemented in source, pending real Desktop/UrBackup acceptance.**
+The standalone Nexus Linux Client 0.1.0-2 adds GTK4 server hostname,
+Internet-client port (default **55415**, distinct from web **55414**),
+server-generated client name and auth key, one-time local consent and
+PolicyKit-backed settings submission. Only a fresh client reporting no
+existing server can be paired; unknown or already-connected states are
+blocked and failures are never silently retried.
+
+The GUI distinguishes Internet connectivity from an empty server list,
+checks for a matching provider-reported connected server and improves
+UrBackup backup-directory table parsing. **No backup or recovery is
+verified** just because client pairing settings are accepted. Client
+keys remain under UrBackup management, and the upstream set-settings
+CLI briefly receives its key in process arguments. More secure upstream
+credential handling is a hardening goal.
+
+[Alpha3-52 scope and QA](ALPHA3_52_LINUX_PAIRING.md).
+
+## Alpha3-51 — local Linux client GUI (first usable path)
+
+**Built prototype, pending Debian/Ubuntu desktop acceptance:** standalone
+`nexus-linux-client_0.1.0-1_all.deb` with GTK4 folder picker, per-change
+local consent, authenticated fixed PolicyKit helper and read-only UrBackup
+client/status/folder inspection. The client does not require terminal commands
+for routine folder setup. It intentionally supports only regular, non-hidden
+home subfolders; it never writes server configuration or starts a backup.
+
+**Next milestones:** Alpha3-52 guided server pairing/connection assurance;
+Alpha3-53 effective folder/schedule verification; Alpha3-54 independently
+verified file restores; Alpha3-55 simple consolidated protection dashboard.
+No machine is called **protected** until a real job and restore test pass.
+
+[Alpha3-51 scope, QA and constraints](ALPHA3_51_LINUX_CLIENT_GUI.md).
 
 ## Alpha3-50 — console-first backup setup and dark default
 

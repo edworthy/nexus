@@ -545,6 +545,18 @@ describe('B013 Windows first file-backup guide',()=>{
   });
 });
 describe('B014 consolidated computer backup overview',()=>{
+  it('shows Add computer with native LAN discovery and a remote pairing fallback',async()=>{
+    loggedIn();
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    expect(screen.getByRole('button',{name:'Add computer'})).toBeTruthy();
+    const guide=screen.getByRole('region',{name:'Add computer to Nexus'});
+    expect(within(guide).getByRole('heading',{name:'Add computer'})).toBeTruthy();
+    expect(screen.getByRole('button',{name:'Find computers automatically'})).toBeTruthy();
+    expect(screen.getByRole('button',{name:'Read backup client status'})).toBeTruthy();
+    expect(screen.getByText(/Computer not found\? Different VLAN/)).toBeTruthy();
+    expect(screen.queryByText(/LAN discovery check finished/)).toBeNull();
+  });
   it('uses distinct React keys for the backup policy and first-backup workflows',async()=>{
     loggedIn();
     const reactErrors=vi.spyOn(console,'error').mockImplementation(()=>{});

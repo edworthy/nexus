@@ -58,6 +58,19 @@ def _api(action: str, values: dict[str, str], *, method: str = "GET",
         save_file = read_keys | {"update_freq_incr", "update_freq_full"}
         save_image = read_keys | {"update_freq_image_incr", "update_freq_image_full", "image_letters"}
         save_both = save_file | save_image
+        # Alpha3-53 exact file-management shapes: frequency intervals,
+        # optional paired retention maxima, optional reviewed exclusions.
+        # Never add default_dirs, min counts, client rights or global settings.
+        manage_base = save_file
+        manage_retention = {"max_file_incr", "max_file_full"}
+        manage_exclusion = {"exclude_files"}
+        manage_shapes = {
+            frozenset(manage_base | extra_retention | extra_exclusion)
+            for extra_retention in (frozenset(), frozenset(manage_retention))
+            for extra_exclusion in (frozenset(), frozenset(manage_exclusion))
+        }
+        allowed_exclusions = {"", "*/Temp/*;*/tmp/*",
+                              "*/.cache/*;*/node_modules/*"}
         valid_id = values.get("t_clientid", "")
         if (not 1 <= len(valid_id) <= 10 or not valid_id.isascii() or
                 not valid_id.isdecimal() or
@@ -67,15 +80,31 @@ def _api(action: str, values: dict[str, str], *, method: str = "GET",
             if set(values) != read_keys or values.get("sa") != "clientsettings":
                 raise ClientStatusError("Only selected-client settings reads are allowed")
         elif (method != "POST" or values.get("sa") != "clientsettings_save" or
-              set(values) not in (save_file, save_image, save_both)):
-            raise ClientStatusError("Only bounded selected-client schedule saves are allowed")
+              set(values) not in (save_file, save_image, save_both) and
+              frozenset(values) not in manage_shapes):
+            raise ClientStatusError("Only bounded selected-client policy saves are allowed")
         if method == "POST":
-            frequency_keys = set(values) - read_keys - {"image_letters"}
+            frequency_keys = {k for k in values if k.startswith("update_freq_")}
             if any(not 1 <= len(values[k]) <= 8 or
                    not values[k].isascii() or not values[k].isdecimal() or
                    not 3600 <= int(values[k]) <= 7776000
                    for k in frequency_keys):
                 raise ClientStatusError("Invalid schedule interval")
+            retention_keys = {"max_file_incr", "max_file_full"} & set(values)
+            if any(not values[k].isascii() or not values[k].isdecimal()
+                   or len(values[k]) > 3 or not 1 <= int(values[k]) <= 999
+                   for k in retention_keys):
+                raise ClientStatusError("Invalid retention count")
+            if "max_file_incr" in values and values["max_file_incr"] not in {"12", "30", "90"}:
+                raise ClientStatusError("Unreviewed incremental retention")
+            if "max_file_full" in values and values["max_file_full"] not in {"3", "6", "18"}:
+                raise ClientStatusError("Unreviewed full retention")
+            if ("max_file_incr" in values and
+                (values["max_file_incr"], values["max_file_full"]) not in
+                    {("12", "3"), ("30", "6"), ("90", "18")}):
+                raise ClientStatusError("Unreviewed retention combination")
+            if "exclude_files" in values and values["exclude_files"] not in allowed_exclusions:
+                raise ClientStatusError("Unreviewed exclusions")
             if "image_letters" in values and values["image_letters"] != "C":
                 raise ClientStatusError("Only reviewed Windows C volume is allowed")
     # UrBackup /x?a=logs supports a logid mode that returns raw log lines.
