@@ -116,7 +116,7 @@ bash packages/nexus-suite/build-deb.sh "$OUT"
 
 # Standalone Linux endpoint GUI: do not add GTK/PolicyKit dependencies to
 # the headless Nexus server package. Only build, never install, this DEB.
-printf 'Building standalone Nexus Linux Client DEB...\\n'
+printf 'Building standalone Nexus Linux Client DEB...\n'
 bash packages/nexus-linux-client/build-deb.sh "$ROOT/out/nexus-client"
 CLIENT_DEB="$ROOT/out/nexus-client/nexus-linux-client_${NEXUS_LINUX_CLIENT_VERSION}_all.deb"
 python3 packages/nexus-linux-client/qa/verify_client.py "$CLIENT_DEB"
