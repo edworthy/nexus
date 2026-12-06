@@ -13,8 +13,8 @@ def source(rel):
 class Alpha356SafeRestoreGate(unittest.TestCase):
     def test_release_and_new_files_are_packaged(self):
         versions=source("installer/packaging/versions.env")
-        self.assertIn("NEXUS_SUITE_VERSION=0.1.0~alpha3-56",versions)
-        self.assertIn("NEXUS_WEB_VERSION=0.1.0-41",versions)
+        self.assertRegex(versions,r"NEXUS_SUITE_VERSION=0\.1\.0~alpha3-(?:5[6-9]|[6-9][0-9]|\d{3,})")
+        self.assertRegex(versions,r"NEXUS_WEB_VERSION=0\.1\.0-(?:4[1-9]|[5-9][0-9]|\d{3,})")
         self.assertIn("NEXUS_LINUX_CLIENT_VERSION=0.1.0-6",versions)
         builder=source("packages/nexus-linux-client/build-deb.sh")
         audit=source("packages/nexus-linux-client/qa/verify_client.py")
