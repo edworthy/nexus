@@ -49,7 +49,7 @@ class PairingTests(unittest.TestCase):
             pairing.validate_pair_request({**self.payload, 'command': '/bin/sh'})
 
     def test_reject_stale_unreadable_or_connected_client_before_any_write(self):
-        for status in ('invalid', ONLINE, '{"internet_connected": false, "internet_status": "connecting_failed", "servers": []}',
+        for status in ('invalid', ONLINE, '{"internet_connected": false, "internet_status": "initializing", "servers": []}', '{"internet_connected": false, "internet_status": "connecting_failed", "servers": []}',
                        '{"internet_connected": false, "internet_status": "connected_local", "servers": [{"name": "different", "internet_connection": false}]}'):
             calls = []
             def fake(cli, argv, timeout=8):
