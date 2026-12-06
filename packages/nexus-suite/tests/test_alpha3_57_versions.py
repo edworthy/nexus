@@ -62,7 +62,7 @@ class Alpha357VersionGate(unittest.TestCase):
         for forbidden in ("localStorage","sessionStorage","filesdl","zipdl",
                           "restore-start","fetch(","XMLHttpRequest"):
             self.assertNotIn(forbidden,browser)
-        self.assertNotIn("fetch(","web/nexus-web/src/BackupVersionList.tsx")
+        self.assertNotIn("fetch(",browser)
 
     def test_test_gate_runs_preflight_and_fast(self):
         script=read("build-next-deb.sh")
