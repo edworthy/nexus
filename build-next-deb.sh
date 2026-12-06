@@ -104,7 +104,7 @@ printf '[2/4] Building and testing Classic Glass (locked npm dependencies)...\n'
     npm test
   else
     # Keep the fast loop quick but test the new B013 decision logic.
-    npm test -- tests/windowsFirstBackup.test.ts tests/linuxFirstBackup.test.ts tests/linuxEasyBackup.test.ts tests/restoreComparison.test.ts tests/recoveryEvidence.test.ts tests/RecoveryEvidenceReview.test.tsx tests/BackupJobDiagnostics.test.tsx tests/backupFleetOverview.test.ts tests/BackupFleetOverview.test.tsx tests/BackupManagementPanel.test.tsx tests/App.test.tsx
+    npm test -- tests/windowsFirstBackup.test.ts tests/linuxFirstBackup.test.ts tests/linuxEasyBackup.test.ts tests/restoreComparison.test.ts tests/recoveryEvidence.test.ts tests/RecoveryEvidenceReview.test.tsx tests/BackupJobDiagnostics.test.tsx tests/backupFleetOverview.test.ts tests/BackupFleetOverview.test.tsx tests/BackupManagementPanel.test.tsx tests/serverClock.test.ts tests/App.test.tsx
   fi
   # TypeScript was already checked above; avoid compiling it twice.
   npm run build:assets
