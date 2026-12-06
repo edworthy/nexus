@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Audit the standalone endpoint DEB without installing or starting it."""
 import argparse
+import re
 from io import BytesIO
 from pathlib import Path
 import subprocess
@@ -29,7 +30,27 @@ def output(*args: str) -> bytes:
     return subprocess.check_output(args)
 
 
+def expected_deb() -> Path:
+    """Resolve the DEB using this checkout's version manifest."""
+    root = Path(__file__).resolve().parents[3]
+    manifest = root / "installer/packaging/versions.env"
+    for line in manifest.read_text(encoding="utf-8").splitlines():
+        if line.startswith("NEXUS_LINUX_CLIENT_VERSION="):
+            version = line.partition("=")[2].strip()
+            if not re.fullmatch(r"[0-9A-Za-z.+~:-]+", version):
+                raise ValueError("Invalid Linux Client version in manifest")
+            return root / "out/nexus-client" / f"nexus-linux-client_{version}_all.deb"
+    raise ValueError("NEXUS_LINUX_CLIENT_VERSION missing from versions.env")
+
+
 def verify(deb: Path) -> None:
+    if not deb.is_file():
+        raise FileNotFoundError(
+            f"Linux Client DEB not found: {deb}\n"
+            "Build it first with: bash packages/nexus-linux-client/build-deb.sh "
+            "'$PWD/out/nexus-client'\n"
+            "Or run: bash ./build-next-deb.sh --fast"
+        )
     if output("dpkg-deb", "-f", str(deb), "Package").decode().strip() != "nexus-linux-client":
         raise ValueError("Not a Nexus Linux Client package")
     depends = output("dpkg-deb", "-f", str(deb), "Depends").decode()
@@ -87,9 +108,13 @@ def verify(deb: Path) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("deb", type=Path)
+    ap.add_argument("deb", nargs="?", type=Path,
+                    help="Defaults to the DEB version declared in this checkout")
     args = ap.parse_args()
-    verify(args.deb)
+    try:
+        verify(args.deb if args.deb is not None else expected_deb())
+    except (FileNotFoundError, ValueError) as exc:
+        ap.exit(2, f"Package verification failed: {exc}\n")
 
 
 if __name__ == "__main__":

@@ -123,7 +123,8 @@ bash packages/nexus-suite/build-deb.sh "$OUT"
 printf 'Building standalone Nexus Linux Client DEB...\n'
 bash packages/nexus-linux-client/build-deb.sh "$ROOT/out/nexus-client"
 CLIENT_DEB="$ROOT/out/nexus-client/nexus-linux-client_${NEXUS_LINUX_CLIENT_VERSION}_all.deb"
-python3 packages/nexus-linux-client/qa/verify_client.py "$CLIENT_DEB"
+# The audit resolves this checkout\'s declared version and fails clearly if the DEB is missing.
+python3 packages/nexus-linux-client/qa/verify_client.py
 (
   cd "$ROOT/out/nexus-client"
   sha256sum -c "nexus-linux-client_${NEXUS_LINUX_CLIENT_VERSION}_all.deb.sha256"
