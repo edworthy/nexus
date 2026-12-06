@@ -63,7 +63,8 @@ class Alpha350ConsoleBackupGate(unittest.TestCase):
         versions=text("installer/packaging/versions.env")
         web=text("web/nexus-web/packaging/build-deb.sh")
         build=text("build-next-deb.sh")
-        self.assertIn("NEXUS_SUITE_VERSION=0.1.0~alpha3-50",versions)
+        # The Alpha3-50 feature remains required in later alpha builds.
+        self.assertRegex(versions,r"NEXUS_SUITE_VERSION=0\\.1\\.0~alpha3-(?:5[0-9]|[6-9][0-9]|\\d{3,})")
         self.assertIn("NEXUS_WEB_VERSION=0.1.0-37",versions)
         self.assertIn("NEXUS_AUTH_VERSION=0.1.0-26",versions)
         self.assertIn("Depends: nexus-auth (>= 0.1.0-26)",web)
