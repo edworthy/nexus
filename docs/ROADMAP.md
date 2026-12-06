@@ -6,6 +6,26 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Alpha3-52 — guided Linux server pairing and truthful connection status
+
+**Implemented in source, pending real Desktop/UrBackup acceptance.**
+The standalone Nexus Linux Client 0.1.0-2 adds GTK4 server hostname,
+Internet-client port (default **55415**, distinct from web **55414**),
+server-generated client name and auth key, one-time local consent and
+PolicyKit-backed settings submission. Only a fresh client reporting no
+existing server can be paired; unknown or already-connected states are
+blocked and failures are never silently retried.
+
+The GUI distinguishes Internet connectivity from an empty server list,
+checks for a matching provider-reported connected server and improves
+UrBackup backup-directory table parsing. **No backup or recovery is
+verified** just because client pairing settings are accepted. Client
+keys remain under UrBackup management, and the upstream set-settings
+CLI briefly receives its key in process arguments. More secure upstream
+credential handling is a hardening goal.
+
+[Alpha3-52 scope and QA](ALPHA3_52_LINUX_PAIRING.md).
+
 ## Alpha3-51 — local Linux client GUI (first usable path)
 
 **Built prototype, pending Debian/Ubuntu desktop acceptance:** standalone
