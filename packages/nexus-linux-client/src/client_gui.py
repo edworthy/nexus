@@ -372,18 +372,25 @@ class ClientWindow(Gtk.ApplicationWindow):
             return
         self.busy = True
         self.client_status.set_text("Checking local UrBackup client…")
+        self.connection_badge.set_text("Refreshing connection status…")
+        for css_class in ("nexus-reported", "nexus-warning", "nexus-unknown"):
+            self.connection_badge.remove_css_class(css_class)
+        self.connection_badge.add_css_class("nexus-unknown")
         self._sync_buttons()
 
         def worker():
             try:
                 snapshot = probe()
+                probe_failed = False
             except Exception:
+                # Unknown is different from "not installed".
                 snapshot = ClientSnapshot(False, False, None, False, False, ())
-            GLib.idle_add(self._finish_refresh, snapshot)
+                probe_failed = True
+            GLib.idle_add(self._finish_refresh, snapshot, probe_failed)
 
         Thread(target=worker, daemon=True).start()
 
-    def _finish_refresh(self, snapshot: ClientSnapshot):
+    def _finish_refresh(self, snapshot: ClientSnapshot, probe_failed: bool = False):
         self.busy = False
         self.installed = snapshot.installed
         self.last_snapshot = snapshot
@@ -393,7 +400,8 @@ class ClientWindow(Gtk.ApplicationWindow):
             and snapshot.reported_servers == 0
             and snapshot.internet_status in ("no_server", "wait_local"))
         self.client_status.set_text(
-            "UrBackup client found" if snapshot.installed
+            "UrBackup status check unavailable" if probe_failed
+            else "UrBackup client found" if snapshot.installed
             else "UrBackup client not installed or not trusted")
         if snapshot.backend_readable:
             if snapshot.connected_reported and snapshot.reported_servers == 0:
@@ -410,12 +418,16 @@ class ClientWindow(Gtk.ApplicationWindow):
                 message = f"UrBackup reports {snapshot.reported_servers} server(s), connection state {snapshot.internet_status or 'unknown'}. Backups are unverified."
         else:
             message = "Could not read UrBackup status. Check the local service, then refresh."
+        if probe_failed:
+            message = "Local client probe failed. Check the UrBackup service, then Refresh."
         self.server_status.set_text(message)
         presentation = connection_presentation(snapshot)
-        self.connection_badge.set_text(presentation.text)
+        self.connection_badge.set_text(
+            "Connection status unknown" if probe_failed else presentation.text)
         for css_class in ("nexus-reported", "nexus-warning", "nexus-unknown"):
             self.connection_badge.remove_css_class(css_class)
-        self.connection_badge.add_css_class("nexus-" + presentation.style)
+        self.connection_badge.add_css_class(
+            "nexus-unknown" if probe_failed else "nexus-" + presentation.style)
         child = self.folder_rows.get_first_child()
         while child:
             following = child.get_next_sibling()
