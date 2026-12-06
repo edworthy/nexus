@@ -6,6 +6,31 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Alpha3-57 — authenticated file-backup version discovery
+
+**Source implemented; real UrBackup acceptance pending.** The Computers &
+Backup restore guide now offers **Read backup versions** for a selected
+client, using an explicit one-time UrBackup login with status and
+client-scoped browse_backups rights. Nexus Auth makes a strict GET-only
+`a=backups&sa=backups&clientid=<id>` lookup on the local UrBackup API
+and returns only up to 50 newest **file-backup IDs, dates, types,
+sizes and retention flags**. Image versions, file paths, backup contents,
+admin session tokens and arbitrary restore operations are excluded.
+
+Selecting a provider-reported version fills Alpha3-56's safe restore
+plan and clears a previously selected filename/approval. The authenticated
+UrBackup web browser still handles the actual individual-file download,
+followed by the local no-overwrite recovery flow. A listed version is
+**not proof of backup correctness, download availability or successful
+restore**. Permission failure, wrong client identity and malformed
+provider data fail closed; manually typed versions remain clearly marked
+as unverified fallback notes.
+
+[Alpha3-57 scope and acceptance](ALPHA3_57_BACKUP_VERSION_DISCOVERY.md).
+
+**Alpha3-58 next:** scoped file browsing and download provenance, without
+re-enabling remote destructive restores.
+
 ## Alpha3-56 — safe file recovery with explicit destination protection
 
 **Source implemented, end-to-end restore acceptance pending.** The
