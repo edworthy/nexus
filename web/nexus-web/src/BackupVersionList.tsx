@@ -6,10 +6,10 @@ import {parseSelectedFileVersions,readableVersionLabel} from './backupVersions';
 type Client=UrBackupClientsReply['clients'][number];
 type Version=UrBackupFileVersionsReply['file_versions'][number];
 type Props={client:Client|null;csrf:string;serviceObserved:boolean;
-  onSelectVersion:(version:Version)=>void};
+  onSelectVersion:(version:Version)=>void;onClearVersion?:()=>void};
 
 export default function BackupVersionList(
-  {client,csrf,serviceObserved,onSelectVersion}:Props){
+  {client,csrf,serviceObserved,onSelectVersion,onClearVersion}:Props){
   const [username,setUsername]=useState('');
   const [password,setPassword]=useState('');
   const [versions,setVersions]=useState<UrBackupFileVersionsReply|null>(null);
@@ -22,7 +22,7 @@ export default function BackupVersionList(
     setVersions(null);setSelectedId(null);setPassword('');setError('');
     setBusy(false);
     return ()=>{sequence.current++;};
-  },[client?.id,client?.name]);
+  },[client?.id,client?.name,serviceObserved]);
 
   async function readVersions(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
@@ -31,6 +31,7 @@ export default function BackupVersionList(
     const once=password;
     const clientId=client.id, clientName=client.name;
     setPassword('');setError('');setVersions(null);setSelectedId(null);setBusy(true);
+    onClearVersion?.();
     try{
       const reply:unknown=await api.urbackupFileVersions(
         csrf,username,once,clientId,clientName);
@@ -87,6 +88,11 @@ export default function BackupVersionList(
           <button type="button" className="btn btn-secondary"
             disabled={version.delete_pending}
             onClick={()=>{
+              if(Math.abs(Math.floor(Date.now()/1000)-versions.observed_epoch)>300){
+                setError('Version list is stale. Read current versions before selecting.');
+                setVersions(null);setSelectedId(null);onClearVersion?.();
+                return;
+              }
               setSelectedId(version.backup_id);
               onSelectVersion(version);
             }}>
