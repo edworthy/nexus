@@ -45,7 +45,9 @@ export default function SafeFileRestoreWizard({client,platform,serviceObserved,c
       </a></p>:
       <p className="small-muted">Choose a computer, enter a valid HTTPS UrBackup address and approve it to open the restore browser.</p>}
     <BackupVersionList key={client?.id??0} client={client} csrf={csrf}
-      serviceObserved={serviceObserved} onSelectVersion={item=>{
+      serviceObserved={serviceObserved} onClearVersion={()=>{
+        setVersion('');setProviderSelectedId(null);setFile('');setApprovedCopy(false);
+      }} onSelectVersion={item=>{
         setVersion('Backup '+item.backup_id);
         setProviderSelectedId(item.backup_id);
         setFile('');  // A different backup may contain different files.
