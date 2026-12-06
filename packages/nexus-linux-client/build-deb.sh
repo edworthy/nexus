@@ -21,6 +21,8 @@ install -D -m 0644 "$BASE/client_tray.py" "$STAGE/usr/lib/nexus-linux-client/cli
 install -D -m 0755 "$BASE/nexus-client-tray" "$STAGE/usr/bin/nexus-client-tray"
 install -D -m 0644 "$BASE/org.nexus.LinuxClient.tray.desktop" "$STAGE/usr/share/applications/org.nexus.LinuxClient.tray.desktop"
 install -D -m 0644 "$BASE/client_gui.py" "$STAGE/usr/lib/nexus-linux-client/client_gui.py"
+install -D -m 0644 "$BASE/safe_restore.py" "$STAGE/usr/lib/nexus-linux-client/safe_restore.py"
+install -D -m 0644 "$BASE/restore_gui.py" "$STAGE/usr/lib/nexus-linux-client/restore_gui.py"
 install -D -m 0755 "$BASE/add_folder.py" "$STAGE/usr/lib/nexus-linux-client/add_folder.py"
 install -D -m 0755 "$BASE/pair_server.py" "$STAGE/usr/lib/nexus-linux-client/pair_server.py"
 install -D -m 0755 "$BASE/nexus-linux-client" "$STAGE/usr/bin/nexus-linux-client"
@@ -39,11 +41,12 @@ Maintainer: Project Nexus <noreply@github.com>
 Depends: python3 (>= 3.11), python3-gi, gir1.2-gtk-4.0 (>= 4.10), pkexec
 Recommends: gir1.2-gtk-3.0, gir1.2-ayatanaappindicator3-0.1
 Suggests: gnome-shell-extension-appindicator
-Description: Nexus GTK4 UrBackup folder setup and local server pairing (alpha)
+Description: Nexus GTK4 UrBackup client with safe file recovery (alpha)
  A local, desktop-only GTK4 wizard for choosing personal backup folders.
  Optional PolicyKit approval applies one bounded local UrBackup folder change.
  Locally approved UrBackup internet-client pairing with a server-generated key.
- Does not start backup jobs or certify a restore.
+ Can copy one downloaded recovery file to a new destination without overwrite.
+ Does not directly restore from the server or certify recovery.
 EOF
 # Do not ship maintainer scripts, postinst service starts or privileged files.
 find "$STAGE" -exec touch -d "@$NEXUS_BUILD_EPOCH" '{}' +
