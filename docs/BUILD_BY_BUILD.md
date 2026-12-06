@@ -2,7 +2,7 @@
 
 **Plan issued:** 2 December 2026 · **Implementation approach updated:** 5 December 2026 · **Format:** 41 numbered, test-gated builds across the existing 0.1–1.0 release trains · **Next build:** **B001**
 
-[Feature inventory (99 requirements)](FEATURE_INVENTORY.md) · [Quality/release gate policy](RELEASE_GATES.md) · [Master architecture](PROJECT_PLAN.md) · [Project issues](https://github.com/edworthy/nexus/issues)
+[Feature inventory (107 requirements)](FEATURE_INVENTORY.md) · [Quality/release gate policy](RELEASE_GATES.md) · [Master architecture](PROJECT_PLAN.md) · [Project issues](https://github.com/edworthy/nexus/issues)
 
 > **This is a delivery plan, not a statement that these features already work.** Each B-number is a development increment (not a promised calendar date or public release number). All B001–B041 work is **planned/not signed off** as of this baseline. A previous prototype or isolated component may be reused, but does not satisfy the end-to-end acceptance test.
 
@@ -379,6 +379,8 @@ Optional, permission-aware Docker engine and curated apps; no Docker dependency 
 **Deliver:** Curated Jellyfin, Home Assistant, Immich and Nextcloud templates with permissions, upgrades and restore docs.
 
 **Pass gate:** Each app install/update/rollback and persistent-data restore tested in VM.
+
+**Optional native media-service lane:** [Nexus Music Server](MUSIC_SERVER.md), planned as **Alpha3-56–60** after the existing Alpha3-53–55 backup priorities, adds opt-in OwnTone lifecycle, directory indexing, DAAP/Bonjour sharing, authenticated Nexus playback, and AirPlay/Chromecast with optional separate Gerbera DLNA. Its independent native service must **not require Docker**, and it must preserve B006/B007 authentication, B005 privileged-action controls and existing B033 application acceptance. Acceptance additionally requires real Debian 13 service lifecycle, client compatibility, safe path permissions, playback/output testing, no implicit WAN exposure and truthful unavailable states. **Status: planned, unimplemented.**
 
 ### 0.6 Virtualisation
 
