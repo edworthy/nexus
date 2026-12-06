@@ -90,3 +90,48 @@ def save_console_url(value: str, home: Path | None = None) -> str:
         except OSError:
             pass
     return verified
+
+
+AUTOSTART_NAME = "org.nexus.LinuxClient.tray.desktop"
+AUTOSTART_DESKTOP = """[Desktop Entry]
+Type=Application
+Name=Nexus Backup Indicator
+Comment=Read-only UrBackup status and access to backup controls
+Exec=/usr/bin/nexus-client-tray
+TryExec=/usr/bin/nexus-client-tray
+Terminal=false
+X-GNOME-Autostart-enabled=true
+"""
+
+
+def autostart_path(home: Path | None = None) -> Path:
+    return (home or Path.home()) / ".config" / "autostart" / AUTOSTART_NAME
+
+
+def autostart_enabled(home: Path | None = None) -> bool:
+    filename = autostart_path(home)
+    return filename.is_file() and not filename.is_symlink()
+
+
+def set_autostart(enabled: bool, home: Path | None = None) -> None:
+    """Only toggled by the local user's explicit GTK checkbox."""
+    filename = autostart_path(home)
+    if filename.is_symlink() or filename.parent.is_symlink():
+        raise ConfigError("Refusing to change a symbolic-link startup entry.")
+    if not enabled:
+        filename.unlink(missing_ok=True)
+        return
+    filename.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = filename.parent / f".nexus-tray-{os.getpid()}.tmp"
+    try:
+        fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(AUTOSTART_DESKTOP)
+        os.replace(tmp, filename)
+    except OSError as exc:
+        raise ConfigError("Could not set optional tray startup.") from exc
+    finally:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
