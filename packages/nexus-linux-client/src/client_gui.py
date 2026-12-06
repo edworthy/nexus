@@ -6,6 +6,7 @@ user-approved change after a separate desktop PolicyKit authorisation.
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 import subprocess
 from threading import Thread
@@ -16,6 +17,7 @@ from gi.repository import Gdk, GLib, Gtk
 
 from client_core import ClientError, ClientSnapshot, probe, validate_folder
 from client_pair import PairError, validate_pair_request
+from folder_report import make_local_report
 
 HELPER = "/usr/lib/nexus-linux-client/add_folder.py"
 PKEXEC = "/usr/bin/pkexec"
@@ -41,6 +43,8 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.busy = False
         self.pair_eligible = False
         self.pair_attempted = False
+        self.last_snapshot: ClientSnapshot | None = None
+        self.last_observed_at: float = 0
         header = Gtk.HeaderBar()
         self.set_titlebar(header)
         self.refresh_button = Gtk.Button(label="Refresh")
@@ -133,6 +137,15 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.folder_rows = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5)
         content.append(self.folder_rows)
         content.append(label("Folders in this list are client-reported, not proof of a completed backup or restore. If no server is discovered, pair it in a later step or use official UrBackup enrolment.", muted=True))
+        content.append(label("Client name in the Nexus UrBackup server"))
+        self.report_name = Gtk.Entry(placeholder_text="Exact name shown in the Nexus console")
+        content.append(self.report_name)
+        self.report_button = Gtk.Button(label="Copy local folder report")
+        self.report_button.set_halign(Gtk.Align.START)
+        self.report_button.connect("clicked", self.copy_folder_report)
+        content.append(self.report_button)
+        self.report_status = label("Read-only local report for review in Computers & Backup. No credentials are included.", muted=True)
+        content.append(self.report_status)
         self._sync_buttons()
         self.refresh()
 
@@ -143,6 +156,23 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.add_button.set_sensitive(bool(self.pending and self.approval.get_active()
                                            and self.installed and not self.busy))
         self._sync_pair_buttons()
+        self.report_button.set_sensitive(bool(not self.busy and self.last_snapshot
+            and self.last_snapshot.folder_list_readable and self.last_snapshot.folders))
+
+    def copy_folder_report(self, *_args):
+        if self.busy or self.last_snapshot is None:
+            return
+        try:
+            report = make_local_report(self.last_snapshot,
+                self.report_name.get_text(), self.last_observed_at)
+            display = Gdk.Display.get_default()
+            if display is None:
+                raise ClientError("Clipboard unavailable in this desktop session.")
+            display.get_clipboard().set_text(report)
+        except ClientError as exc:
+            self.report_status.set_text(str(exc))
+            return
+        self.report_status.set_text("Copied a local UrBackup folder report. Paste it into the matching computer in Nexus. This report is operator supplied, not cryptographically authenticated.")
 
     def _pair_changed(self, *_args):
         self.pair_consent.set_active(False)
@@ -226,6 +256,8 @@ class ClientWindow(Gtk.ApplicationWindow):
     def _finish_refresh(self, snapshot: ClientSnapshot):
         self.busy = False
         self.installed = snapshot.installed
+        self.last_snapshot = snapshot
+        self.last_observed_at = time.time()
         self.pair_eligible = bool(
             snapshot.backend_readable and snapshot.connected_reported is False
             and snapshot.reported_servers == 0
