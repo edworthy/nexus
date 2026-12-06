@@ -6,6 +6,24 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Alpha3-53 — automatic backup management and local folder review
+
+**Source implemented; live UrBackup acceptance pending.** Nexus Console
+owners can review per-client file schedule, exclusion globs and maximum
+backup-count retention, then approve bounded changes with an up-to-date
+policy revision, restricted credentials and strict post-save readback.
+The existing server scheduler remains responsible for actual backup jobs.
+Windows image policy, global settings and server repository are unchanged.
+
+The standalone GTK4 Linux Client 0.1.0-3 adds a clipboard report of the
+local UrBackup directory list. Nexus allows an owner to review this report
+beside the selected computer, but does **not** misrepresent a pasted report
+as authenticated client attestation or proof of a completed backup.
+Maximum counts are not days of retention and reductions may lead UrBackup
+to prune old backups.
+
+[Alpha3-53 management scope and QA](ALPHA3_53_BACKUP_MANAGEMENT.md).
+
 ## Alpha3-52 — guided Linux server pairing and truthful connection status
 
 **Implemented in source, pending real Desktop/UrBackup acceptance.**
