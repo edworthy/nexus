@@ -223,6 +223,18 @@ describe('B013 one-time progress and local restore check',()=>{
   });
 });
 describe('B013 owner-confirmed full-file backup start',()=>{
+  it('surfaces Restore files and a default no-overwrite download-first guide',async()=>{
+    loggedIn();
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    expect(screen.getByRole('button',{name:'Restore files'})).toBeTruthy();
+    const wizard=screen.getByRole('region',{name:'Safe file restore'});
+    expect(within(wizard).getByRole('heading',{name:'Restore a file safely'})).toBeTruthy();
+    expect(within(wizard).getByText(/select the version in UrBackup/)).toBeTruthy();
+    expect(within(wizard).queryByRole('link',{name:/Open UrBackup/})).toBeNull();
+    expect(screen.queryByText('Restore verified')).toBeNull();
+  });
+
   it('offers an opt-in Back Up Now watch while never treating 100 percent as verified completion',async()=>{
     loggedIn();
     const now=Math.floor(Date.now()/1000);
