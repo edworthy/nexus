@@ -1,4 +1,4 @@
-# Nexus Linux Client (Classic Glass refresh)
+# Nexus Linux Client (Classic Glass guided UX)
 
 Standalone GTK4 desktop endpoint package for Debian 13 / Ubuntu; it is **not**
 installed on the headless Nexus server. The official UrBackup Linux client
@@ -7,7 +7,7 @@ must already be installed and running. Nexus does not install UrBackup.
 ## Use the GUI
 
 1. Install the updated client package on the computer to protect:
-       sudo apt install ./nexus-linux-client_0.1.0-5_all.deb
+       sudo apt install ./nexus-linux-client_0.1.0-6_all.deb
 2. Start **Nexus Linux Client** from the applications menu.
 3. In the **UrBackup web administration** console on the Nexus server, choose
    Status > Add new client > Internet client. Copy the exact client name
@@ -62,7 +62,7 @@ From the Nexus repository root:
 
     python3 -m unittest discover -s packages/nexus-linux-client/tests -v
     bash packages/nexus-linux-client/build-deb.sh out/nexus-client
-    python3 packages/nexus-linux-client/qa/verify_client.py out/nexus-client/nexus-linux-client_0.1.0-5_all.deb
+    python3 packages/nexus-linux-client/qa/verify_client.py out/nexus-client/nexus-linux-client_0.1.0-6_all.deb
 
 Headless tests require no root, UrBackup or GTK installation.
 Disposable Debian/Ubuntu desktop and actual connection tests remain required.
@@ -126,8 +126,8 @@ computer being backed up**, not only the `nexus-suite` server package:
 
 ```bash
 bash packages/nexus-linux-client/build-deb.sh "$PWD/out/nexus-client"
-python3 packages/nexus-linux-client/qa/verify_client.py "$PWD/out/nexus-client/nexus-linux-client_0.1.0-5_all.deb"
-sudo apt install ./out/nexus-client/nexus-linux-client_0.1.0-5_all.deb
+python3 packages/nexus-linux-client/qa/verify_client.py "$PWD/out/nexus-client/nexus-linux-client_0.1.0-6_all.deb"
+sudo apt install ./out/nexus-client/nexus-linux-client_0.1.0-6_all.deb
 nexus-linux-client
 ```
 
@@ -140,3 +140,44 @@ headless Nexus server unless you deliberately want its desktop dependencies.
 sessions, small windows, GNOME dark/light settings, visible focus outlines,
 screen readers and a real local UrBackup client. Unit and package checks
 alone do not establish graphical acceptance or actual backup success.
+
+## Linux Client 0.1.0-6 — Guided Classic Glass setup
+
+The GTK4 application now has **three top-level pages**, instead of forcing
+you to scroll through the entire setup workflow:
+
+- **1 · Connect:** local status and explicit UrBackup server pairing
+- **2 · Folders:** choose/approve a personal folder, inspect the reported
+  folder inventory, and copy a read-only local report
+- **3 · Companion:** user-approved HTTPS web-console shortcut and optional tray
+
+The connection summary stays above these pages. Its badge distinguishes
+a *server connection reported by the local client* from missing or unknown
+status. It never claims a completed backup, verified restore or trustworthy
+server identity. A failed probe resets the badge to **Unknown** rather than
+retaining the previous connection reading.
+
+The blue header displays the actually installed client version, read from a
+`VERSION` file embedded in the DEB. The build QA checks that this text
+matches Debian package metadata and that `client_presentation.py` and
+`classic-glass.css` are present. Development runs from source can load the
+same local stylesheet.
+
+Upgrade the **client machine**, not only the Nexus server:
+
+```bash
+cd ~/Git/nexus
+bash packages/nexus-linux-client/build-deb.sh "$PWD/out/nexus-client"
+python3 packages/nexus-linux-client/qa/verify_client.py
+sudo apt install ./out/nexus-client/nexus-linux-client_0.1.0-6_all.deb
+dpkg-query -W nexus-linux-client
+nexus-linux-client
+```
+
+Close the old GTK4 application before reopening it. The optional tray
+`nexus-client-tray` is not the main GTK4 application.
+
+**Acceptance is pending:** headless source tests, full reproducible package
+build, and Debian/Ubuntu desktop checks for section switching, long labels,
+keyboard focus, resize and accessibility. No backup operation or server
+pairing is authorised by changing pages.

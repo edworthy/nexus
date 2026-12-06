@@ -18,6 +18,8 @@ REQUIRED = {
     "usr/share/applications/org.nexus.LinuxClient.tray.desktop",
     "usr/lib/nexus-linux-client/client_gui.py",
     "usr/lib/nexus-linux-client/classic-glass.css",
+    "usr/lib/nexus-linux-client/VERSION",
+    "usr/lib/nexus-linux-client/client_presentation.py",
     "usr/lib/nexus-linux-client/add_folder.py",
     "usr/lib/nexus-linux-client/pair_server.py",
     "usr/bin/nexus-linux-client",
@@ -65,6 +67,10 @@ def verify(deb: Path) -> None:
     entries = {item.name.removeprefix("./").rstrip("/"): item for item in archive}
     if not REQUIRED.issubset(entries):
         raise ValueError("Missing client component: " + str(REQUIRED - entries.keys()))
+    version_member = archive.extractfile(entries["usr/lib/nexus-linux-client/VERSION"])
+    package_version = output("dpkg-deb", "-f", str(deb), "Version").decode("ascii").strip()
+    if version_member is None or version_member.read().decode("ascii").strip() != package_version:
+        raise ValueError("Client banner version must match Debian package Version")
     for name, item in entries.items():
         if not (item.isdir() or item.isfile()):
             raise ValueError("Unexpected symlink or special file: " + name)

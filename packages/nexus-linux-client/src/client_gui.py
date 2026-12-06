@@ -16,6 +16,7 @@ gi.require_version("Gtk", "4.0")
 from gi.repository import Gdk, GLib, Gtk
 
 from client_core import ClientError, ClientSnapshot, probe, validate_folder
+from client_presentation import connection_presentation
 from client_pair import PairError, validate_pair_request
 from folder_report import make_local_report
 from tray_config import ConfigError, read_console_url, save_console_url, autostart_enabled, set_autostart
@@ -24,6 +25,18 @@ HELPER = "/usr/lib/nexus-linux-client/add_folder.py"
 PKEXEC = "/usr/bin/pkexec"
 PAIR_HELPER = "/usr/lib/nexus-linux-client/pair_server.py"
 GLASS_CSS = "/usr/lib/nexus-linux-client/classic-glass.css"
+CLIENT_VERSION = "/usr/lib/nexus-linux-client/VERSION"
+
+
+def client_version() -> str:
+    """Show the package identity so users can confirm a GUI upgrade."""
+    try:
+        value = Path(CLIENT_VERSION).read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError):
+        return "development"
+    import re
+    return value if re.fullmatch(r"[0-9A-Za-z.+~:-]{1,48}", value) else "unknown"
+
 
 
 def label(text: str, *, muted: bool = False) -> Gtk.Label:
@@ -76,6 +89,9 @@ class ClientWindow(Gtk.ApplicationWindow):
         subtitle = label("Protect your files  ·  Connect  /  Choose  /  Approve")
         subtitle.add_css_class("nexus-subtitle")
         hero.append(subtitle)
+        version = label("LINUX CLIENT " + client_version() + "  ·  LOCAL UI")
+        version.add_css_class("nexus-version")
+        hero.append(version)
         root.append(hero)
         root.append(scroller)
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
@@ -97,8 +113,43 @@ class ClientWindow(Gtk.ApplicationWindow):
         status_card.append(self.client_status)
         self.server_status = label("Checking server discovery…", muted=True)
         status_card.append(self.server_status)
+        self.connection_badge = label("Checking connection…")
+        self.connection_badge.set_selectable(False)
+        self.connection_badge.add_css_class("nexus-connection-badge")
+        self.connection_badge.add_css_class("nexus-unknown")
+        status_card.append(self.connection_badge)
+        status_card.append(label(
+            "Connection state comes from the local UrBackup client. "
+            "It does not prove a completed backup or a successful restore.", muted=True))
 
-        pair_card = glass_card(content)
+        # Focused pages replace the previous long single-column form. The
+        # status remains visible regardless of which page is selected.
+        self.sections = Gtk.Stack()
+        self.sections.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.sections.set_vhomogeneous(False)
+        self.sections.set_hhomogeneous(True)
+        switcher = Gtk.StackSwitcher()
+        switcher.set_stack(self.sections)
+        switcher.set_hexpand(True)
+        switcher.set_halign(Gtk.Align.FILL)
+        switcher.add_css_class("nexus-section-switcher")
+        content.append(switcher)
+        content.append(self.sections)
+
+        connect_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        connect_page.add_css_class("nexus-page")
+        folders_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        folders_page.add_css_class("nexus-page")
+        companion_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        companion_page.add_css_class("nexus-page")
+        self.sections.add_titled(connect_page, "connect", "1 · Connect")
+        self.sections.add_titled(folders_page, "folders", "2 · Folders")
+        self.sections.add_titled(companion_page, "companion", "3 · Companion")
+        self.sections.set_visible_child_name("connect")
+        self.sections.connect("notify::visible-child-name",
+            lambda *_: scroller.get_vadjustment().set_value(0))
+
+        pair_card = glass_card(connect_page)
         pair_head = label("1 · Connect to the Nexus backup server")
         pair_head.add_css_class("title-3")
         pair_card.append(pair_head)
@@ -129,7 +180,7 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.pair_result = label("Connection will be checked using the installed UrBackup client. A saved setting alone is not a confirmed connection.", muted=True)
         pair_card.append(self.pair_result)
 
-        folders_card = glass_card(content)
+        folders_card = glass_card(folders_page)
         choose_head = label("2 · Choose a folder")
         choose_head.add_css_class("title-3")
         folders_card.append(choose_head)
@@ -156,7 +207,7 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.result = label("A desktop administrator prompt will appear only when you approve a folder change.", muted=True)
         folders_card.append(self.result)
 
-        inventory_card = glass_card(content)
+        inventory_card = glass_card(folders_page)
         folders_head = label("Current client backup folders")
         folders_head.add_css_class("title-3")
         inventory_card.append(folders_head)
@@ -173,7 +224,7 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.report_status = label("Read-only local report for review in Computers & Backup. No credentials are included.", muted=True)
         inventory_card.append(self.report_status)
 
-        companion_card = glass_card(content)
+        companion_card = glass_card(companion_page)
         companion_head = label("Nexus backup companion")
         companion_head.add_css_class("title-3")
         companion_card.append(companion_head)
@@ -321,18 +372,25 @@ class ClientWindow(Gtk.ApplicationWindow):
             return
         self.busy = True
         self.client_status.set_text("Checking local UrBackup client…")
+        self.connection_badge.set_text("Refreshing connection status…")
+        for css_class in ("nexus-reported", "nexus-warning", "nexus-unknown"):
+            self.connection_badge.remove_css_class(css_class)
+        self.connection_badge.add_css_class("nexus-unknown")
         self._sync_buttons()
 
         def worker():
             try:
                 snapshot = probe()
+                probe_failed = False
             except Exception:
+                # Unknown is different from "not installed".
                 snapshot = ClientSnapshot(False, False, None, False, False, ())
-            GLib.idle_add(self._finish_refresh, snapshot)
+                probe_failed = True
+            GLib.idle_add(self._finish_refresh, snapshot, probe_failed)
 
         Thread(target=worker, daemon=True).start()
 
-    def _finish_refresh(self, snapshot: ClientSnapshot):
+    def _finish_refresh(self, snapshot: ClientSnapshot, probe_failed: bool = False):
         self.busy = False
         self.installed = snapshot.installed
         self.last_snapshot = snapshot
@@ -342,7 +400,8 @@ class ClientWindow(Gtk.ApplicationWindow):
             and snapshot.reported_servers == 0
             and snapshot.internet_status in ("no_server", "wait_local"))
         self.client_status.set_text(
-            "UrBackup client found" if snapshot.installed
+            "UrBackup status check unavailable" if probe_failed
+            else "UrBackup client found" if snapshot.installed
             else "UrBackup client not installed or not trusted")
         if snapshot.backend_readable:
             if snapshot.connected_reported and snapshot.reported_servers == 0:
@@ -359,7 +418,16 @@ class ClientWindow(Gtk.ApplicationWindow):
                 message = f"UrBackup reports {snapshot.reported_servers} server(s), connection state {snapshot.internet_status or 'unknown'}. Backups are unverified."
         else:
             message = "Could not read UrBackup status. Check the local service, then refresh."
+        if probe_failed:
+            message = "Local client probe failed. Check the UrBackup service, then Refresh."
         self.server_status.set_text(message)
+        presentation = connection_presentation(snapshot)
+        self.connection_badge.set_text(
+            "Connection status unknown" if probe_failed else presentation.text)
+        for css_class in ("nexus-reported", "nexus-warning", "nexus-unknown"):
+            self.connection_badge.remove_css_class(css_class)
+        self.connection_badge.add_css_class(
+            "nexus-unknown" if probe_failed else "nexus-" + presentation.style)
         child = self.folder_rows.get_first_child()
         while child:
             following = child.get_next_sibling()
@@ -456,11 +524,16 @@ class ClientApplication(Gtk.Application):
         if settings is not None:
             settings.set_property("gtk-application-prefer-dark-theme", True)
         display = Gdk.Display.get_default()
-        if display is not None and Path(GLASS_CSS).is_file():
-            provider = Gtk.CssProvider()
-            provider.load_from_path(GLASS_CSS)
-            Gtk.StyleContext.add_provider_for_display(
-                display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        if display is not None and not getattr(self, "_glass_css_loaded", False):
+            css_path = Path(GLASS_CSS)
+            if not css_path.is_file():
+                css_path = Path(__file__).with_name("classic-glass.css")
+            if css_path.is_file():
+                provider = Gtk.CssProvider()
+                provider.load_from_path(str(css_path))
+                Gtk.StyleContext.add_provider_for_display(
+                    display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+                self._glass_css_loaded = True
         window = self.props.active_window
         if window is None:
             window = ClientWindow(self)
