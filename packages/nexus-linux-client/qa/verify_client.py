@@ -16,6 +16,8 @@ REQUIRED = {
     "usr/bin/nexus-client-tray",
     "usr/share/applications/org.nexus.LinuxClient.tray.desktop",
     "usr/lib/nexus-linux-client/client_gui.py",
+    "usr/lib/nexus-linux-client/safe_restore.py",
+    "usr/lib/nexus-linux-client/restore_gui.py",
     "usr/lib/nexus-linux-client/add_folder.py",
     "usr/lib/nexus-linux-client/pair_server.py",
     "usr/bin/nexus-linux-client",
