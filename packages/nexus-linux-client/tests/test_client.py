@@ -121,6 +121,25 @@ class FolderValidation(unittest.TestCase):
         with patch.object(core, "command", side_effect=fake), self.assertRaises(core.ClientError):
             core.register_folder(chosen, self.home, cli="/usr/bin/urbackupclientctl")
 
+    def test_compact_urbackup_table_with_spaces_is_parsed_without_guessing(self):
+        table = ("PATH NAME FLAGS\n----- ---- -----\n"
+                 "/home/demo/My Photos  Photos  one_filesystem,share_hashes\n")
+        self.assertEqual(core.parse_folders(table), ("/home/demo/My Photos",))
+        with self.assertRaises(core.ClientError):
+            core.parse_folders("PATH NAME FLAGS\n/unsafe only\n")
+
+    def test_empty_servers_with_internet_connected_keeps_connection_report(self):
+        def fake(cli, argv, timeout=8):
+            data = ('{"servers": [], "internet_connected": true, "internet_status": "connected"}'
+                    if argv[0] == 'status' else 'PATH NAME FLAGS\n')
+            return type("Result", (), {"returncode": 0, "stdout": data})()
+        with patch.object(core, "cli_path", return_value="/usr/bin/urbackupclientctl"), \
+                patch.object(core, "command", side_effect=fake):
+            status = core.probe()
+        self.assertEqual(status.reported_servers, 0)
+        self.assertTrue(status.connected_reported)
+        self.assertEqual(status.internet_status, "connected")
+
     def test_status_without_client_is_fail_closed(self):
         with patch.object(core, "cli_path", return_value=None):
             state = core.probe()
