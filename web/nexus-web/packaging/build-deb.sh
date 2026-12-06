@@ -46,7 +46,7 @@ Priority: optional
 Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
 Depends: nexus-auth (>= 0.1.0-27)
-Description: Nexus Classic Glass compiled React console (B007 pre-alpha)
+Description: Nexus Classic Glass console with client backup monitoring (alpha)
  Serves a local HTTPS login and read-only module dashboard through the
  existing Nexus Auth gateway. Does not ship credentials, sample data,
  privileged actions, an HTTP server or external network listeners.
