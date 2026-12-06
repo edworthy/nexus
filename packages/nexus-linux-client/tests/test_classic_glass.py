@@ -52,6 +52,31 @@ class ClassicGlassTests(unittest.TestCase):
                 self.assertIn(required, builder)
                 self.assertIn(required, verifier)
 
+    def test_scrolled_viewport_must_fill_the_window(self):
+        # Previous GTK4 client showed only "Backup setup" and a blank
+        # window: the ScrolledWindow had its default vexpand=False.
+        source = GUI.read_text(encoding="utf-8")
+        self.assertIn("scroller.set_vexpand(True)", source)
+        self.assertIn("scroller.set_hexpand(True)", source)
+        self.assertIn("root.append(scroller)", source)
+        self.assertIn("self.scroller = scroller", source)
+        self.assertIn("content.set_hexpand(True)", source)
+        self.assertIn("content.set_halign(Gtk.Align.FILL)", source)
+        # The real GUI smoke test checks allocated height, not only symbols.
+        smoke = ROOT / "qa/gtk_layout_smoke.py"
+        self.assertTrue(smoke.is_file())
+        smoke_source = smoke.read_text(encoding="utf-8")
+        ast.parse(smoke_source, filename=str(smoke))
+        self.assertIn("window.scroller.get_allocated_height()", smoke_source)
+        self.assertIn("window.sections.set_visible_child_name(page)", smoke_source)
+        self.assertIn("patch.object(client_gui.ClientWindow, \"refresh\"", smoke_source)
+
+    def test_headings_are_not_text_selection_surfaces(self):
+        source = GUI.read_text(encoding="utf-8")
+        self.assertIn("selectable: bool = False", source)
+        self.assertIn("item.set_selectable(selectable)", source)
+        self.assertIn('label("• " + folder, selectable=True)', source)
+
     def test_glass_css_is_bundled_and_audited(self):
         css = CSS.read_text(encoding="utf-8")
         self.assertIn(".nexus-banner", css)
