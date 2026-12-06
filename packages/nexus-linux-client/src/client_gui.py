@@ -18,6 +18,7 @@ from gi.repository import Gdk, GLib, Gtk
 from client_core import ClientError, ClientSnapshot, probe, validate_folder
 from client_pair import PairError, validate_pair_request
 from folder_report import make_local_report
+from tray_config import ConfigError, read_console_url, save_console_url
 
 HELPER = "/usr/lib/nexus-linux-client/add_folder.py"
 PKEXEC = "/usr/bin/pkexec"
@@ -146,6 +147,26 @@ class ClientWindow(Gtk.ApplicationWindow):
         content.append(self.report_button)
         self.report_status = label("Read-only local report for review in Computers & Backup. No credentials are included.", muted=True)
         content.append(self.report_status)
+
+        content.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+        companion_head = label("Nexus backup companion")
+        companion_head.add_css_class("title-3")
+        content.append(companion_head)
+        content.append(label("A separate tray indicator can show UrBackup connection state and open the Nexus console, backup settings or authenticated restore browser. It does not perform an unconfirmed backup or restore.", muted=True))
+        content.append(label("Nexus console HTTPS URL (no credentials)"))
+        self.console_url = Gtk.Entry(placeholder_text="https://nexus.home")
+        self.console_url.set_text(read_console_url() or "")
+        content.append(self.console_url)
+        self.console_save = Gtk.Button(label="Save console shortcut")
+        self.console_save.set_halign(Gtk.Align.START)
+        self.console_save.connect("clicked", self.save_console)
+        content.append(self.console_save)
+        self.tray_launch = Gtk.Button(label="Start backup tray indicator")
+        self.tray_launch.set_halign(Gtk.Align.START)
+        self.tray_launch.connect("clicked", self.start_tray)
+        content.append(self.tray_launch)
+        self.companion_status = label("On GNOME, an AppIndicator/KStatusNotifierItem-capable shell extension may be needed to display the tray icon.", muted=True)
+        content.append(self.companion_status)
         self._sync_buttons()
         self.refresh()
 
@@ -173,6 +194,25 @@ class ClientWindow(Gtk.ApplicationWindow):
             self.report_status.set_text(str(exc))
             return
         self.report_status.set_text("Copied a local UrBackup folder report. Paste it into the matching computer in Nexus. This report is operator supplied, not cryptographically authenticated.")
+
+    def save_console(self, *_args):
+        try:
+            url = save_console_url(self.console_url.get_text())
+        except ConfigError as exc:
+            self.companion_status.set_text(str(exc))
+            return
+        self.companion_status.set_text("Saved user-approved HTTPS console: " + url
+            + ". The browser will still verify its TLS certificate.")
+
+    def start_tray(self, *_args):
+        try:
+            subprocess.Popen(["/usr/bin/nexus-client-tray"], close_fds=True,
+                start_new_session=True, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL)
+        except OSError:
+            self.companion_status.set_text("Tray companion unavailable. Check the optional Ayatana AppIndicator dependencies.")
+            return
+        self.companion_status.set_text("Tray launch requested. If no icon appears, enable AppIndicator support in your desktop or open Nexus Client from the applications menu.")
 
     def _pair_changed(self, *_args):
         self.pair_consent.set_active(False)
