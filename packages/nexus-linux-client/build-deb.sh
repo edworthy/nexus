@@ -15,6 +15,7 @@ trap 'rm -rf -- "$STAGE"' EXIT
 BASE="$ROOT/packages/nexus-linux-client/src"
 install -D -m 0644 "$BASE/client_core.py" "$STAGE/usr/lib/nexus-linux-client/client_core.py"
 install -D -m 0644 "$BASE/client_pair.py" "$STAGE/usr/lib/nexus-linux-client/client_pair.py"
+install -D -m 0644 "$BASE/folder_report.py" "$STAGE/usr/lib/nexus-linux-client/folder_report.py"
 install -D -m 0644 "$BASE/client_gui.py" "$STAGE/usr/lib/nexus-linux-client/client_gui.py"
 install -D -m 0755 "$BASE/add_folder.py" "$STAGE/usr/lib/nexus-linux-client/add_folder.py"
 install -D -m 0755 "$BASE/pair_server.py" "$STAGE/usr/lib/nexus-linux-client/pair_server.py"
