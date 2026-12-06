@@ -545,6 +545,19 @@ describe('B013 Windows first file-backup guide',()=>{
   });
 });
 describe('B014 consolidated computer backup overview',()=>{
+  it('uses distinct React keys for the backup policy and first-backup workflows',async()=>{
+    loggedIn();
+    const reactErrors=vi.spyOn(console,'error').mockImplementation(()=>{});
+    render(<App/>);
+    fireEvent.click(await screen.findByRole('button',{name:/Computers & Backup/}));
+    expect(screen.getByRole('region',{name:'Console backup policy setup'})).toBeTruthy();
+    expect(screen.getByRole('heading',{name:'Windows first file backup'})).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'Linux backups'}));
+    expect(screen.getByRole('heading',{name:'Linux first file backup'})).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'Windows backups'}));
+    expect(screen.getByRole('heading',{name:'Windows first file backup'})).toBeTruthy();
+    expect(reactErrors.mock.calls.flat().join(' ')).not.toMatch(/two children with the same key/);
+  });
   it('selects a client from the one-time overview and keeps the detailed selector in sync',async()=>{
     loggedIn();
     const now=Math.floor(Date.now()/1000);
