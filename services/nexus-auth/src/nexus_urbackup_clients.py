@@ -65,7 +65,7 @@ def _api(action: str, values: dict[str, str], *, method: str = "GET",
         manage_retention = {"max_file_incr", "max_file_full"}
         manage_exclusion = {"exclude_files"}
         manage_shapes = {
-            manage_base | extra_retention | extra_exclusion
+            frozenset(manage_base | extra_retention | extra_exclusion)
             for extra_retention in (frozenset(), frozenset(manage_retention))
             for extra_exclusion in (frozenset(), frozenset(manage_exclusion))
         }
