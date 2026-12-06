@@ -345,9 +345,14 @@ function ModulePage({ id, cap, owner, csrf }: { id: string; cap?: Capability; ow
     {id==='backup'&&<Tile className="backup-review"><div className="content-stack">
       <h3>Add a computer to Nexus</h3>
       <p className="small-muted">Start here: detect an installed UrBackup client on your trusted LAN, select the observed computer, then configure its folders and schedule. Remote clients use approved pairing instead.</p>
-      <button type="button" className="btn btn-primary" onClick={()=>{
-        document.querySelector('[aria-label="Add computer to Nexus"]')?.scrollIntoView?.({behavior:'smooth',block:'start'});
-      }}>Add computer <Icon name="arrow"/></button>
+      <div className="row">
+        <button type="button" className="btn btn-primary" onClick={()=>{
+          document.querySelector('[aria-label="Add computer to Nexus"]')?.scrollIntoView?.({behavior:'smooth',block:'start'});
+        }}>Add computer <Icon name="arrow"/></button>
+        <button type="button" className="btn btn-secondary" onClick={()=>{
+          document.querySelector('[aria-label="Backup now"]')?.scrollIntoView?.({behavior:'smooth',block:'start'});
+        }}>Back Up Now <Icon name="arrow"/></button>
+      </div>
     </div></Tile>}
     {id==='backup'&&<UrBackupDiscoveryPanel owner={owner} csrf={csrf}/>} 
     <Tile><div className="tile-title"><span><Icon name="sparkles"/> Planned capabilities</span><span className="tag">Roadmap {content.milestone}</span></div><div className="feature-list">{content.details.map(x=><div key={x}><span className="empty-circle"/>{x}<span className="feature-qualifier">Planned</span></div>)}</div></Tile></div>;
