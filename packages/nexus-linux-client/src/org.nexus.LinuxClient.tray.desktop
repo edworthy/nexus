@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Nexus Backup Indicator
+Comment=Open Nexus backup client, console and restore browser
+Exec=nexus-client-tray
+Icon=network-transmit-receive-symbolic
+Terminal=false
+Categories=Utility;System;
+StartupNotify=false

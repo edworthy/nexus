@@ -6,6 +6,28 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+## Alpha3-54 — Add Computer and optional Linux tray companion
+
+**Source implemented, pending integrated verification.** The Computers &
+Backup console adds a prominent **Add computer** journey that watches
+UrBackup's native same-LAN client discovery for a time-limited, user-approved
+65-second window. It only displays provider-reported clients and does not
+automatically trust an unknown server. Existing cross-VLAN IP-hint and
+Internet-client pairing paths remain available with explicit approval.
+
+The standalone Linux Client version 0.1.0-4 adds an optional GTK3/Ayatana
+AppIndicator (separate from its GTK4 window). The icon reports local client
+connection state and opens backup setup or a user-configured HTTPS console
+for authenticated backup/restore access. Login autostart is opt-in. Starting
+backup jobs or restoring files directly from the icon is **not yet enabled**.
+
+Prioritised next: **Alpha3-55 verified Backup Now**, **Alpha3-56 restore
+flow with explicit destination protection**, **Alpha3-57 optional client-side
+Nexus mDNS discovery with pinned identity/approval**, **Alpha3-58 dashboard**.
+A discovery response is not proof of backup or restore.
+
+[Alpha3-54 scope and QA](ALPHA3_54_ADD_COMPUTER_TRAY.md).
+
 ## Alpha3-53 — automatic backup management and local folder review
 
 **Source implemented; live UrBackup acceptance pending.** Nexus Console

@@ -54,6 +54,8 @@ python3 -m unittest discover -s packages/nexus-suite/tests -p 'test_alpha3_48_li
 python3 -m unittest discover -s packages/nexus-suite/tests -p 'test_alpha3_50_backup_console.py' -q
 # Alpha3-53: client-specific retention/exclusion/folder-scope gates.
 python3 -m unittest discover -s packages/nexus-suite/tests -p 'test_alpha3_53_backup_management.py' -q
+# Alpha3-54: user-visible Add computer and optional tray safety gates.
+python3 -m unittest discover -s packages/nexus-suite/tests -p 'test_alpha3_54_enrolment_tray.py' -q
 
 # Alpha3-51: headless GTK4 client safety and packaging source checks.
 python3 -m unittest discover -s packages/nexus-linux-client/tests -p 'test_*.py' -q

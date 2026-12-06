@@ -16,6 +16,10 @@ BASE="$ROOT/packages/nexus-linux-client/src"
 install -D -m 0644 "$BASE/client_core.py" "$STAGE/usr/lib/nexus-linux-client/client_core.py"
 install -D -m 0644 "$BASE/client_pair.py" "$STAGE/usr/lib/nexus-linux-client/client_pair.py"
 install -D -m 0644 "$BASE/folder_report.py" "$STAGE/usr/lib/nexus-linux-client/folder_report.py"
+install -D -m 0644 "$BASE/tray_config.py" "$STAGE/usr/lib/nexus-linux-client/tray_config.py"
+install -D -m 0644 "$BASE/client_tray.py" "$STAGE/usr/lib/nexus-linux-client/client_tray.py"
+install -D -m 0755 "$BASE/nexus-client-tray" "$STAGE/usr/bin/nexus-client-tray"
+install -D -m 0644 "$BASE/org.nexus.LinuxClient.tray.desktop" "$STAGE/usr/share/applications/org.nexus.LinuxClient.tray.desktop"
 install -D -m 0644 "$BASE/client_gui.py" "$STAGE/usr/lib/nexus-linux-client/client_gui.py"
 install -D -m 0755 "$BASE/add_folder.py" "$STAGE/usr/lib/nexus-linux-client/add_folder.py"
 install -D -m 0755 "$BASE/pair_server.py" "$STAGE/usr/lib/nexus-linux-client/pair_server.py"
@@ -33,6 +37,8 @@ Priority: optional
 Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
 Depends: python3 (>= 3.11), python3-gi, gir1.2-gtk-4.0 (>= 4.10), pkexec
+Recommends: gir1.2-gtk-3.0, gir1.2-ayatanaappindicator3-0.1
+Suggests: gnome-shell-extension-appindicator
 Description: Nexus GTK4 UrBackup folder setup and local server pairing (alpha)
  A local, desktop-only GTK4 wizard for choosing personal backup folders.
  Optional PolicyKit approval applies one bounded local UrBackup folder change.
