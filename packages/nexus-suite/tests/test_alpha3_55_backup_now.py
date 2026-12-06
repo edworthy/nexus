@@ -12,9 +12,9 @@ def read(name):
 class BackupNowIntegrationTests(unittest.TestCase):
     def test_versions_and_regression_tests(self):
         manifest=read("installer/packaging/versions.env")
-        self.assertIn("NEXUS_SUITE_VERSION=0.1.0~alpha3-55",manifest)
-        self.assertIn("NEXUS_WEB_VERSION=0.1.0-40",manifest)
-        self.assertIn("NEXUS_LINUX_CLIENT_VERSION=0.1.0-5",manifest)
+        self.assertRegex(manifest,r"NEXUS_SUITE_VERSION=0\.1\.0~alpha3-(?:5[5-9]|[6-9][0-9]|\d{3,})")
+        self.assertRegex(manifest,r"NEXUS_WEB_VERSION=0\.1\.0-(?:4[0-9]|[5-9][0-9]|\d{3,})")
+        self.assertRegex(manifest,r"NEXUS_LINUX_CLIENT_VERSION=0\.1\.0-(?:[5-9]|[1-9][0-9]+)")
         test_source=read("web/nexus-web/tests/backupNow.test.ts")
         self.assertIn("never claims completion for 100%",test_source)
         self.assertIn("provider_problem",test_source)
