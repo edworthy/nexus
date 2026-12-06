@@ -7,6 +7,7 @@ import { reviewObservedTarget } from './backupReview';
 import ServerSetup from './ServerSetup';
 import WindowsFirstBackup from './WindowsFirstBackup';
 import BackupPolicyWizard from './BackupPolicyWizard';
+import BackupManagementPanel from './BackupManagementPanel';
 import BackupFleetOverview from './BackupFleetOverview';
 import { buildBackupFleetOverview } from './backupFleetOverview';
 import GlassIcon from './GlassIcon';
@@ -254,6 +255,10 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
         </button>
       </div>
       <BackupPolicyWizard key={`backup-policy-${clientPlatform}`}
+        client={clientStatus?.clients.find(c=>String(c.id)===selectedClientId)??null}
+        platform={clientPlatform} server={report} csrf={csrf}
+        observedEpoch={clientStatus?.observed_epoch??null}/>
+      <BackupManagementPanel key={`backup-management-${clientPlatform}`}
         client={clientStatus?.clients.find(c=>String(c.id)===selectedClientId)??null}
         platform={clientPlatform} server={report} csrf={csrf}
         observedEpoch={clientStatus?.observed_epoch??null}/>
