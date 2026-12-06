@@ -33,7 +33,7 @@ function parseLocalScope(input:string,client:string):LocalScope|null{
       folders.some(folder=>typeof folder!=='string'||folder.length>4096||
         !folder.startsWith('/')||folder.includes('..')||
         /[\n\r\t]/.test(folder)))return null;
-    return obj as LocalScope;
+    return obj as unknown as LocalScope;
   }catch{return null;}
 }
 
@@ -60,7 +60,7 @@ export default function BackupManagementPanel({client,platform,server,csrf,obser
   const ready=Boolean(client?.online===true&&server?.package_status==='installed'&&
     server.service_status==='active'&&server.local_web_port.status==='reachable_unverified'&&
     observedEpoch!==null&&observedEpoch<=Date.now()/1000+300&&
-    Date.now()/1000-observedEpoch!<=300);
+    Date.now()/1000-(observedEpoch??0)<=300);
   const scope=platform==='linux'&&client?parseLocalScope(localReport,client.name):null;
   const reviewed=Boolean(scope&&localReviewed);
   const revisionFresh=Boolean(inspection?.client_id===client?.id&&
