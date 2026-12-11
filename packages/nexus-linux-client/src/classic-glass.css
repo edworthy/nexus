@@ -3,32 +3,32 @@ window.nexus-client { background: #0d1b29; color: #eaf4ff; }
 .nexus-root { background: #0d1b29; }
 .nexus-banner {
   background: linear-gradient(110deg, #102f54, #17619a, #10375c);
-  border-bottom: 1px solid #568bb3; padding: 22px 28px;
+  border-bottom: 1px solid #568bb3; padding: 18px 24px;
 }
-.nexus-brand { font-weight: 800; font-size: 28px; color: #ffffff; }
+.nexus-brand { font-weight: 800; font-size: 26px; color: #ffffff; }
 .nexus-content label.title-1 { color: #f1f8ff; }
 .nexus-subtitle { color: #d1e8fb; font-size: 12px; }
-.nexus-content { padding: 22px 24px 30px; }
+.nexus-content { padding: 18px 20px 24px; }
 .nexus-card {
   background: #182e43; border: 1px solid #35536d;
-  border-radius: 14px; padding: 18px; margin-bottom: 5px;
+  border-radius: 13px; padding: 15px; margin-bottom: 3px;
 }
-.nexus-card-title { font-size: 18px; font-weight: 700; color: #f1f8ff; }
+.nexus-card-title { font-size: 17px; font-weight: 700; color: #f1f8ff; }
 .nexus-section-number { color: #8ad0ff; font-weight: 700; }
 .nexus-status-card { background: #173850; border-color: #4084b2; }
-.nexus-status-heading { font-size: 15px; font-weight: 700; color: #f2fbff; }
+.nexus-status-heading { font-size: 14px; font-weight: 700; color: #f2fbff; }
 .nexus-note { color: #c0d4e4; font-size: 12px; }
 .nexus-client button.suggested-action {
   background: #2478b6; color: #ffffff;
   border: 1px solid #70bbeb; border-radius: 8px;
-  padding: 7px 14px; font-weight: 700;
+  padding: 6px 12px; font-weight: 700;
 }
 .nexus-client button.suggested-action:hover { background: #328aca; }
 .nexus-client button { border-radius: 8px; }
 .nexus-client entry, .nexus-client passwordentry {
-  border-radius: 8px; min-height: 36px;
+  border-radius: 8px; min-height: 33px; padding: 4px 8px;
 }
-.nexus-client checkbutton { margin: 5px 0; }
+.nexus-client checkbutton { margin: 4px 0; }
 .nexus-client checkbutton label { color: #e0edf7; }
 .nexus-client .dim-label { color: #b7cadb; }
 .nexus-client .nexus-card separator { background: #35536d; }
@@ -36,10 +36,10 @@ window.nexus-client { background: #0d1b29; color: #eaf4ff; }
 
 /* Client 0.1.0-6: shorter workflow, unambiguous connection state. */
 .nexus-version { color:#b8ddf5; font-size:10px; letter-spacing:1px; }
-.nexus-section-switcher { margin-top:2px; margin-bottom:8px; }
+.nexus-section-switcher { margin-top:2px; margin-bottom:6px; }
 .nexus-section-switcher button {
   background:#132c42; color:#d7eafd; border:1px solid #355a78;
-  padding:10px 14px; font-weight:700; min-height:42px;
+  padding:8px 12px; font-weight:700; min-height:38px;
 }
 .nexus-section-switcher button:checked {
   background:#246a9d; color:#ffffff; border-color:#8bc7ef;
@@ -47,10 +47,10 @@ window.nexus-client { background: #0d1b29; color: #eaf4ff; }
 .nexus-section-switcher button:focus {
   outline:2px solid #9fdcff; outline-offset:2px;
 }
-.nexus-page { padding:2px; }
+.nexus-page { padding:1px; }
 .nexus-connection-badge {
-  border-radius:8px; padding:7px 12px; font-weight:700;
-  font-size:12px;
+  border-radius:8px; padding:6px 10px; font-weight:700;
+  font-size:11px;
 }
 .nexus-connection-badge.nexus-reported { background:#174b57; color:#aff7df; }
 .nexus-connection-badge.nexus-warning { background:#563e24; color:#ffe0a5; }
