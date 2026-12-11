@@ -50,7 +50,7 @@ def label(text: str, *, muted: bool = False, selectable: bool = False) -> Gtk.La
 
 
 def glass_card(parent: Gtk.Box, *, status: bool = False) -> Gtk.Box:
-    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
     card.add_css_class("nexus-card")
     if status:
         card.add_css_class("nexus-status-card")
@@ -102,7 +102,7 @@ class ClientWindow(Gtk.ApplicationWindow):
         hero.append(version)
         root.append(hero)
         root.append(scroller)
-        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=15)
         content.set_hexpand(True)
         content.set_halign(Gtk.Align.FILL)
         content.add_css_class("nexus-content")
@@ -146,11 +146,11 @@ class ClientWindow(Gtk.ApplicationWindow):
         content.append(switcher)
         content.append(self.sections)
 
-        connect_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        connect_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         connect_page.add_css_class("nexus-page")
-        folders_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        folders_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         folders_page.add_css_class("nexus-page")
-        companion_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        companion_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         companion_page.add_css_class("nexus-page")
         self.sections.add_titled(connect_page, "connect", "1 · Connect")
         self.sections.add_titled(folders_page, "folders", "2 · Folders")
