@@ -2,7 +2,7 @@
 
 This single Debian package combines the current Nexus Core, Recovery, HTTPS Auth, Secure Helper, compiled Classic Glass Console and Welcome into a genuine dpkg-owned `.deb`, without installing nested packages or preconfigured credentials.
 
-**Current source revision:** Suite `0.1.0~alpha3-67`, Web `0.1.0-50`, Auth `0.1.0-37`, Core `0.1.0-27`; Linux Client `0.1.0-9` is rebuilt and bundled with each Suite release. The Applications page adds optional owner-mediated Docker/Compose setup and a fixed, loopback-only sample service. B032 is implemented but still needs disposable Debian 13 VM lifecycle acceptance. The Storage page prepares local ext4/XFS format and layout commands; B023 can record independent mounted volumes or configure an optional mergerfs file-level pool from persistent ext4/XFS mounts. It never imports or formats disks during pool setup. Storage disposable-disk, mergerfs failure/reboot and VM acceptance remain open; this is not a production-ready storage or backup system.
+**Current source revision:** Suite `0.1.0~alpha3-68`, Web `0.1.0-51`, Auth `0.1.0-38`, Core `0.1.0-28`; Linux Client `0.1.0-9` is rebuilt and bundled with each Suite release. Applications adds optional owner-mediated Docker/Compose and a first OwnTone service-management slice. OwnTone installs only on Debian 13 amd64/arm64 from a pinned upstream package; its service is disabled by default, loopback-only and does not announce DAAP/web/RSP. It does not yet configure music folders, browsing, playback or Spotify. Storage prepares local ext4/XFS formatting and layout commands; B023 can record independent mounted volumes or configure an optional mergerfs file-level pool from persistent ext4/XFS mounts. It never imports or formats disks during pool setup. Storage disposable-disk, mergerfs failure/reboot, OwnTone lifecycle and VM acceptance remain open; this is not a production-ready storage, music or backup system.
 
 ## Build one DEB locally
 
@@ -12,7 +12,7 @@ On Ubuntu 26.04 or Debian 13 with Node.js 22, npm, Python 3 and `dpkg-deb` avail
 git clone https://github.com/edworthy/nexus.git
 cd nexus
 (cd web/nexus-web && npm ci && npm run build)
-bash packages/nexus-suite/build-deb.sh out/nexus-suite-alpha3-67
+bash packages/nexus-suite/build-deb.sh out/nexus-suite-alpha3-68
 ```
 
 This builds the production Web assets, Linux Client package and consolidated Suite archive, then checks package identity, SHA-256 and archive policy. It does not run automated feature tests, install the DEB, change host disks or start Nexus services.
@@ -20,9 +20,9 @@ This builds the production Web assets, Linux Client package and consolidated Sui
 Output after successful local testing:
 
 ```text
-out/nexus-suite-alpha3-67/nexus-suite_0.1.0~alpha3-67_all.deb
-out/nexus-suite-alpha3-67/nexus-suite_0.1.0~alpha3-67_all.deb.sha256
-out/nexus-suite-alpha3-67/nexus-suite_0.1.0~alpha3-67_all.deb.qa.json
+out/nexus-suite-alpha3-68/nexus-suite_0.1.0~alpha3-68_all.deb
+out/nexus-suite-alpha3-68/nexus-suite_0.1.0~alpha3-68_all.deb.sha256
+out/nexus-suite-alpha3-68/nexus-suite_0.1.0~alpha3-68_all.deb.qa.json
 ```
 
 The GitHub Suite CI workflow can be started **manually** if Actions is enabled on the repository. If Actions is disabled, no remote artifact is produced; build locally using the above command.

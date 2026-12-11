@@ -37,6 +37,8 @@ ACTIONS = {"hostname": {"name"}, "network-review": {"interface", "mode"},
            "docker-install": set(), "docker-engine-start": set(), "docker-sample-up": set(),
            "docker-sample-update": set(), "docker-sample-restart": set(), "docker-sample-stop": set(),
            "docker-sample-remove": set(),
+           "music-install": set(), "music-enable": set(), "music-disable": set(),
+           "music-restart": set(),
            "cloudflare-disable": set(), "finish": set()}
 ACTION_CONFIRMATIONS = {
     "docker-install": "INSTALL AND ENABLE DOCKER ENGINE",
@@ -46,6 +48,10 @@ ACTION_CONFIRMATIONS = {
     "docker-sample-restart": "RESTART NEXUS SAMPLE",
     "docker-sample-stop": "STOP NEXUS SAMPLE",
     "docker-sample-remove": "REMOVE NEXUS SAMPLE CONTAINER",
+    "music-install": "INSTALL OWNTONE MUSIC SERVER",
+    "music-enable": "ENABLE OWNTONE ON LOOPBACK",
+    "music-disable": "STOP AND DISABLE OWNTONE",
+    "music-restart": "RESTART OWNTONE MUSIC SERVER",
 }
 SMART = "nexus-disk-probe.timer"
 
@@ -255,6 +261,29 @@ def observe_containers():
                 "note": "Docker status adapter is unavailable; no container state is inferred."}
 
 
+def observe_music():
+    try:
+        result = json.loads(command("/usr/bin/nexus-music", "status", "--json", timeout=10))
+        if (not isinstance(result, dict) or result.get("available") is not True or
+                result.get("source") != "nexus_owntone_adapter" or
+                result.get("data_simulated") is not False or
+                result.get("scope") != "optional_owntone_loopback_only"):
+            raise Refused("invalid_music_status")
+        return result
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return {"available": False, "source": "nexus_owntone_adapter", "data_simulated": False,
+                "scope": "optional_owntone_loopback_only", "supported_for_install": False,
+                "install_available": False, "managed": False, "installed": False,
+                "enabled": False, "state": "unknown", "distribution": None,
+                "architecture": None, "package_version": None,
+                "service": {"load": "unknown", "active": "unknown", "enabled": "unknown"},
+                "api": {"state": "not_checked", "version": None},
+                "configured_listener": None, "service_announcements": None,
+                "library_configured": False, "package_source": None,
+                "download_name": None,
+                "note": "OwnTone status adapter is unavailable; no music-server state is inferred."}
+
+
 def validate_request(raw):
     if not isinstance(raw, dict) or set(raw) != {"action", "arguments", "confirm"}:
         raise Refused("invalid_request")
@@ -435,6 +464,10 @@ def perform(action, args):
                    2700 if action == "docker-sample-update" else
                    720 if action == "docker-sample-up" else 240)
         mutate("/usr/bin/nexus-containers", operation, ACTION_CONFIRMATIONS[action], timeout=timeout)
+    elif action in ("music-install", "music-enable", "music-disable", "music-restart"):
+        operation = action.removeprefix("music-")
+        timeout = 3600 if action == "music-install" else 240
+        mutate("/usr/bin/nexus-music", operation, ACTION_CONFIRMATIONS[action], timeout=timeout)
     elif action == "cloudflare-hostname":
         previous = read_cloudflare_config()
         data = {"hostname": args["hostname"], "access_required": True}
@@ -497,7 +530,7 @@ class Controller:
                 "smart": {"tools_installed": Path("/usr/sbin/smartctl").is_file(),
                           "timer": system_state(SMART)},
                 "cloudflare": observe_cloudflare(),
-                "applications": observe_containers(),
+                "applications": {**observe_containers(), "music": observe_music()},
                 "storage_approved": False, "client_login_verified": False}
 
     def submit(self, action, args):

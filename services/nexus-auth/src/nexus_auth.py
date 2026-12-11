@@ -1438,6 +1438,7 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=(),
                                               'docker-install', 'docker-engine-start', 'docker-sample-up',
                                               'docker-sample-update', 'docker-sample-restart', 'docker-sample-stop',
                                               'docker-sample-remove',
+                                              'music-install', 'music-enable', 'music-disable', 'music-restart',
                                               'cloudflare-hostname', 'cloudflare-disable', 'finish'}:
                     return self.respond(400, {'error': 'invalid_action'})
                 if payload['action'] not in {'network-review', 'backup-review', 'finish'}:

@@ -102,7 +102,7 @@ CAPABILITIES = (
     ('storage', 'Drive Extender', 'Local ext4/XFS preparation and reviewed mergerfs setup; importing and pool recovery are not verified'),
     ('guardian', 'Guardian', 'Dry-run planner exists in source, no verified replication'),
     ('network_flows', 'Network Insights', 'Gateway flow collector not integrated'),
-    ('applications', 'Applications', 'Optional Docker Engine and Compose through the owner-only broker; Docker socket is inaccessible to the web process'),
+    ('applications', 'Applications', 'Owner-controlled optional Docker/Compose and loopback-only OwnTone service; privileged adapters stay outside the web process'),
     ('virtualisation', 'Virtual Machines', 'KVM control not implemented'),
 )
 

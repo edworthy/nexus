@@ -576,6 +576,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .container-confirm .field-form{max-width:520px;margin-top:12px}
 .container-confirm .field-form label{line-height:1.5;overflow-wrap:anywhere}
 .applications-page code{font-size:10px;overflow-wrap:anywhere}
+.music-server-card>.tile-title{margin-bottom:8px}
+.music-server-details{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 0;color:var(--muted);font-size:11px}
+.music-server-details strong{margin-left:4px;color:var(--ink);font-weight:650}
+.music-actions{margin-top:12px}
+.music-source-link{display:inline-block;margin-top:4px;font-size:11px}
 @media(max-width:900px){.container-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.container-status-grid{grid-template-columns:1fr}.container-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.container-action-list .btn{white-space:normal}}
 .disk-top-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}

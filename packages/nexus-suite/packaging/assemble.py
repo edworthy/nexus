@@ -196,6 +196,9 @@ if [ "$1" = remove ] && [ -d /run/systemd/system ] && [ -f /var/lib/nexus-gnome-
   systemctl disable --now nexus-gnome-rdp-guard.timer
   echo 'Native RDP LAN guard retained; review its policy before changing provider.'
 fi
+if [ "$1" = remove ] && [ -f /etc/nexus-music/enabled ] && [ -x /usr/bin/nexus-music ]; then
+  /usr/bin/nexus-music disable 'STOP AND DISABLE OWNTONE' || echo 'Nexus: OwnTone could not be stopped; review its service and Nexus integration.' >&2
+fi
 if [ "$1" = remove ] && [ -d /run/systemd/system ] && [ -f /var/lib/nexus-rdp/managed.json ]; then
   /usr/bin/nexus-rdp disable --confirm 'DISABLE NEXUS RDP'
 fi
@@ -368,6 +371,8 @@ def assemble(components: Path, staging: Path, repo: Path, versions: dict[str, st
         (assets / "assets/nexus-storage-pool").read_bytes(), 0o755)
     put(staging, "usr/bin/nexus-containers",
         (assets / "assets/nexus-containers").read_bytes(), 0o755)
+    put(staging, "usr/bin/nexus-music",
+        (assets / "assets/nexus-music").read_bytes(), 0o755)
     put(staging, "usr/share/doc/nexus-suite/README.Debian",
         (assets / "README.Debian").read_bytes())
     put(staging, "usr/share/doc/nexus-suite/component-versions.json",

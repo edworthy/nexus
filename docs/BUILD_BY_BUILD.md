@@ -380,13 +380,13 @@ Optional, permission-aware Docker engine and curated apps; no Docker dependency 
 
 #### B033 — Reviewed applications catalogue
 
-**Depends on:** B032 · **Tracking:** [#9](https://github.com/edworthy/nexus/issues/9) · **Status:** Planned
+**Depends on:** B032 · **Tracking:** [#9](https://github.com/edworthy/nexus/issues/9) · **Status:** In progress; the Alpha3-68 OwnTone foundation is unverified and does not complete B033.
 
 **Deliver:** Curated Jellyfin, Home Assistant, Immich and Nextcloud templates with permissions, upgrades and restore docs.
 
 **Pass gate:** Each app install/update/rollback and persistent-data restore tested in VM.
 
-**Optional native media-service lane:** [Nexus Music Server](MUSIC_SERVER.md), planned as **Alpha3-56–60** after the existing Alpha3-53–55 backup priorities, adds opt-in OwnTone lifecycle, directory indexing, DAAP/Bonjour sharing, authenticated Nexus playback, and AirPlay/Chromecast with optional separate Gerbera DLNA. Its independent native service must **not require Docker**, and it must preserve B006/B007 authentication, B005 privileged-action controls and existing B033 application acceptance. Acceptance additionally requires real Debian 13 service lifecycle, client compatibility, safe path permissions, playback/output testing, no implicit WAN exposure and truthful unavailable states. **Status: planned, unimplemented.**
+**Optional native media-service lane:** [Nexus Music Server](MUSIC_SERVER.md) is planned as **Alpha3-56–60** after the Alpha3-53–55 backup priorities. Alpha3-68 implements its first foundation: owner-confirmed optional OwnTone install/status/start/stop/restart, pinned Debian 13 packages, a non-root systemd service, loopback listener and suppressed DAAP/web/RSP announcements. Music folders, DAAP sharing, authenticated Nexus playback and speaker output remain later slices. Its independent service does **not require Docker** and preserves B006/B007 authentication and B005 privileged-action controls. **Status: foundation implemented / unverified; B033 catalogue and acceptance remain open.**
 
 ### 0.6 Virtualisation
 

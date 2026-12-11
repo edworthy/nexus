@@ -86,6 +86,7 @@ REQUIRED_FILES = {
     "usr/bin/nexus-storage-format",
     "usr/bin/nexus-storage-pool",
     "usr/bin/nexus-containers",
+    "usr/bin/nexus-music",
     "usr/bin/nexus-auth-setup",
     "usr/share/nexus-web/index.html",
     "usr/share/applications/nexus-console.desktop",
@@ -228,7 +229,7 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
         raise ValueError("First-run setup must recover local read-only services after modular replacement")
     if data["usr/bin/nexus-suite-setup"][0].mode & 0o111 == 0:
         raise ValueError("Setup helper not executable")
-    for name in ("usr/bin/nexus-first-run", "usr/bin/nexus-doctor", "usr/bin/nexus-power", "usr/bin/nexus-hardware", "usr/bin/nexus-gnome-rdp", "usr/bin/nexus-rdp", "usr/lib/nexus-suite/nexus-rdp-session", "usr/bin/nexus-storage-format", "usr/bin/nexus-storage-pool", "usr/bin/nexus-containers"):
+    for name in ("usr/bin/nexus-first-run", "usr/bin/nexus-doctor", "usr/bin/nexus-power", "usr/bin/nexus-hardware", "usr/bin/nexus-gnome-rdp", "usr/bin/nexus-rdp", "usr/lib/nexus-suite/nexus-rdp-session", "usr/bin/nexus-storage-format", "usr/bin/nexus-storage-pool", "usr/bin/nexus-containers", "usr/bin/nexus-music"):
         if not data[name][0].mode & 0o111:
             raise ValueError("Missing executable setup/RDP asset: " + name)
     containers = data["usr/bin/nexus-containers"][1].decode()
@@ -242,6 +243,23 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
             "REMOVE NEXUS SAMPLE CONTAINER" not in containers or
             "sample-remove" not in containers):
         raise ValueError("Unsafe Docker sample binding or removal policy")
+    music = data["usr/bin/nexus-music"][1].decode()
+    if (not music.startswith("#!/usr/bin/python3 -I\n") or
+            '"29.4.143.gite2a3915-1+trixie"' not in music or
+            '"f0893138b48288a95d3ff98182c503abccec109415678ae2640236cb48f51acf"' not in music or
+            '"ced19b117ddf85755afd2bec068e05088db88f47eec23f616df6fce87cdfb410"' not in music or
+            'bind_address = "127.0.0.1"' not in music or
+            "ConditionPathExists=/etc/nexus-music/enabled" not in music or
+            "User=owntone" not in music or
+            "ReadOnlyPaths=/var/lib/nexus-music/library" not in music or
+            "--mdns-no-daap --mdns-no-web --mdns-no-rsp --mdns-no-cname" not in music or
+            '"--no-upgrade", "--no-remove", "--no-install-recommends"' not in music or
+            '"scope": "optional_owntone_loopback_only"' not in music or
+            '"library_configured": False' not in music):
+        raise ValueError("OwnTone package pin, loopback restriction, disabled-by-default service or APT safeguards missing")
+    if ("/usr/bin/nexus-music disable 'STOP AND DISABLE OWNTONE'" not in control["prerm"][1].decode() or
+            "owntone" in deps.lower()):
+        raise ValueError("Suite removal must disable its separately managed OwnTone service")
     if "--browser" not in setup or "exec /usr/bin/nexus-auth-setup" not in setup:
         raise ValueError("Missing browser enrollment path")
     redirect_unit = data["lib/systemd/system/nexus-http-redirect.service"][1].decode()

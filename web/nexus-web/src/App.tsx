@@ -37,7 +37,7 @@ const MODULE_COPY: Record<string, { title: string; summary: string; milestone: s
   recovery: { title: 'Bare-metal recovery', summary: 'Network and USB recovery with explicit restore verification.', milestone: 'B018–B021', details: ['netboot.xyz and iPXE boot options', 'Linux ReaR recovery profiles', 'Tested blank-disk restore evidence'] },
   storage: { title: 'Drive Extender & Guardian', summary: 'Mixed-capacity drive pooling and per-folder protection targets.', milestone: 'B022–B031', details: ['mergerfs drive pooling and balancing', 'Guardian 1×, 2× and 3× folder policies', 'Verified replicas and disk-loss simulations'] },
   network_flows: { title: 'Network insights', summary: 'Understand host traffic and optional whole-LAN network flows.', milestone: 'B009 / B036', details: ['Live interface RX/TX', 'Historic traffic and data retention', 'Optional gateway source and destinations'] },
-  applications: { title: 'Application centre', summary: 'Install and administer curated container applications.', milestone: 'B032–B033', details: ['Docker and Compose lifecycle', 'Persistent application volumes', 'Reviewed home-server templates'] },
+  applications: { title: 'Application centre', summary: 'Manage optional container apps and the native OwnTone music service.', milestone: 'B032–B033', details: ['Docker and Compose lifecycle', 'OwnTone service controls', 'Reviewed home-server templates'] },
   virtualisation: { title: 'Virtual machines', summary: 'Manage optional Linux and Windows guests through KVM.', milestone: 'B034–B035', details: ['libvirt guest management', 'Protected local console', 'Verified VM backup and restore'] }
 };
 
@@ -357,15 +357,19 @@ function ModulePage({ id, cap, owner, csrf }: { id: string; cap?: Capability; ow
     {id==='backup'&&<UrBackupDiscoveryPanel owner={owner} csrf={csrf}/>} 
     <Tile><div className="tile-title"><span><Icon name="sparkles"/> Planned capabilities</span><span className="tag">Roadmap {content.milestone}</span></div><div className="feature-list">{content.details.map(x=><div key={x}><span className="empty-circle"/>{x}<span className="feature-qualifier">Planned</span></div>)}</div></Tile></div>;
 }
-type DockerAction = Extract<SetupAction, `docker-${string}`>;
-const DOCKER_ACTIONS: Record<DockerAction,{label:string;confirmation:string;description:string}> = {
+type ApplicationAction = Extract<SetupAction, `docker-${string}` | `music-${string}`>;
+const APPLICATION_ACTIONS: Record<ApplicationAction,{label:string;confirmation:string;description:string}> = {
   'docker-install': {label:'Install and enable Docker',confirmation:'INSTALL AND ENABLE DOCKER ENGINE',description:'Install Debian 13 Docker packages, enable the Engine at startup and start it now. Docker may add its own firewall rules.'},
   'docker-engine-start': {label:'Start Docker Engine',confirmation:'START DOCKER ENGINE',description:'Start the installed Docker Engine service.'},
   'docker-sample-up': {label:'Create or start sample',confirmation:'CREATE OR START NEXUS SAMPLE',description:'Create the fixed sample web service or start it again. Its site files stay on the server.'},
   'docker-sample-update': {label:'Update sample image',confirmation:'UPDATE NEXUS SAMPLE IMAGE',description:'Pull the current nginx stable image and recreate the sample. The persistent site directory is retained.'},
   'docker-sample-restart': {label:'Restart sample',confirmation:'RESTART NEXUS SAMPLE',description:'Restart only the Nexus sample container.'},
   'docker-sample-stop': {label:'Stop sample',confirmation:'STOP NEXUS SAMPLE',description:'Stop only the Nexus sample container. Its files remain on disk.'},
-  'docker-sample-remove': {label:'Remove sample container',confirmation:'REMOVE NEXUS SAMPLE CONTAINER',description:'Remove only the sample container. The persistent site files and Compose network are kept for a later start.'}
+  'docker-sample-remove': {label:'Remove sample container',confirmation:'REMOVE NEXUS SAMPLE CONTAINER',description:'Remove only the sample container. The persistent site files and Compose network are kept for a later start.'},
+  'music-install': {label:'Install OwnTone',confirmation:'INSTALL OWNTONE MUSIC SERVER',description:'Fetch the pinned OwnTone Debian 13 package from the OwnTone project, verify its SHA-256, and install required dependencies without removing or upgrading packages. The service remains stopped until you enable it.'},
+  'music-enable': {label:'Enable and start OwnTone',confirmation:'ENABLE OWNTONE ON LOOPBACK',description:'Start the hardened OwnTone service on server loopback only. This does not publish DAAP/mDNS or scan a music directory.'},
+  'music-disable': {label:'Stop and disable OwnTone',confirmation:'STOP AND DISABLE OWNTONE',description:'Stop OwnTone and prevent it from starting at boot. Its package and service data remain installed.'},
+  'music-restart': {label:'Restart OwnTone',confirmation:'RESTART OWNTONE MUSIC SERVER',description:'Restart the managed loopback-only OwnTone service and confirm its local API responds.'}
 };
 function appByteText(value:number|null|undefined):string {
   if(typeof value!=='number'||!Number.isFinite(value)||value<0)return 'Unavailable';
@@ -378,7 +382,7 @@ function ApplicationsPage({owner,csrf}:{owner:boolean;csrf:string}) {
   const [report,setReport]=useState<SetupStatus|null>(null);
   const [error,setError]=useState<string|null>(null);
   const [refreshing,setRefreshing]=useState(false);
-  const [action,setAction]=useState<DockerAction|null>(null);
+  const [action,setAction]=useState<ApplicationAction|null>(null);
   const [phrase,setPhrase]=useState('');
   const [password,setPassword]=useState('');
   const [saving,setSaving]=useState(false);
@@ -406,21 +410,24 @@ function ApplicationsPage({owner,csrf}:{owner:boolean;csrf:string}) {
   const app=report?.applications;
   const engine=app?.engine;
   const sample=app?.sample;
+  const music=app?.music;
   const engineReady=Boolean(app?.available&&engine?.service.active==='active'&&app.compose.available);
   const configNeedsReview=sample?.state==='review_required';
-  const chooseAction=(next:DockerAction)=>{setAction(next);setPhrase('');setPassword('');setNotice(null);};
+  const chooseAction=(next:ApplicationAction)=>{setAction(next);setPhrase('');setPassword('');setNotice(null);};
+  const actionInfo=action?APPLICATION_ACTIONS[action]:null;
   const submitAction=async()=>{
-    if(!action||phrase!==DOCKER_ACTIONS[action].confirmation||password.length===0)return;
+    if(!action||phrase!==APPLICATION_ACTIONS[action].confirmation||password.length===0)return;
     setSaving(true);setError(null);setNotice(null);
     try{
-      const result=await api.setupAction(csrf,action,{},password,DOCKER_ACTIONS[action].confirmation);
+      const result=await api.setupAction(csrf,action,{},password,APPLICATION_ACTIONS[action].confirmation);
       setJob(result.job);setAction(null);setPhrase('');setPassword('');
       setNotice('Action accepted. Nexus will show the observed status when it finishes.');
     }catch(e){setError(e instanceof ApiError?`Action could not be started (${e.code}).`:'Action could not be started.');}
     finally{setSaving(false);}
   };
-  if(!owner)return <div className="content-stack"><Tile className="module-hero"><span className="eyebrow">OPTIONAL SERVICE · B032</span><h2>Docker &amp; Compose</h2><p>Only the server owner can inspect or manage the Docker Engine.</p><div className="notice"><Icon name="lock"/><div>Application controls require an owner account and password reauthentication.</div></div></Tile></div>;
-  const actionButtons:Array<{id:DockerAction;disabled?:boolean;danger?:boolean}> = [];
+  if(!owner)return <div className="content-stack"><Tile className="module-hero"><span className="eyebrow">OPTIONAL SERVICES · B032–B033</span><h2>Applications</h2><p>Only the server owner can inspect or manage optional services.</p><div className="notice"><Icon name="lock"/><div>Application controls require an owner account and password reauthentication.</div></div></Tile></div>;
+  const actionButtons:Array<{id:ApplicationAction;disabled?:boolean;danger?:boolean}> = [];
+  const musicButtons:Array<{id:ApplicationAction;danger?:boolean}> = [];
   if(engine?.installed&&engine.service.load!=='not-found'&&engine.service.active!=='active')actionButtons.push({id:'docker-engine-start'});
   if(engineReady&&!configNeedsReview){
     actionButtons.push({id:'docker-sample-up',disabled:sample?.state==='running'});
@@ -429,15 +436,26 @@ function ApplicationsPage({owner,csrf}:{owner:boolean;csrf:string}) {
     actionButtons.push({id:'docker-sample-stop',disabled:sample?.state!=='running'});
     if(sample?.configured)actionButtons.push({id:'docker-sample-remove',danger:true});
   }
+  if(music?.available&&music.install_available&&!music.installed)musicButtons.push({id:'music-install'});
+  if(music?.available&&music.installed&&music.managed){
+    if(!music.enabled)musicButtons.push({id:'music-enable'});
+    if(music.enabled){
+      musicButtons.push({id:'music-restart'});
+      musicButtons.push({id:'music-disable',danger:true});
+    }
+    if(!music.enabled&&music.service.active==='active')musicButtons.push({id:'music-disable',danger:true});
+  }
   return <div className="content-stack applications-page">
-    <Tile className="module-hero"><div className="module-hero-top"><span className="eyebrow">OPTIONAL SERVICE · B032</span><button className="btn btn-light btn-small" type="button" onClick={()=>void load()} disabled={refreshing}><Icon name="refresh" size={14}/>{refreshing?'Checking…':'Refresh status'}</button></div><h2>Docker &amp; Compose</h2><p>Install the optional Engine, then manage one constrained sample service. Nexus uses its owner-authenticated setup broker; the console never receives Docker socket access.</p>
+    <Tile className="module-hero"><div className="module-hero-top"><span className="eyebrow">OPTIONAL SERVICES · B032–B033</span><button className="btn btn-light btn-small" type="button" onClick={()=>void load()} disabled={refreshing}><Icon name="refresh" size={14}/>{refreshing?'Checking…':'Refresh status'}</button></div><h2>Applications</h2><p>Manage the optional Docker sample and native OwnTone foundation. All changes require owner password reauthentication through the local setup broker.</p>
+      {error&&<div className="error-note"><Icon name="alert"/><span>{error}</span></div>}
+      {notice&&<div className="notice"><Icon name="check"/><div>{notice}</div></div>}
+    </Tile>
+    <Tile><div className="tile-title"><span><Icon name="app"/> Docker &amp; Compose</span><span className="tag">B032</span></div><p className="small-muted">The optional Engine manages a constrained loopback sample. Nexus does not expose Docker socket access to the web process.</p>
       <div className="container-status-grid">
         <div className="container-status-card"><small>Docker Engine</small><strong>{engine?.service.load==='not-found'&&engine.cli_version?'CLI found · no Engine service':engine?.service.active==='active'?(engine.server_version?`Running · ${engine.server_version}`:'Running · version unavailable'):engine?.installed?`Installed · ${engine.service.active}`:'Not installed'}</strong><span>{engine?.cli_version??app?.distribution??'Status not loaded'}</span></div>
         <div className="container-status-card"><small>Docker Compose</small><strong>{app?.compose.available?'Available':'Unavailable'}</strong><span>{app?.compose.version??'Compose v2 required'}</span></div>
         <div className="container-status-card"><small>Nexus sample</small><strong>{sample?.state?sample.state.replaceAll('_',' '):'Not checked'}</strong><span>{sample?.health?`Health ${sample.health}`:sample?.configured?'Health not reported':'Not created'}</span></div>
       </div>
-      {error&&<div className="error-note"><Icon name="alert"/><span>{error}</span></div>}
-      {notice&&<div className="notice"><Icon name="check"/><div>{notice}</div></div>}
       {report&&app?.available===true&&<div className="container-metrics">
         <div><small>Sample CPU</small><strong>{typeof sample?.cpu_percent==='number'?`${sample.cpu_percent.toFixed(1)}%`:'Unavailable'}</strong></div>
         <div><small>Sample memory</small><strong>{sample?.memory_used_bytes!=null?`${appByteText(sample.memory_used_bytes)}${sample.memory_limit_bytes!=null?` / ${appByteText(sample.memory_limit_bytes)}`:''}`:'Unavailable'}</strong></div>
@@ -451,8 +469,24 @@ function ApplicationsPage({owner,csrf}:{owner:boolean;csrf:string}) {
       {configNeedsReview&&<div className="error-note"><Icon name="alert"/><span>The saved sample configuration or container identity differs from Nexus’s fixed template. Management is paused for review.</span></div>}
     </Tile>
     {app?.available&&app.install_available&&!engine?.installed&&<Tile><div className="tile-title"><span><Icon name="app"/> Optional runtime</span><span className="tag">Owner action</span></div><p className="small-muted">Nexus installs only the Debian 13 <code>docker.io</code> and Compose packages, without removing packages or adding an account to the Docker group.</p><button type="button" className="btn btn-primary" disabled={Boolean(job?.state==='running')} onClick={()=>chooseAction('docker-install')}>Install and enable Docker</button></Tile>}
-    {actionButtons.length>0&&<Tile><div className="tile-title"><span><Icon name="app"/> Sample service controls</span><span className="tag">Owner only</span></div><p className="small-muted">The sample has a read-only container filesystem, CPU and memory limits, and a loopback-only port. Its persistent files stay at <code>{app?.persistent_data_path??'the Nexus sample data directory'}</code>, including after container removal.</p><div className="container-action-list">{actionButtons.map(({id,disabled,danger})=><button key={id} type="button" className={`btn ${danger?'btn-danger':'btn-light'}`} disabled={disabled||Boolean(job?.state==='running')} onClick={()=>chooseAction(id)}>{DOCKER_ACTIONS[id].label}</button>)}</div></Tile>}
-    {action&&<Tile className="container-confirm"><div className="tile-title"><span><Icon name="shield"/> Confirm {DOCKER_ACTIONS[action].label}</span><button type="button" className="text-action" onClick={()=>setAction(null)}>Cancel</button></div><p className="small-muted">{DOCKER_ACTIONS[action].description}</p><div className="field-form"><label htmlFor="docker-confirm-phrase">Type this phrase to continue: <strong>{DOCKER_ACTIONS[action].confirmation}</strong></label><input id="docker-confirm-phrase" autoComplete="off" value={phrase} onChange={event=>setPhrase(event.target.value)}/><label htmlFor="docker-owner-password">Current owner password</label><input id="docker-owner-password" type="password" autoComplete="current-password" value={password} onChange={event=>setPassword(event.target.value)}/><button type="button" className="btn btn-primary" disabled={saving||phrase!==DOCKER_ACTIONS[action].confirmation||password.length===0} onClick={()=>void submitAction()}>{saving?'Submitting…':DOCKER_ACTIONS[action].label}</button></div></Tile>}
+    {actionButtons.length>0&&<Tile><div className="tile-title"><span><Icon name="app"/> Sample service controls</span><span className="tag">Owner only</span></div><p className="small-muted">The sample has a read-only container filesystem, CPU and memory limits, and a loopback-only port. Its persistent files stay at <code>{app?.persistent_data_path??'the Nexus sample data directory'}</code>, including after container removal.</p><div className="container-action-list">{actionButtons.map(({id,disabled,danger})=><button key={id} type="button" className={`btn ${danger?'btn-danger':'btn-light'}`} disabled={disabled||Boolean(job?.state==='running')} onClick={()=>chooseAction(id)}>{APPLICATION_ACTIONS[id].label}</button>)}</div></Tile>}
+    <Tile className="music-server-card"><div className="tile-title"><span><Icon name="app"/> OwnTone music server</span><span className="tag">B033 · first slice</span></div>
+      <div className="container-status-grid">
+        <div className="container-status-card"><small>Service</small><strong>{music?.state?music.state.replaceAll('_',' '):'Not checked'}</strong><span>{music?.managed?(music.enabled?'Enabled by Nexus':'Disabled by Nexus'):music?.service.enabled&&music.service.enabled!=='disabled'?`Systemd ${music.service.enabled}`:'Not managed'}</span></div>
+        <div className="container-status-card"><small>OwnTone package</small><strong>{music?.package_version??(music?.installed?'Version unavailable':'Not installed')}</strong><span>{music?.architecture??music?.distribution??'Status not loaded'}</span></div>
+        <div className="container-status-card"><small>Local API</small><strong>{music?.api.state==='available'?'Responding':music?.service.active==='active'?'Unavailable':'Not running'}</strong><span>{music?.api.version?`OwnTone ${music.api.version}`:'No response observed'}</span></div>
+      </div>
+      {music?.available===false&&<div className="notice"><Icon name="alert"/><div>OwnTone status adapter is unavailable. Nexus will not infer package or service state.</div></div>}
+      {music?.available&&music.install_available&&<div className="notice"><Icon name="alert"/><div>Optional upstream package for Debian 13 amd64/arm64. Installing may also install the required Avahi service. Nexus checks the pinned package hash and prevents APT removals, upgrades and extra recommended packages. OwnTone stays stopped until you enable it.</div></div>}
+      {music?.available&&music.installed&&!music.managed&&<div className="error-note"><Icon name="alert"/><span>An OwnTone package, configuration or service override already exists and is not managed by Nexus. No automatic changes are available.</span></div>}
+      {music?.available&&music.supported_for_install&&!music.installed&&!music.install_available&&<div className="error-note"><Icon name="alert"/><span>Nexus could not verify a clean OwnTone install target. An existing package, service, configuration, account or data path may need manual review.</span></div>}
+      {music?.available&&music.managed&&<div className="music-server-details"><span>Configured listener <strong>{music.configured_listener}</strong></span><span>DAAP/web/RSP announcements <strong>{music.service_announcements?'Suppressed':'Unknown'}</strong></span><span>Music folders <strong>{music.library_configured?'Configured':'Not configured'}</strong></span></div>}
+      {!music?.supported_for_install&&!music?.installed&&music?.available&&<p className="small-muted">Automatic OwnTone installation is limited to Debian 13 on amd64 or arm64.</p>}
+      {musicButtons.length>0&&<div className="container-action-list music-actions">{musicButtons.map(({id,danger})=><button key={id} type="button" className={`btn ${danger?'btn-danger':'btn-light'}`} disabled={Boolean(job?.state==='running')} onClick={()=>chooseAction(id)}>{APPLICATION_ACTIONS[id].label}</button>)}</div>}
+      <p className="small-muted">This first slice installs and manages the service only. It does not select a music folder, configure Spotify or provide browsing/playback. Spotify downloads and DRM removal are not supported.</p>
+      {music?.package_source&&<a className="text-action music-source-link" href={music.package_source} target="_blank" rel="noreferrer">OwnTone package source</a>}
+    </Tile>
+    {action&&actionInfo&&<Tile className="container-confirm"><div className="tile-title"><span><Icon name="shield"/> Confirm {actionInfo.label}</span><button type="button" className="text-action" onClick={()=>setAction(null)}>Cancel</button></div><p className="small-muted">{actionInfo.description}</p><div className="field-form"><label htmlFor="application-confirm-phrase">Type this phrase to continue: <strong>{actionInfo.confirmation}</strong></label><input id="application-confirm-phrase" autoComplete="off" value={phrase} onChange={event=>setPhrase(event.target.value)}/><label htmlFor="application-owner-password">Current owner password</label><input id="application-owner-password" type="password" autoComplete="current-password" value={password} onChange={event=>setPassword(event.target.value)}/><button type="button" className="btn btn-primary" disabled={saving||phrase!==actionInfo.confirmation||password.length===0} onClick={()=>void submitAction()}>{saving?'Submitting…':actionInfo.label}</button></div></Tile>}
     {job&&<Tile className="setup-job"><div className="tile-title"><span><Icon name={job.state==='failed'?'alert':'clock'}/> Latest action</span><span className="tag">{job.state}</span></div><p>{job.message}</p></Tile>}
     <Tile><div className="notice"><Icon name="lock"/><div><strong>Socket access stays private.</strong> Nexus does not expose Docker’s root-equivalent socket to the web process and does not add users to the Docker group. The sample binds only to server loopback at <code>127.0.0.1:8180</code>; network reachability is not assumed.</div></div></Tile>
   </div>;
@@ -1077,7 +1111,7 @@ function Overview({ modules, checked, error, telemetry, telemetryError, network,
     </div><div className="overview-column overview-main-column"><Tile className="overview-history"><div className="tile-title"><span><Icon name="network"/> Historic network traffic</span><div className="net-periods" role="group" aria-label="History timeframe"><button type="button" aria-pressed={period==='24h'} onClick={()=>onPeriod('24h')}>24 hours</button><button type="button" aria-pressed={period==='7d'} onClick={()=>onPeriod('7d')}>7 days</button></div></div><HistoryBars history={history?.period===period?history:null}/><p className="small-muted">Physical host interfaces only. Gaps mean not measured.</p></Tile>
       <Tile className="overview-breakdown"><div className="tile-title"><span><Icon name="network"/> Web traffic breakdown</span><button type="button" className="overview-link" onClick={()=>onNavigate('network')}>Collection scope <Icon name="arrow" size={14}/></button></div><div className="overview-breakdown-grid"><div><strong>Top sources</strong><p>Not connected</p></div><div><strong>Top destinations</strong><p>Not connected</p></div></div><p className="small-muted">No client attribution or destination URLs are available from host counters.</p></Tile>
     </div><div className="overview-column"><Tile className="overview-platform"><div className="tile-title"><span><Icon name="shield"/> Network health</span><button type="button" className="overview-link" onClick={()=>onNavigate('network')}>View network <Icon name="arrow" size={14}/></button></div><div className="overview-health-summary"><Icon name="network" size={25}/><div><strong>{networkAvailable(network)?'Host network counters':'Network counters unavailable'}</strong><small>{networkAvailable(network)?'Host interfaces observed; connection health is not verified.':'No verified host network sample.'}</small></div></div><div className="overview-status-list">{highlights.map(item=><button type="button" key={item.id} className="overview-status-row" onClick={()=>onNavigate(item.page)}><span><Icon name={item.icon} size={15}/>{item.title}</span><Status cap={get(item.id)}/></button>)}</div><p className="small-muted">Last checked {timeLabel(checked)}</p></Tile>
-      <Tile><div className="tile-title"><span><Icon name="app"/> Applications</span><button type="button" className="overview-link" onClick={()=>onNavigate('apps')}>Open app centre <Icon name="arrow" size={14}/></button></div><p className="small-muted">Optional Docker and Compose management is available in the Application centre. The Engine remains opt-in.</p><Status cap={get('applications')}/></Tile>
+      <Tile><div className="tile-title"><span><Icon name="app"/> Applications</span><button type="button" className="overview-link" onClick={()=>onNavigate('apps')}>Open app centre <Icon name="arrow" size={14}/></button></div><p className="small-muted">Optional Docker/Compose controls and the first loopback-only OwnTone service slice are available in the Application centre.</p><Status cap={get('applications')}/></Tile>
       <Tile><div className="tile-title"><span><Icon name="clock"/> Recent activity</span></div><p className="small-muted">No server activity feed is connected on this page.</p></Tile></div></div>
     </HostSnapshot>
     <Tile><div className="tile-title"><span><Icon name="grid"/> All Nexus capabilities</span><span className="tag">From Core API</span></div><div className="capability-rows">{modules?.length ? modules.map(cap=><div className="capability-row" key={cap.id}><div><strong>{cap.name}</strong><small>{cap.description}</small></div><Status cap={cap}/></div>) : <div className="empty-state">No verified Core capabilities available. Check the local service and refresh.</div>}</div></Tile>

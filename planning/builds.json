@@ -622,9 +622,10 @@
       "deliverable": "Curated Jellyfin, Home Assistant, Immich and Nextcloud templates with permissions, upgrades and restore docs.",
       "acceptance_gate": "Each app install/update/rollback and persistent-data restore tested in VM.",
       "tracking_issue": 9,
-      "status": "planned",
+      "status": "in_progress",
       "evidence_url": null,
-      "artifact_url": null
+      "artifact_url": null,
+      "implementation_note": "Alpha3-68 adds the first separate native OwnTone slice: owner-confirmed install and service lifecycle with pinned Debian 13 packages, non-root systemd service, loopback binding and no DAAP/web/RSP announcements. Curated Docker catalogue, music folders/playback, and the full B033 VM lifecycle and restore gate remain open."
     },
     {
       "id": "B034",
