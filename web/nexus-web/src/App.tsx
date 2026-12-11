@@ -1057,7 +1057,9 @@ function StorageFormatWizard({report,owner,csrf,onRefresh}:{report:DiskInventory
     const timer=window.setInterval(()=>{
       void api.setupStatus().then(next=>{
         const nextJob=next.progress?.job??null;
-        setAuthorization(next.storage_format_authorization??null);setJob(nextJob);
+        if(next.storage_format_authorization)setAuthorization(next.storage_format_authorization);
+        else if(!(nextJob?.action==='storage-format-commit'&&nextJob.state==='running'))setAuthorization(null);
+        setJob(nextJob);
         if(next.storage_format_authorization){
           setSelectedIds(next.storage_format_authorization.plan.stable_ids);
           setFilesystem(next.storage_format_authorization.plan.filesystem);
@@ -1066,6 +1068,10 @@ function StorageFormatWizard({report,owner,csrf,onRefresh}:{report:DiskInventory
         }
         if(nextJob?.action===jobAction&&nextJob.state==='completed'&&jobAction==='storage-format-commit'){
           setAuthorization(null);setStep(3);setNotice('Format completed. The new filesystem is not mounted yet. Refresh the disk list, then mount it before configuring any mergerfs pool.');
+          void onRefresh();
+        }
+        if(nextJob?.action===jobAction&&['failed','interrupted'].includes(nextJob.state)&&jobAction==='storage-format-commit'){
+          setAuthorization(null);setStep(1);setNotice('Formatting stopped before completion. One or more disks may already have been formatted; refresh the inventory and inspect each selected disk before retrying.');
           void onRefresh();
         }
       }).catch(()=>setError('The storage operation is still running, but its status could not be refreshed.'));
