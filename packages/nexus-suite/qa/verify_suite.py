@@ -279,6 +279,8 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
     if ("enroll-linux-client" not in auth or "/api/v1/client-setup/redeem" not in auth or
             "CREATE ONE-TIME LINUX SETUP" not in auth or
             "URBACKUP_ENROLLMENT_TTL = 10 * 60" not in auth or
+            "'nexus_url': update_identity['nexus_url'] if update_identity else None" not in auth or
+            "'tls_fingerprint': ticket['tls_fingerprint']" not in auth or
             "prepare_client_enrollment" not in urbackup_clients or
             "create_enrolled_client" not in urbackup_clients):
         raise ValueError("Linux setup-code enrollment is missing its bounded owner and one-use server paths")
@@ -300,6 +302,8 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
     if ("Set up a Linux computer over VPN or another subnet" not in web_assets or
             "Create one-time setup code" not in web_assets or
             "NEXUS-SETUP-1:" not in web_assets or
+            "Set up trusted updates in Nexus Linux Client" not in web_assets or
+            "tls_fingerprint" not in web_assets or
             "Cloudflare Access is not supported" not in web_assets):
         raise ValueError("Guided Linux enrollment form is missing from the compiled Glass console")
     if ("/usr/bin/nexus-music disable 'STOP AND DISABLE OWNTONE'" not in control["prerm"][1].decode() or

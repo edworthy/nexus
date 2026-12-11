@@ -12,6 +12,7 @@ REQUIRED = {
     "usr/lib/nexus-linux-client/client_core.py",
     "usr/lib/nexus-linux-client/client_pair.py",
     "usr/lib/nexus-linux-client/client_enrollment.py",
+    "usr/lib/nexus-linux-client/client_update.py",
     "usr/lib/nexus-linux-client/folder_report.py",
     "usr/lib/nexus-linux-client/tray_config.py",
     "usr/lib/nexus-linux-client/client_tray.py",
@@ -23,11 +24,14 @@ REQUIRED = {
     "usr/lib/nexus-linux-client/client_presentation.py",
     "usr/lib/nexus-linux-client/add_folder.py",
     "usr/lib/nexus-linux-client/pair_server.py",
+    "usr/lib/nexus-linux-client/update_client.py",
     "usr/bin/nexus-linux-client",
     "usr/share/applications/org.nexus.LinuxClient.desktop",
     "usr/share/polkit-1/actions/org.nexus.linux-client.policy",
     "usr/share/polkit-1/actions/org.nexus.linux-client.pair.policy",
     "usr/share/polkit-1/actions/org.nexus.linux-client.enroll.policy",
+    "usr/share/polkit-1/actions/org.nexus.linux-client.update.policy",
+    "etc/nexus-linux-client",
 }
 
 
@@ -80,7 +84,7 @@ def verify(deb: Path) -> None:
             raise ValueError("Unexpected setuid/setgid file: " + name)
         if item.isfile() and item.mode & 0o022:
             raise ValueError("Writable package member: " + name)
-    for filename in ("usr/lib/nexus-linux-client/add_folder.py", "usr/lib/nexus-linux-client/pair_server.py", "usr/bin/nexus-linux-client"):
+    for filename in ("usr/lib/nexus-linux-client/add_folder.py", "usr/lib/nexus-linux-client/pair_server.py", "usr/lib/nexus-linux-client/update_client.py", "usr/bin/nexus-linux-client"):
         if entries[filename].mode & 0o111 != 0o111:
             raise ValueError("Missing executable mode: " + filename)
     xml_item = archive.extractfile(entries["usr/share/polkit-1/actions/org.nexus.linux-client.policy"])
@@ -125,6 +129,37 @@ def verify(deb: Path) -> None:
     if (enrollment_annotations.get("org.freedesktop.policykit.exec.path") != "/usr/lib/nexus-linux-client/pair_server.py" or
             enrollment_annotations.get("org.freedesktop.policykit.exec.argv1") != "--enroll"):
         raise ValueError("Enrollment policy must be scoped to the fixed local helper operation")
+    update_policy = archive.extractfile(entries["usr/share/polkit-1/actions/org.nexus.linux-client.update.policy"])
+    if update_policy is None:
+        raise ValueError("Cannot read client update policy")
+    update_root = ET.fromstring(update_policy.read())
+    for action_id, operation in (
+            ("org.nexus.linux-client.trust-update-server", "--trust"),
+            ("org.nexus.linux-client.install-update", "--install")):
+        action = update_root.find(f"./action[@id='{action_id}']")
+        if (action is None or action.findtext("./defaults/allow_active") != "auth_admin" or
+                action.findtext("./defaults/allow_any") != "no" or
+                action.findtext("./defaults/allow_inactive") != "no"):
+            raise ValueError("Update trust/install must require active-session administrator approval")
+        annotations = {a.get("key"): a.text for a in action.findall("annotate")}
+        if (annotations.get("org.freedesktop.policykit.exec.path") != "/usr/lib/nexus-linux-client/update_client.py" or
+                annotations.get("org.freedesktop.policykit.exec.argv1") != operation):
+            raise ValueError("Update PolicyKit action is not scoped to its fixed helper operation")
+    client_update = archive.extractfile(entries["usr/lib/nexus-linux-client/client_update.py"])
+    update_helper = archive.extractfile(entries["usr/lib/nexus-linux-client/update_client.py"])
+    if client_update is None or update_helper is None:
+        raise ValueError("Cannot audit server-backed update files")
+    update_text = client_update.read().decode("utf-8")
+    update_helper_text = update_helper.read().decode("utf-8")
+    if ("/etc/nexus-linux-client/update-source.json" not in update_text or
+            "hmac.compare_digest(actual, expected)" not in update_text or
+            "nexus-linux-client.deb.sha256" not in update_text or
+            "/downloads/nexus-linux-client.deb" not in update_text or
+            "dpkg-deb" not in update_text or "--install" not in update_helper_text or
+            "--trust" not in update_helper_text):
+        raise ValueError("Pinned HTTPS download, checksum verification or bounded update helper is missing")
+    if entries["etc/nexus-linux-client"].mode & 0o777 != 0o755:
+        raise ValueError("Client update-source directory permissions must be root-managed and non-writable")
     gui = archive.extractfile(entries["usr/lib/nexus-linux-client/client_gui.py"])
     helper = archive.extractfile(entries["usr/lib/nexus-linux-client/pair_server.py"])
     enroll_module = archive.extractfile(entries["usr/lib/nexus-linux-client/client_enrollment.py"])
@@ -139,7 +174,7 @@ def verify(deb: Path) -> None:
             "hmac.compare_digest(actual, expected)" not in enrollment_text or
             "/api/v1/client-setup/redeem" not in enrollment_text):
         raise ValueError("Guided, pinned server enrollment flow is incomplete")
-    print("Nexus Client package audit passed: GTK4 + bounded folder, pairing and pinned enrollment PolicyKit helpers")
+    print("Nexus Client package audit passed: GTK4 + bounded folder, pairing, pinned enrollment and server-update PolicyKit helpers")
 
 
 def main() -> None:

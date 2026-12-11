@@ -19,12 +19,14 @@ from client_core import ClientError, ClientSnapshot, probe, validate_folder
 from client_presentation import connection_presentation
 from client_pair import PairError, validate_pair_request
 from client_enrollment import parse_setup_code
+from client_update import ClientUpdateError, check_for_update, read_update_source
 from folder_report import make_local_report
 from tray_config import ConfigError, read_console_url, save_console_url, autostart_enabled, set_autostart
 
 HELPER = "/usr/lib/nexus-linux-client/add_folder.py"
 PKEXEC = "/usr/bin/pkexec"
 PAIR_HELPER = "/usr/lib/nexus-linux-client/pair_server.py"
+UPDATE_HELPER = "/usr/lib/nexus-linux-client/update_client.py"
 GLASS_CSS = "/usr/lib/nexus-linux-client/classic-glass.css"
 CLIENT_VERSION = "/usr/lib/nexus-linux-client/VERSION"
 
@@ -70,6 +72,9 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.busy = False
         self.enrollment_attempted = False
         self.enrollment_details = None
+        self.update_busy = False
+        self.update_available = False
+        self.update_manifest = None
         self.pair_eligible = False
         self.pair_attempted = False
         self.last_snapshot: ClientSnapshot | None = None
@@ -102,6 +107,7 @@ class ClientWindow(Gtk.ApplicationWindow):
         hero.append(subtitle)
         version = label("LINUX CLIENT " + client_version() + "  ·  LOCAL UI")
         version.add_css_class("nexus-version")
+        self.version_label = version
         hero.append(version)
         root.append(hero)
         root.append(scroller)
@@ -311,6 +317,43 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.console_save.set_halign(Gtk.Align.START)
         self.console_save.connect("clicked", self.save_console)
         companion_card.append(self.console_save)
+
+        update_card = glass_card(companion_page, status=True)
+        update_head = label("Update Nexus Linux Client from this server")
+        update_head.add_css_class("title-3")
+        update_card.append(update_head)
+        update_card.append(label(
+            "Updates are downloaded from a Nexus server you trust. The app verifies its exact HTTPS certificate "
+            "fingerprint and the DEB checksum; local administrator approval is required to install.", muted=True))
+        update_card.append(label("Nexus server HTTPS address"))
+        self.update_server_url = Gtk.Entry(placeholder_text="https://nexus.home:8768")
+        update_card.append(self.update_server_url)
+        update_card.append(label("Nexus TLS certificate SHA-256 fingerprint"))
+        self.update_server_pin = Gtk.Entry(placeholder_text="AA:BB:…:FF")
+        update_card.append(self.update_server_pin)
+        self.update_source_consent = Gtk.CheckButton(label=(
+            "I compared this address and fingerprint with the Nexus console and trust it for client updates."))
+        update_card.append(self.update_source_consent)
+        self.update_server_url.connect("changed", self._update_source_changed)
+        self.update_server_pin.connect("changed", self._update_source_changed)
+        self.trust_update_button = Gtk.Button(label="Trust this server for updates")
+        self.trust_update_button.set_halign(Gtk.Align.START)
+        self.trust_update_button.connect("clicked", self._trust_update_source)
+        update_card.append(self.trust_update_button)
+        self.update_status = label("No Nexus update server is trusted yet.", muted=True)
+        update_card.append(self.update_status)
+        update_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        update_card.append(update_actions)
+        self.check_update_button = Gtk.Button(label="Check for updates")
+        self.check_update_button.connect("clicked", self._check_server_update)
+        update_actions.append(self.check_update_button)
+        self.install_update_button = Gtk.Button(label="Install update…")
+        self.install_update_button.add_css_class("suggested-action")
+        self.install_update_button.connect("clicked", self._install_server_update)
+        self.install_update_button.set_visible(False)
+        update_actions.append(self.install_update_button)
+        self._load_update_source()
+
         self.tray_launch = Gtk.Button(label="Start backup tray indicator")
         self.tray_launch.set_halign(Gtk.Align.START)
         self.tray_launch.connect("clicked", self.start_tray)
@@ -333,6 +376,7 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.install_card.set_visible(not self.installed)
         self.enroll_card.set_visible(self.installed)
         self._sync_enrollment_button()
+        self._sync_update_buttons()
         self._sync_pair_buttons()
         self.report_button.set_sensitive(bool(not self.busy and self.last_snapshot
             and self.last_snapshot.folder_list_readable and self.last_snapshot.folders))
@@ -380,6 +424,166 @@ class ClientWindow(Gtk.ApplicationWindow):
             self.companion_status.set_text("Tray companion unavailable. Check the optional Ayatana AppIndicator dependencies.")
             return
         self.companion_status.set_text("Tray launch requested. If no icon appears, enable AppIndicator support in your desktop or open Nexus Client from the applications menu.")
+
+    def _load_update_source(self):
+        try:
+            source = read_update_source()
+        except ClientUpdateError as exc:
+            self.update_status.set_text(str(exc))
+            return
+        if source:
+            self.update_server_url.set_text(source["server_url"])
+            self.update_server_pin.set_text(source["tls_fingerprint"])
+            self.update_status.set_text("Trusted update server: " + source["server_url"])
+        else:
+            self.update_server_url.set_text(read_console_url() or "")
+
+    def _update_source_changed(self, *_args):
+        self.update_source_consent.set_active(False)
+        self.update_available = False
+        self.update_manifest = None
+        self.install_update_button.set_visible(False)
+        self._sync_update_buttons()
+
+    def _sync_update_buttons(self):
+        if not hasattr(self, "check_update_button"):
+            return
+        ready = not self.busy and not self.update_busy
+        self.check_update_button.set_sensitive(ready)
+        self.trust_update_button.set_sensitive(bool(
+            ready and self.update_source_consent.get_active()
+            and self.update_server_url.get_text().strip()
+            and self.update_server_pin.get_text().strip()))
+        self.install_update_button.set_sensitive(bool(ready and self.update_available))
+
+    def _trust_update_source(self, *_args):
+        if self.busy or self.update_busy or not self.update_source_consent.get_active():
+            return
+        data = {"server_url": self.update_server_url.get_text(),
+                "tls_fingerprint": self.update_server_pin.get_text()}
+        self.update_busy = True
+        self._sync_buttons()
+        self.update_status.set_text("Checking the server certificate and requesting local administrator approval…")
+
+        def worker():
+            try:
+                outcome = subprocess.run([PKEXEC, UPDATE_HELPER, "--trust"],
+                    input=json.dumps(data), stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL, text=True, timeout=90, check=False)
+                if outcome.returncode in (126, 127):
+                    message = "Administrator approval was cancelled. The update server was not saved."
+                elif outcome.returncode != 0:
+                    message = "Server trust was refused. Check the address and fingerprint in the Nexus console."
+                else:
+                    result = json.loads(outcome.stdout)
+                    message = ("Nexus update server trusted." if result.get("status") == "source_trusted"
+                               else "Unexpected trust result. Check the update source.")
+            except (OSError, ValueError, TypeError, subprocess.TimeoutExpired):
+                message = "Could not trust the update server. Check its private network connection."
+            GLib.idle_add(self._finish_update_source, message)
+
+        Thread(target=worker, daemon=True).start()
+
+    def _finish_update_source(self, message: str):
+        self.update_busy = False
+        self.update_source_consent.set_active(False)
+        self._load_update_source()
+        self.update_status.set_text(message)
+        self._sync_buttons()
+        if message == "Nexus update server trusted.":
+            self._check_server_update()
+        return False
+
+    def _check_server_update(self, *_args):
+        if self.busy or self.update_busy:
+            return
+        try:
+            source = read_update_source()
+        except ClientUpdateError as exc:
+            self.update_status.set_text(str(exc))
+            return
+        if source is None:
+            self.update_status.set_text(
+                "No server is trusted. Copy the HTTPS address and fingerprint from the Nexus console above, then approve it here.")
+            return
+        current = client_version()
+        self.update_busy = True
+        self.update_available = False
+        self.install_update_button.set_visible(False)
+        self.update_status.set_text("Checking the trusted Nexus server…")
+        self._sync_buttons()
+
+        def worker():
+            try:
+                result = check_for_update(source, current)
+                error = None
+            except ClientUpdateError as exc:
+                result = None
+                error = str(exc)
+            GLib.idle_add(self._finish_update_check, result, error)
+
+        Thread(target=worker, daemon=True).start()
+
+    def _finish_update_check(self, result, error):
+        self.update_busy = False
+        if error:
+            self.update_available = False
+            self.update_manifest = None
+            self.update_status.set_text(error)
+        elif result and result["update_available"]:
+            self.update_available = True
+            self.update_manifest = result
+            self.update_status.set_text(
+                f"Version {result['latest_version']} is available (installed: {result['current_version']}).")
+            self.install_update_button.set_visible(True)
+        elif result:
+            self.update_available = False
+            self.update_manifest = result
+            self.update_status.set_text(
+                f"This client is up to date ({result['current_version']}).")
+            self.install_update_button.set_visible(False)
+        self._sync_buttons()
+        return False
+
+    def _install_server_update(self, *_args):
+        if self.busy or self.update_busy or not self.update_available:
+            return
+        self.update_busy = True
+        self._sync_buttons()
+        self.update_status.set_text("Requesting administrator approval; the helper will download and verify the update…")
+
+        def worker():
+            try:
+                outcome = subprocess.run([PKEXEC, UPDATE_HELPER, "--install"],
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                    text=True, timeout=360, check=False)
+                if outcome.returncode in (126, 127):
+                    message = "Administrator approval was cancelled. No update was installed."
+                elif outcome.returncode != 0:
+                    message = "The update was refused or could not be installed. Check package status and retry."
+                else:
+                    result = json.loads(outcome.stdout)
+                    if result.get("status") == "updated":
+                        message = (f"Updated to {result.get('installed_version')}. Close and reopen Nexus Linux Client "
+                                   "to use the new version.")
+                    elif result.get("status") == "up_to_date":
+                        message = f"No update is available. This client is already at {result.get('installed_version')}."
+                    else:
+                        message = "Unexpected update result. Check package status before retrying."
+            except (OSError, ValueError, TypeError, subprocess.TimeoutExpired):
+                message = "Update result is unknown. Refresh the client version before retrying."
+            GLib.idle_add(self._finish_client_update, message)
+
+        Thread(target=worker, daemon=True).start()
+
+    def _finish_client_update(self, message: str):
+        self.update_busy = False
+        self.update_available = False
+        self.install_update_button.set_visible(False)
+        self.update_status.set_text(message)
+        self.version_label.set_text("LINUX CLIENT " + client_version() + "  ·  LOCAL UI")
+        self._sync_buttons()
+        return False
 
     def _pair_changed(self, *_args):
         self.pair_consent.set_active(False)
@@ -444,8 +648,12 @@ class ClientWindow(Gtk.ApplicationWindow):
                     result = json.loads(outcome.stdout)
                     if result.get("status") == "connection_reported" and result.get("connection_reported") is True:
                         message = "UrBackup reports this computer connected. No backup or restore has been verified."
+                        if result.get("update_source_saved") is False:
+                            message += " Configure a trusted update server in Companion."
                     elif result.get("status") == "settings_submitted_unverified":
                         message = "Setup was submitted; connection is not yet verified. Click Refresh after UrBackup reconnects."
+                        if result.get("update_source_saved") is False:
+                            message += " Configure a trusted update server in Companion."
                     else:
                         message = "Unexpected setup result. Inspect UrBackup status before continuing."
             except (OSError, ValueError, TypeError, subprocess.TimeoutExpired):
@@ -457,6 +665,7 @@ class ClientWindow(Gtk.ApplicationWindow):
     def _finish_enrollment(self, message: str):
         self.busy = False
         self.enroll_result.set_text(message)
+        self._load_update_source()
         self._sync_buttons()
         self.refresh()
         return False

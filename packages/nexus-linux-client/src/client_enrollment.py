@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 from client_core import ClientError, cli_path, command
 from client_pair import (PairError, apply_pairing, parse_status,
                          validate_pair_request)
+from client_update import ClientUpdateError, save_update_source
 from tray_config import validate_console_url
 
 PREFIX = "NEXUS-SETUP-1:"
@@ -76,7 +77,9 @@ def parse_setup_code(value: object) -> dict[str, object]:
         if "authentication key" in str(exc).lower():
             raise PairError("Setup code contains an invalid UrBackup server.") from exc
         raise
-    return {**data, "nexus_url": nexus_url, "urbackup_server": server}
+    return {**data, "nexus_url": nexus_url,
+            "tls_fingerprint": data["tls_fingerprint"].upper(),
+            "urbackup_server": server}
 
 
 def _preflight_local_client(*, cli: str | None = None, runner=command) -> str:
@@ -140,7 +143,8 @@ def _redeem(bundle: dict[str, object], *, connection_factory=http.client.HTTPSCo
             result = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_object)
         except (ValueError, UnicodeError, json.JSONDecodeError) as exc:
             raise PairError("Nexus returned an invalid enrollment response.") from exc
-        expected_fields = {"api_version", "source", "client_name", "urbackup_server",
+        expected_fields = {"api_version", "source", "nexus_url", "tls_fingerprint",
+                           "client_name", "urbackup_server",
                            "urbackup_port", "auth_key", "credentials_stored",
                            "server_identity_independently_verified", "backup_completed",
                            "restore_verified"}
@@ -155,6 +159,9 @@ def _redeem(bundle: dict[str, object], *, connection_factory=http.client.HTTPSCo
         for field in ("client_name", "urbackup_server", "urbackup_port"):
             if result.get(field) != bundle[field]:
                 raise PairError("The returned setup does not match the reviewed setup code.")
+        if (result.get("nexus_url") != bundle["nexus_url"] or
+                result.get("tls_fingerprint", "").upper() != bundle["tls_fingerprint"]):
+            raise PairError("The Nexus server identity does not match the setup code.")
         return result
     except PairError:
         raise
@@ -178,4 +185,11 @@ def enroll_and_pair(code: str, *, cli: str | None = None, runner=command,
     })
     # The upstream CLI's set-settings interface briefly places the key in its
     # child argv. It is not displayed, saved by Nexus or included in this result.
-    return apply_pairing(request, cli=executable, runner=runner)
+    outcome = apply_pairing(request, cli=executable, runner=runner)
+    if outcome.get("status") in ("connection_reported", "settings_submitted_unverified"):
+        try:
+            save_update_source(bundle["nexus_url"], bundle["tls_fingerprint"])
+            outcome["update_source_saved"] = True
+        except ClientUpdateError:
+            outcome["update_source_saved"] = False
+    return outcome

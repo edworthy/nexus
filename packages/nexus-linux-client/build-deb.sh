@@ -17,6 +17,7 @@ install -D -m 0644 "$BASE/client_core.py" "$STAGE/usr/lib/nexus-linux-client/cli
 install -D -m 0644 "$BASE/client_presentation.py" "$STAGE/usr/lib/nexus-linux-client/client_presentation.py"
 install -D -m 0644 "$BASE/client_pair.py" "$STAGE/usr/lib/nexus-linux-client/client_pair.py"
 install -D -m 0644 "$BASE/client_enrollment.py" "$STAGE/usr/lib/nexus-linux-client/client_enrollment.py"
+install -D -m 0644 "$BASE/client_update.py" "$STAGE/usr/lib/nexus-linux-client/client_update.py"
 install -D -m 0644 "$BASE/folder_report.py" "$STAGE/usr/lib/nexus-linux-client/folder_report.py"
 install -D -m 0644 "$BASE/tray_config.py" "$STAGE/usr/lib/nexus-linux-client/tray_config.py"
 install -D -m 0644 "$BASE/client_tray.py" "$STAGE/usr/lib/nexus-linux-client/client_tray.py"
@@ -28,12 +29,15 @@ install -D -m 0644 "$BASE/classic-glass.css" "$STAGE/usr/lib/nexus-linux-client/
 printf '%s\n' "$VERSION" > "$STAGE/usr/lib/nexus-linux-client/VERSION"
 install -D -m 0755 "$BASE/add_folder.py" "$STAGE/usr/lib/nexus-linux-client/add_folder.py"
 install -D -m 0755 "$BASE/pair_server.py" "$STAGE/usr/lib/nexus-linux-client/pair_server.py"
+install -D -m 0755 "$BASE/update_client.py" "$STAGE/usr/lib/nexus-linux-client/update_client.py"
 install -D -m 0755 "$BASE/nexus-linux-client" "$STAGE/usr/bin/nexus-linux-client"
 install -D -m 0644 "$BASE/org.nexus.LinuxClient.desktop" "$STAGE/usr/share/applications/org.nexus.LinuxClient.desktop"
 install -D -m 0644 "$BASE/org.nexus.linux-client.policy" "$STAGE/usr/share/polkit-1/actions/org.nexus.linux-client.policy"
 install -D -m 0644 "$BASE/org.nexus.linux-client.pair.policy" "$STAGE/usr/share/polkit-1/actions/org.nexus.linux-client.pair.policy"
 install -D -m 0644 "$BASE/org.nexus.linux-client.enroll.policy" "$STAGE/usr/share/polkit-1/actions/org.nexus.linux-client.enroll.policy"
+install -D -m 0644 "$BASE/org.nexus.linux-client.update.policy" "$STAGE/usr/share/polkit-1/actions/org.nexus.linux-client.update.policy"
 install -D -m 0644 "$ROOT/packages/nexus-linux-client/README.md" "$STAGE/usr/share/doc/nexus-linux-client/README.md"
+install -d -m 0755 "$STAGE/etc/nexus-linux-client"
 mkdir -p "$STAGE/DEBIAN"
 cat > "$STAGE/DEBIAN/control" <<EOF
 Package: nexus-linux-client
@@ -45,10 +49,10 @@ Maintainer: Project Nexus <noreply@github.com>
 Depends: python3 (>= 3.11), python3-gi, gir1.2-gtk-4.0 (>= 4.10), pkexec
 Recommends: gir1.2-gtk-3.0, gir1.2-ayatanaappindicator3-0.1
 Suggests: gnome-shell-extension-appindicator
-Description: Nexus GTK4 UrBackup folder setup and local server enrollment (alpha)
- A local GTK4 wizard for installing, pairing and configuring backup folders.
- One-time server enrollment is pinned to the Nexus HTTPS certificate and
- requires local administrator approval before changing UrBackup client settings.
+Description: Nexus GTK4 UrBackup setup and server-backed client updates (alpha)
+ A local GTK4 wizard for setup, pairing, backup folders and Nexus server updates.
+ HTTPS update sources are pinned; installation and trust changes require
+ local administrator approval.
  Does not start backup jobs or certify a restore.
 EOF
 # Do not ship maintainer scripts, postinst service starts or privileged files.

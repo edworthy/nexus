@@ -86,11 +86,14 @@ connection state and opens backup setup or a user-configured HTTPS console
 for authenticated backup/restore access. Login autostart is opt-in. Starting
 backup jobs or restoring files directly from the icon is **not yet enabled**.
 
-The roadmap has since advanced to Suite alpha3-72. The Linux Client now has
+The roadmap has since advanced to Suite alpha3-73. The Linux Client now has
 a guided install path and one-use, certificate-pinned setup codes for VPN or
 routed-subnet enrollment, with local administrator approval before changing
-client settings. This is an implemented source slice, not proof of a working
-VPN connection, completed backup or restore. OwnTone supports
+client settings. Alpha3-73 adds pinned server updates with checksum/package
+verification and administrator-approved installation. New enrollments save
+the update source; existing clients need one manual bootstrap install. This is
+an implemented source slice, not proof of a working VPN connection, client
+upgrade, completed backup or restore. OwnTone supports
 owner-approved indexing of one read-only music folder and opt-in DAAP/Bonjour
 sharing bound to one selected private IPv4 address with generated credentials.
 Alpha3-71 adds owner-confirmed start/stop controls for a locally prepared SMB
@@ -102,7 +105,8 @@ backup or restore. See
 [Alpha3-69 music library](ALPHA3_69_OWNTONE_MUSIC_LIBRARY.md) and
 [Alpha3-70 DAAP sharing](ALPHA3_70_OWNTONE_DAAP_SHARING.md) and
 [Alpha3-71 SMB lifecycle controls](ALPHA3_71_SMB_CONSOLE.md) and
-[Alpha3-72 Linux client setup](ALPHA3_72_LINUX_CLIENT_SETUP.md).
+[Alpha3-72 Linux client setup](ALPHA3_72_LINUX_CLIENT_SETUP.md) and
+[Alpha3-73 Linux client updates](ALPHA3_73_CLIENT_UPDATES.md).
 
 [Alpha3-54 scope and QA](ALPHA3_54_ADD_COMPUTER_TRAY.md).
 

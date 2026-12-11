@@ -394,6 +394,8 @@ Optional, permission-aware Docker engine and curated apps; no Docker dependency 
 
 **Linux client setup slice (Alpha3-72):** the Nexus console can prepare a one-use, ten-minute UrBackup client enrollment code after owner reauthentication and typed confirmation. The Linux Client checks the Nexus certificate fingerprint, preflights existing client configuration and requires local PolicyKit approval before applying the generated settings. Same-subnet discovery stays automatic. This does not complete B014: official-client installation remains operator initiated, and real VPN, first backup, file restore and supported-distribution acceptance are open.
 
+**Linux Client update slice (Alpha3-73):** the server download page displays its HTTPS origin and certificate fingerprint. The client can pin that origin, check the bundled checksum, compare package versions, download the DEB, verify its SHA-256 and package identity, and install it after local administrator approval. New enrollments store the trusted update origin. Existing clients need one manual install of Client 0.1.0-11 to gain the updater. Direct private HTTPS is required; Cloudflare Access is not supported for the pinned update request. The package checks do not replace live desktop, VPN, upgrade, backup or restore acceptance.
+
 ### 0.6 Virtualisation
 
 Optional KVM/libvirt guest lifecycle and tested VM restore, without public VM consoles.

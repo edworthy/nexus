@@ -1160,6 +1160,8 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=(),
                 return self.respond(200, {
                     'api_version': 'v1',
                     'source': 'urbackup_one_time_client_enrollment',
+                    'nexus_url': ticket['nexus_url'],
+                    'tls_fingerprint': ticket['tls_fingerprint'],
                     'client_name': result['client_name'],
                     'urbackup_server': result['urbackup_server'],
                     'urbackup_port': result['urbackup_port'],
@@ -1555,6 +1557,7 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=(),
                             return self.respond(429, {'error': 'urbackup_enrollment_capacity'})
                         _urbackup_enrollments[token_hash] = {
                             **prepared,
+                            **identity,
                             'expires_monotonic': now + URBACKUP_ENROLLMENT_TTL,
                         }
                     return self.respond(201, {
@@ -1701,6 +1704,7 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=(),
                 if path == '/api/v1/private/linux-client':
                     try:
                         client_version, _package, _checksum, client_sha256 = client_download_payloads()
+                        update_identity = enrollment_tls_identity(self.headers.get('Host', '').lower())
                         return self.respond(200, {
                             'api_version': 'v1',
                             'source': 'nexus_suite_bundled_linux_client',
@@ -1709,6 +1713,8 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=(),
                             'sha256': client_sha256,
                             'download_url': '/downloads/nexus-linux-client.deb',
                             'checksum_url': '/downloads/nexus-linux-client.deb.sha256',
+                            'nexus_url': update_identity['nexus_url'] if update_identity else None,
+                            'tls_fingerprint': update_identity['tls_fingerprint'] if update_identity else None,
                             'data_simulated': False,
                         }, head=head)
                     except (OSError, ValueError, UnicodeError):

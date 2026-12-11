@@ -4,6 +4,30 @@ Standalone GTK4 desktop endpoint package for Debian 13 / Ubuntu; it is **not**
 installed on the headless Nexus server. The official UrBackup Linux client
 must already be installed and running. Nexus does not install UrBackup.
 
+## Linux Client 0.1.0-11 — server-backed updates
+
+The Companion page can check the Nexus server for a newer Linux Client and
+install it after local administrator approval. Update requests use a
+root-owned server address and exact HTTPS certificate SHA-256 fingerprint;
+the client checks that pin, verifies the server-provided SHA-256 checksum,
+confirms the Debian package identity, and then installs the DEB. Fresh clients
+save the update source after successful one-time enrollment. For an already
+installed client, install this release once from the server's download page,
+then trust the HTTPS address and fingerprint shown there in **3 · Companion**.
+After an update, close and reopen the client to load its new version.
+
+This does not update the server Suite itself or verify backup completion and
+restore. The server must expose direct private HTTPS reachable from the client;
+Cloudflare Access does not provide the certificate pin used by this updater.
+
+Build and install the standalone endpoint package:
+
+```bash
+cd ~/Git/nexus
+bash packages/nexus-linux-client/build-deb.sh "$PWD/out/nexus-client"
+sudo apt install ./out/nexus-client/nexus-linux-client_0.1.0-11_all.deb
+```
+
 ## Linux Client 0.1.0-10 — guided VPN enrollment
 
 The Connect page now links to the official UrBackup download and explains the order of setup. On the same subnet, the UrBackup client is discovered without a key. For a VPN or routed subnet, an owner can create a one-use setup code from the Nexus console; the target client verifies the exact Nexus HTTPS certificate fingerprint, then obtains the generated UrBackup key and applies the settings only after a local administrator approves. Setup codes expire after ten minutes and are consumed once. Nexus keeps the UrBackup session in memory only until redemption and never returns the generated key to the console. The compact layout and viewport fixes remain.
@@ -103,7 +127,7 @@ From the Nexus repository root:
 
     python3 -m unittest discover -s packages/nexus-linux-client/tests -v
     bash packages/nexus-linux-client/build-deb.sh out/nexus-client
-    python3 packages/nexus-linux-client/qa/verify_client.py out/nexus-client/nexus-linux-client_0.1.0-10_all.deb
+    python3 packages/nexus-linux-client/qa/verify_client.py
 
 Headless tests require no root, UrBackup or GTK installation.
 Disposable Debian/Ubuntu desktop and actual connection tests remain required.
