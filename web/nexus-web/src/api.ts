@@ -220,8 +220,9 @@ export type RedactedDiagnostics = { format: 'nexus-redacted-support-bundle-v1'; 
   contains_network_identifiers: false; telemetry: HostTelemetry; generated_at: string };
 
 
-export type SetupAction = 'hostname'|'network-review'|'backup-review'|'rdp-install'|'rdp-enable'|'rdp-disable'|'gnome-rdp-install'|'gnome-rdp-prepare'|'gnome-rdp-enable'|'gnome-rdp-disable'|'power-always-on'|'power-allow-os-sleep'|'wol-enable'|'wol-disable'|'hardware-profile'|'hardware-governor'|'smart-install'|'smart-enable'|'smart-disable'|'docker-install'|'docker-engine-start'|'docker-sample-up'|'docker-sample-update'|'docker-sample-restart'|'docker-sample-stop'|'docker-sample-remove'|'music-install'|'music-enable'|'music-disable'|'music-restart'|'music-library-set'|'music-rescan'|'music-sharing-enable'|'music-sharing-disable'|'vm-host-install'|'vm-host-enable'|'vm-start'|'vm-shutdown'|'smb-enable'|'smb-disable'|'cloudflare-hostname'|'cloudflare-disable'|'finish';
+export type SetupAction = 'hostname'|'network-review'|'backup-review'|'rdp-install'|'rdp-enable'|'rdp-disable'|'gnome-rdp-install'|'gnome-rdp-prepare'|'gnome-rdp-enable'|'gnome-rdp-disable'|'power-always-on'|'power-allow-os-sleep'|'wol-enable'|'wol-disable'|'hardware-profile'|'hardware-governor'|'smart-install'|'smart-enable'|'smart-disable'|'docker-install'|'docker-engine-start'|'docker-sample-up'|'docker-sample-update'|'docker-sample-restart'|'docker-sample-stop'|'docker-sample-remove'|'music-install'|'music-enable'|'music-disable'|'music-restart'|'music-library-set'|'music-rescan'|'music-sharing-enable'|'music-sharing-disable'|'vm-host-install'|'vm-host-enable'|'vm-start'|'vm-shutdown'|'smb-enable'|'smb-disable'|'storage-format-arm'|'storage-format-commit'|'cloudflare-hostname'|'cloudflare-disable'|'finish';
 export type SetupJob = {action:SetupAction;state:'running'|'completed'|'failed'|'interrupted';started:number;message:string};
+export type StorageFormatAuthorization = {version:1;created_epoch:number;expires_epoch:number;layout:'independent'|'mergerfs';plan:{source:'nexus_storage_format_preflight';data_simulated:false;filesystem:'ext4'|'xfs';stable_ids:string[];confirmation_phrase:string;targets:Array<{stable_id:string;model:string;path:string;size_bytes:number;major_minor:[number,number];old_layout:string}>;plan_sha256:string}};
 export type UnitState = {load:string;active:string;enabled:string};
 export type MusicServerStatus = {available:boolean;source:'nexus_owntone_adapter';data_simulated:false;scope:'optional_owntone_loopback_or_private_lan_daap';
   supported_for_install:boolean;install_available:boolean;managed:boolean;installed:boolean;enabled:boolean;state:string;
@@ -276,6 +277,7 @@ export type SetupStatus = {ok:true;hostname:string;
   rdp:{state:'busy'|'unmanaged'|'not_installed'|'disabled'|'active_loopback'|'active_lan'|'review_required';managed:boolean;unit:UnitState;listeners:string[];client_login_verified:false;certificate_fingerprint?:string;lan_address?:string|null;lan_subnet?:string|null};
   gnome_rdp?:{gnome:boolean;installed?:boolean;nft_available?:boolean;managed?:boolean;prepared?:boolean;guard_verified?:boolean;state:string;unit?:string;port?:number|null;credentials_configured?:boolean;certificate_fingerprint?:string|null;lan_address?:string|null;lan_subnet?:string|null;client_login_verified:false};
   health?:SystemHealth|null; applications:ApplicationsStatus; virtualisation?:VirtualisationStatus;
+  storage_format_authorization?:StorageFormatAuthorization|null;
   power?:PowerStatus|null;
   smart:{tools_installed:boolean;timer:UnitState};cloudflare:CloudflareTunnelStatus;storage_approved:false;client_login_verified:false};
 

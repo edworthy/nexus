@@ -356,9 +356,18 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
     formatter = data["usr/bin/nexus-storage-format"][1].decode()
     if (not formatter.startswith("#!/usr/bin/python3 -I\n") or
             "os.geteuid() != 0" not in formatter or "sys.stdin.isatty()" not in formatter or
-            'expected = "ERASE " + stable_id' not in formatter or
+            'expected = ("ERASE " + stable_ids[0])' not in formatter or
+            'def storage_format_plan(' not in formatter or 'def apply_format(' not in formatter or
+            '--expected-plan-sha256' not in formatter or
             'choices=("ext4", "xfs")' not in formatter or "shell=True" in formatter):
-        raise ValueError("Local storage formatter is missing its root, TTY, exact-ID, filesystem or no-shell guard")
+        raise ValueError("Storage formatter is missing its root, local TTY, preflight, plan-bound commit, filesystem or no-shell guard")
+    broker = data["usr/lib/nexus-suite/nexus_setup_broker.py"][1].decode()
+    auth_source = data["usr/lib/nexus-auth/nexus_auth.py"][1].decode()
+    if ("storage-format-arm" not in broker or "storage-format-commit" not in broker or
+            "STORAGE_AUTHORIZATION" not in broker or "os.O_NOFOLLOW" not in broker or
+            "expires_epoch" not in broker or
+            "storage-format-arm" not in auth_source or "storage-format-commit" not in auth_source):
+        raise ValueError("Double-authorised storage format path is missing its expiring one-use broker plan or owner actions")
     pooler = data["usr/bin/nexus-storage-pool"][1].decode()
     if (not pooler.startswith("#!/usr/bin/python3 -I\n") or
             "os.geteuid() != 0" not in pooler or "sys.stdin.isatty()" not in pooler or

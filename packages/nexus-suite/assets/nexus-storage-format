@@ -1,9 +1,10 @@
 #!/usr/bin/python3 -I
-"""B022: manually format one explicitly selected data disk as ext4 or XFS.
+"""B022: format explicitly selected data disks as ext4 or XFS.
 
-This is never called by the web console or setup broker. It requires a root-run
-interactive local terminal, re-discovers the disk by reported hardware ID, and
-requires the operator to type that ID before writing a fresh GPT and filesystem.
+Interactive local use remains available. The Nexus setup broker can also make a
+read-only preflight and, after two separately authorised owner actions, commit
+the exact preflight plan. Every target is rediscovered and checked before any
+write, then rechecked again immediately before formatting.
 """
 from __future__ import annotations
 
@@ -289,12 +290,16 @@ def human_size(value):
         amount /= 1024
 
 
-def format_disk(stable_id, filesystem):
+def root_device_paths():
     root_source = run(["findmnt", "--evaluate", "--noheadings", "--output", "SOURCE", "--target", "/"], timeout=5).stdout.strip()
     if not root_source:
         raise Refused("The operating-system root device could not be identified; formatting is disabled.")
-    root_devices = source_ancestor_paths(root_source)
-    selected = selected_disk(stable_id, root_devices=root_devices)
+    return source_ancestor_paths(root_source)
+
+
+def validate_filesystem_tools(filesystem):
+    if filesystem not in ("ext4", "xfs"):
+        raise Refused("Choose ext4 or XFS.")
     for program in ("lsblk", "sfdisk", "udevadm", "blkid", "findmnt", "swapon", "blockdev"):
         if shutil.which(program, path=ENV["PATH"]) is None:
             raise Refused(f"Required system utility is missing: {program}.")
@@ -303,71 +308,154 @@ def format_disk(stable_id, filesystem):
         package = "e2fsprogs" if filesystem == "ext4" else "xfsprogs"
         raise Refused(f"{mkfs} is not installed. Install {package} locally, then retry.")
 
-    children = descendants(selected)
-    old_layout = ", ".join(
-        f"{item.get('kname')} ({item.get('fstype') or 'no filesystem'}"
-        f"{'; mounted at ' + ', '.join(mountpoints(item)) if mountpoints(item) else ''})"
-        for item in children if item is not selected["row"]
-    ) or "no partitions observed"
-    print("\nDESTRUCTIVE DISK FORMAT")
-    print(f"Disk: {selected['model']} · {selected['path']} · {human_size(selected['size'])}")
-    print(f"Verified ID: {stable_id}")
-    print(f"Observed layout: {old_layout}")
-    print(f"New layout: GPT · one Linux partition · {filesystem.upper()} · label NXS-<unique>")
-    print("All existing partition tables, filesystems and data on this disk will be erased.")
-    expected = "ERASE " + stable_id
-    try:
-        response = input(f"Type exactly {expected!r} to continue: ")
-    except EOFError as exc:
-        raise Refused("Interactive confirmation was not received.") from exc
-    if response != expected:
-        raise Refused("Confirmation did not match; nothing was written.")
 
-    # Re-discover the root chain and target after the human confirmation.
-    root_source = run(["findmnt", "--evaluate", "--noheadings", "--output", "SOURCE", "--target", "/"], timeout=5).stdout.strip()
-    root_devices = source_ancestor_paths(root_source) if root_source else set()
-    selected = selected_disk(stable_id, original=selected, root_devices=root_devices)
+def storage_format_plan(stable_ids, filesystem):
+    validate_filesystem_tools(filesystem)
+    if (not isinstance(stable_ids, list) or not 1 <= len(stable_ids) <= 8 or
+            len(set(stable_ids)) != len(stable_ids) or
+            any(not SAFE_ID.fullmatch(identity) or
+                not (identity.startswith("wwid:") or identity.startswith("serial:"))
+                for identity in stable_ids)):
+        raise Refused("Choose one to eight unique hardware IDs from the current disk inventory.")
+    root_devices = root_device_paths()
+    targets = []
+    used_devices = set()
+    for stable_id in stable_ids:
+        selected = selected_disk(stable_id, root_devices=root_devices)
+        if selected["major_minor"] in used_devices:
+            raise Refused("Two selected identities refer to the same block device.")
+        used_devices.add(selected["major_minor"])
+        children = descendants(selected)
+        old_layout = ", ".join(
+            f"{item.get('kname')} ({item.get('fstype') or 'no filesystem'}"
+            f"; {', '.join(mountpoints(item)) if mountpoints(item) else 'not mounted'})"
+            for item in children if item is not selected["row"]
+        ) or "no partitions observed"
+        targets.append({
+            "stable_id": stable_id,
+            "model": selected["model"],
+            "path": selected["path"],
+            "size_bytes": selected["size"],
+            "major_minor": list(selected["major_minor"]),
+            "old_layout": old_layout[:1024],
+        })
+    plan = {"source": "nexus_storage_format_preflight", "data_simulated": False,
+            "filesystem": filesystem, "stable_ids": stable_ids,
+            "confirmation_phrase": "FORMAT " + " ".join(stable_ids), "targets": targets}
+    canonical = json.dumps(plan, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    plan["plan_sha256"] = hashlib.sha256(canonical).hexdigest()
+    return plan
+
+
+def format_one(target, filesystem):
+    root_devices = root_device_paths()
+    original = {"major_minor": tuple(target["major_minor"]), "size": target["size_bytes"]}
+    selected = selected_disk(target["stable_id"], original=original, root_devices=root_devices)
     script = "label: gpt\nunit: sectors\n\n, , L\n"
     run(["sfdisk", "--wipe", "always", "--wipe-partitions", "always", selected["path"]],
         input_text=script, timeout=180)
     run(["udevadm", "settle", "--timeout=20"], timeout=25)
-    selected = selected_disk(stable_id, original=selected, root_devices=root_devices)
+    selected = selected_disk(target["stable_id"], original=original, root_devices=root_devices)
     parts = [row for row in descendants(selected)
              if row is not selected["row"] and row.get("type") == "part" and str(row.get("partn")) == "1"]
     all_parts = [row for row in descendants(selected) if row is not selected["row"] and row.get("type") == "part"]
     if len(parts) != 1 or len(all_parts) != 1:
         raise Refused("The new partition table could not be verified. The disk may now be partially prepared.")
-    partition = parts[0]
-    part_path, _part_devnum, _part_size = block_path(partition)
+    part_path, _part_devnum, _part_size = block_path(parts[0])
+    label = "NXS" + hashlib.sha256(target["stable_id"].encode("ascii")).hexdigest()[:8]
     if filesystem == "ext4":
-        label = "NXS" + hashlib.sha256(stable_id.encode("ascii")).hexdigest()[:8]
         run(["mkfs.ext4", "-F", "-L", label, part_path], timeout=3600)
     else:
-        label = "NXS" + hashlib.sha256(stable_id.encode("ascii")).hexdigest()[:8]
         run(["mkfs.xfs", "-f", "-L", label, part_path], timeout=3600)
     result = run(["blkid", "--probe", "--output", "export", part_path], timeout=10)
     observed = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
     if observed.get("TYPE") != filesystem or not observed.get("UUID"):
         raise Refused("Filesystem creation completed, but its UUID/type could not be verified.")
+    return {"stable_id": target["stable_id"], "device": selected["path"],
+            "partition": part_path, "filesystem": observed["TYPE"],
+            "label": label, "uuid": observed["UUID"]}
+
+
+def apply_format(stable_ids, filesystem, *, confirmation=None, expected_plan_sha256=None,
+                 interactive=False):
+    plan = storage_format_plan(stable_ids, filesystem)
+    if expected_plan_sha256 is not None and plan["plan_sha256"] != expected_plan_sha256:
+        raise Refused("A selected disk changed after the first authorisation; nothing was written.")
+    expected = ("ERASE " + stable_ids[0]) if interactive else plan["confirmation_phrase"]
+    if interactive:
+        print("\nDESTRUCTIVE DISK FORMAT")
+        for target in plan["targets"]:
+            print(f"Disk: {target['model']} · {target['path']} · {human_size(target['size_bytes'])}")
+            print(f"Verified ID: {target['stable_id']}")
+            print(f"Observed layout: {target['old_layout']}")
+        print(f"New layout: GPT · one Linux partition · {filesystem.upper()} · label NXS-<unique>")
+        print("All existing partition tables, filesystems and data on selected disks will be erased.")
+        try:
+            response = input(f"Type exactly {expected!r} to continue: ")
+        except EOFError as exc:
+            raise Refused("Interactive confirmation was not received.") from exc
+        if response != expected:
+            raise Refused("Confirmation did not match; nothing was written.")
+    elif confirmation != expected:
+        raise Refused("Typed disk confirmation did not match; nothing was written.")
+
+    # Recheck the entire set before the first write, then each disk again just
+    # before its own partition table is replaced.
+    fresh = storage_format_plan(stable_ids, filesystem)
+    if fresh["plan_sha256"] != plan["plan_sha256"]:
+        raise Refused("A selected disk changed after confirmation; nothing was written.")
+    completed = []
+    for target in fresh["targets"]:
+        completed.append(format_one(target, filesystem))
+    return {"source": "nexus_storage_format_result", "data_simulated": False,
+            "filesystem": filesystem, "completed": completed}
+
+
+def format_disk(stable_id, filesystem):
+    result = apply_format([stable_id], filesystem, interactive=True)
+    item = result["completed"][0]
     print("\nFormat completed and filesystem identity observed.")
-    print(f"Device: {selected['path']} → {part_path}")
-    print(f"Filesystem: {observed['TYPE']} · label {label} · UUID {observed['UUID']}")
+    print(f"Device: {item['device']} → {item['partition']}")
+    print(f"Filesystem: {item['filesystem']} · label {item['label']} · UUID {item['uuid']}")
     print("The filesystem is not mounted or added to a pool. Existing data has been erased.")
 
 
 def main():
     parser = argparse.ArgumentParser(description="Format one explicitly selected Nexus data disk as ext4 or XFS")
-    parser.add_argument("--stable-id", required=True, help="Exact WWID/serial ID shown by Nexus disk inventory")
+    parser.add_argument("--stable-id", action="append", required=True,
+                        help="Exact WWID/serial ID shown by Nexus disk inventory; repeat for multiple disks")
     parser.add_argument("--filesystem", required=True, choices=("ext4", "xfs"))
+    parser.add_argument("--preflight", action="store_true", help="Check selected disks and print a read-only JSON plan")
+    parser.add_argument("--confirm", help="Exact FORMAT phrase for a non-interactive, broker-authorised operation")
+    parser.add_argument("--expected-plan-sha256", help="Digest from the first owner-authorised preflight")
     args = parser.parse_args()
-    if not SAFE_ID.fullmatch(args.stable_id) or not (args.stable_id.startswith("wwid:") or args.stable_id.startswith("serial:")):
-        parser.error("stable ID must be an exact WWID or serial from the Nexus inventory")
     if os.geteuid() != 0:
         parser.error("run this command locally with sudo; the console never executes it")
-    if not sys.stdin.isatty():
-        parser.error("an interactive local terminal is required; non-interactive formatting is disabled")
+    if args.preflight and (args.confirm is not None or args.expected_plan_sha256 is not None):
+        parser.error("preflight cannot include a write confirmation")
+    if args.preflight:
+        try:
+            print(json.dumps(storage_format_plan(args.stable_id, args.filesystem), separators=(",", ":")))
+            return 0
+        except (Refused, OSError, ValueError, subprocess.SubprocessError) as exc:
+            print(f"Refused: {exc}", file=sys.stderr)
+            return 2
+    if args.confirm is not None:
+        if (not re.fullmatch(r"[0-9a-f]{64}", args.expected_plan_sha256 or "") or
+                not isinstance(args.confirm, str) or len(args.confirm) > 1200):
+            parser.error("non-interactive formatting requires a preflight digest and typed confirmation")
+    else:
+        if args.expected_plan_sha256 is not None or len(args.stable_id) != 1:
+            parser.error("local interactive formatting accepts one disk at a time")
+        if not sys.stdin.isatty():
+            parser.error("an interactive local terminal is required; non-interactive formatting is disabled")
     try:
-        format_disk(args.stable_id, args.filesystem)
+        if args.confirm is None:
+            format_disk(args.stable_id[0], args.filesystem)
+        else:
+            result = apply_format(args.stable_id, args.filesystem, confirmation=args.confirm,
+                                  expected_plan_sha256=args.expected_plan_sha256)
+            print(json.dumps(result, separators=(",", ":")))
     except (Refused, OSError, ValueError, subprocess.SubprocessError) as exc:
         print(f"Refused or stopped: {exc}", file=sys.stderr)
         return 2

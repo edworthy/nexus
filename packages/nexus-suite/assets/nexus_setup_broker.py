@@ -5,6 +5,7 @@ Only the running Auth service process may connect. Auth enforces the owner,
 same-origin, CSRF and password checks. No arbitrary commands or storage writes.
 """
 import ipaddress
+import hashlib
 from importlib.util import module_from_spec, spec_from_file_location
 import json
 import os
@@ -28,6 +29,8 @@ CF_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 VM_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
 VM_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+ -]{0,63}\Z")
 CF_CONFIG = Path("/etc/nexus-auth/cloudflare.json")
+STORAGE_AUTHORIZATION = STATE / "storage-format-authorization.json"
+STORAGE_ID = re.compile(r"(?:wwid|serial):[A-Za-z0-9_.:+-]{1,128}\Z")
 ACTIONS = {"hostname": {"name"}, "network-review": {"interface", "mode"},
            "backup-review": {"mount", "minimum_gib"}, "rdp-install": set(),
            "rdp-enable": {"user"}, "rdp-disable": set(),
@@ -45,6 +48,8 @@ ACTIONS = {"hostname": {"name"}, "network-review": {"interface", "mode"},
            "vm-host-install": set(), "vm-host-enable": set(),
            "vm-start": {"uuid"}, "vm-shutdown": {"uuid"},
            "smb-enable": set(), "smb-disable": set(),
+           "storage-format-arm": {"stable_ids_json", "filesystem", "layout", "backup_confirmed"},
+           "storage-format-commit": {"plan_sha256", "typed_confirmation"},
            "cloudflare-disable": set(), "finish": set()}
 ACTION_CONFIRMATIONS = {
     "docker-install": "INSTALL AND ENABLE DOCKER ENGINE",
@@ -68,6 +73,8 @@ ACTION_CONFIRMATIONS = {
     "vm-shutdown": "SHUT DOWN VIRTUAL MACHINE GRACEFULLY",
     "smb-enable": "ENABLE NEXUS SMB ON PRIVATE LAN",
     "smb-disable": "DISABLE NEXUS SMB",
+    "storage-format-arm": "PREPARE STORAGE FORMAT",
+    "storage-format-commit": "FORMAT SELECTED DISKS",
 }
 SMART = "nexus-disk-probe.timer"
 VM_HOST_PACKAGES = ("qemu-system-x86", "qemu-utils", "libvirt-daemon-system",
@@ -604,6 +611,26 @@ def validate_request(raw):
                 any(ord(c) < 32 or ord(c) == 127 for c in mount) or
                 type(args["minimum_gib"]) is not int or not 1 <= args["minimum_gib"] <= 100000):
             raise Refused("invalid_backup_review")
+    if action == "storage-format-arm":
+        if (args["filesystem"] not in ("ext4", "xfs") or
+                args["layout"] not in ("independent", "mergerfs") or
+                args["backup_confirmed"] != "true" or
+                not isinstance(args["stable_ids_json"], str) or len(args["stable_ids_json"]) > 4096):
+            raise Refused("invalid_storage_format_review")
+        try:
+            stable_ids = json.loads(args["stable_ids_json"])
+        except (ValueError, TypeError):
+            raise Refused("invalid_storage_format_identities") from None
+        if (not isinstance(stable_ids, list) or not 1 <= len(stable_ids) <= 8 or
+                any(not isinstance(identity, str) or not STORAGE_ID.fullmatch(identity) for identity in stable_ids) or
+                len(set(stable_ids)) != len(stable_ids)):
+            raise Refused("invalid_storage_format_identities")
+    if action == "storage-format-commit":
+        if (not isinstance(args["plan_sha256"], str) or
+                not re.fullmatch(r"[0-9a-f]{64}", args["plan_sha256"]) or
+                not isinstance(args["typed_confirmation"], str) or
+                len(args["typed_confirmation"]) > 1200):
+            raise Refused("invalid_storage_format_confirmation")
     return action, args
 
 
@@ -662,6 +689,85 @@ def load_progress(path=JOURNAL):
         data["job"]["message"] = "Controller stopped before completion. Inspect actual status before retrying."
         atomic_write(path, data)
     return data
+
+
+def clear_storage_authorization():
+    try:
+        info = STORAGE_AUTHORIZATION.lstat()
+    except FileNotFoundError:
+        return
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or
+            info.st_mode & 0o077 or info.st_nlink != 1):
+        raise Refused("unsafe_storage_authorization")
+    STORAGE_AUTHORIZATION.unlink()
+
+
+def read_storage_authorization():
+    try:
+        fd = os.open(STORAGE_AUTHORIZATION, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, "r", encoding="utf-8") as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or
+                info.st_mode & 0o077 or info.st_nlink != 1 or info.st_size > 65536):
+            raise Refused("unsafe_storage_authorization")
+        value = json.loads(stream.read(65537))
+    if (not isinstance(value, dict) or
+            set(value) != {"version", "created_epoch", "expires_epoch", "layout", "plan"} or
+            value["version"] != 1 or type(value["created_epoch"]) is not int or
+            type(value["expires_epoch"]) is not int or
+            value["layout"] not in ("independent", "mergerfs") or
+            not isinstance(value["plan"], dict)):
+        raise Refused("invalid_storage_authorization")
+    now = int(time.time())
+    if (value["expires_epoch"] - value["created_epoch"] != 300 or
+            value["created_epoch"] > now + 5):
+        raise Refused("invalid_storage_authorization_expiry")
+    plan = value["plan"]
+    required = {"source", "data_simulated", "filesystem", "stable_ids",
+                "confirmation_phrase", "targets", "plan_sha256"}
+    ids = plan.get("stable_ids") if isinstance(plan, dict) else None
+    if (not isinstance(plan, dict) or set(plan) != required or plan["source"] != "nexus_storage_format_preflight" or
+            plan["data_simulated"] is not False or plan["filesystem"] not in ("ext4", "xfs") or
+            not isinstance(ids, list) or not 1 <= len(ids) <= 8 or
+            any(not isinstance(identity, str) or not STORAGE_ID.fullmatch(identity) for identity in ids) or
+            len(set(ids)) != len(ids) or
+            plan["confirmation_phrase"] != "FORMAT " + " ".join(ids) or
+            not isinstance(plan["targets"], list) or len(plan["targets"]) != len(ids) or
+            not isinstance(plan["plan_sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", plan["plan_sha256"])):
+        raise Refused("invalid_storage_authorization")
+    for identity, target in zip(ids, plan["targets"]):
+        if (not isinstance(target, dict) or target.get("stable_id") != identity or
+                not isinstance(target.get("model"), str) or not isinstance(target.get("path"), str) or
+                type(target.get("size_bytes")) is not int or target["size_bytes"] <= 0 or
+                not isinstance(target.get("old_layout"), str) or
+                not isinstance(target.get("major_minor"), list) or len(target["major_minor"]) != 2 or
+                any(type(value) is not int or value < 0 for value in target["major_minor"])):
+            raise Refused("invalid_storage_authorization")
+    digest_input = {key: value for key, value in plan.items() if key != "plan_sha256"}
+    digest = hashlib.sha256(json.dumps(digest_input, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    if digest != plan["plan_sha256"]:
+        raise Refused("invalid_storage_authorization_digest")
+    if value["expires_epoch"] <= now:
+        return None
+    return value
+
+
+def run_storage_preflight(stable_ids, filesystem):
+    argv = ["/usr/bin/nexus-storage-format"]
+    for identity in stable_ids:
+        argv.extend(("--stable-id", identity))
+    argv.extend(("--filesystem", filesystem, "--preflight"))
+    raw = command(*argv, timeout=120)
+    if len(raw.encode("utf-8")) > 65536:
+        raise Refused("storage_preflight_too_large")
+    plan = json.loads(raw)
+    if (not isinstance(plan, dict) or plan.get("source") != "nexus_storage_format_preflight" or
+            plan.get("data_simulated") is not False or plan.get("stable_ids") != stable_ids or
+            plan.get("filesystem") != filesystem):
+        raise Refused("invalid_storage_preflight")
+    return plan
 
 
 def smart_install():
@@ -834,6 +940,39 @@ def perform(action, args):
         unit = system_state("nexus-smb.service")
         if unit["active"] != "inactive" or unit["enabled"] not in ("disabled", "masked"):
             raise Refused("smb_shutdown_not_verified")
+    elif action == "storage-format-arm":
+        clear_storage_authorization()
+        stable_ids = json.loads(args["stable_ids_json"])
+        plan = run_storage_preflight(stable_ids, args["filesystem"])
+        now = int(time.time())
+        authorization = {"version": 1, "created_epoch": now,
+                         "expires_epoch": now + 300, "layout": args["layout"], "plan": plan}
+        atomic_write(STORAGE_AUTHORIZATION, authorization)
+    elif action == "storage-format-commit":
+        authorization = read_storage_authorization()
+        if (authorization is None or
+                authorization["plan"].get("plan_sha256") != args["plan_sha256"] or
+                authorization["plan"].get("confirmation_phrase") != args["typed_confirmation"]):
+            raise Refused("storage_format_authorization_expired_or_changed")
+        # This plan is one-use. Consume it before launching the formatter so a
+        # timeout, restart or partial format cannot replay the same approval.
+        clear_storage_authorization()
+        plan = authorization["plan"]
+        argv = ["/usr/bin/nexus-storage-format"]
+        for identity in plan["stable_ids"]:
+            argv.extend(("--stable-id", identity))
+        argv.extend(("--filesystem", plan["filesystem"], "--confirm",
+                     plan["confirmation_phrase"], "--expected-plan-sha256", plan["plan_sha256"]))
+        raw = command(*argv, timeout=8 * 60 * 60)
+        if len(raw.encode("utf-8")) > 65536:
+            raise Refused("storage_format_result_too_large")
+        result = json.loads(raw)
+        if (not isinstance(result, dict) or result.get("source") != "nexus_storage_format_result" or
+                result.get("data_simulated") is not False or
+                result.get("filesystem") != plan["filesystem"] or
+                not isinstance(result.get("completed"), list) or
+                len(result["completed"]) != len(plan["stable_ids"])):
+            raise Refused("storage_format_result_unverified")
     elif action == "vm-host-install":
         return install_virtualisation_host()
     elif action == "vm-host-enable":
@@ -925,6 +1064,7 @@ class Controller:
                 "applications": {**observe_containers(), "music": observe_music(),
                                  "smb": observe_smb()},
                 "virtualisation": observe_virtualisation(),
+                "storage_format_authorization": read_storage_authorization(),
                 "storage_approved": False, "client_login_verified": False}
 
     def submit(self, action, args):

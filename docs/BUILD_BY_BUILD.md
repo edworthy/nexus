@@ -55,7 +55,7 @@ The first Windows USB recovery slice may start after B013's Windows backup and f
 | **B019** | 0.3 | Linux ReaR network rescue and recovery | B014,B018 | Wired PXE boot -> authorised blank-disk restore -> reboot and checksum/data checks pass. | [#7](https://github.com/edworthy/nexus/issues/7) |
 | **B020** | 0.3 | Windows iPXE restore proof or clear fallback | B017,B018 | If full network restore passes, enable named test profile; otherwise keep PXE choice disabled and documented USB path. | [#7](https://github.com/edworthy/nexus/issues/7) |
 | **B021** | 0.3 | Recovery Centre and restore rehearsal records | B017,B019,B020 | Unsupported/unverified modes stay disabled; destructive restore requires on-target disk serial and explicit consent. | [#7](https://github.com/edworthy/nexus/issues/7) |
-| **B022** | 0.4 | Safe data-disk preparation | B010,B005 | Owner-only console command prepares ext4/XFS formatting on one stable-ID-selected disk; no browser writes, and disposable-disk acceptance remains open. | [#14](https://github.com/edworthy/nexus/issues/14) |
+| **B022** | 0.4 | Safe data-disk preparation | B010,B005 | Alpha3-76 adds an owner-only ext4/XFS wizard with two password reauthentications, a five-minute one-use disk plan and final typed stable-ID phrase. No mount automation; disposable-disk acceptance remains open. | [#14](https://github.com/edworthy/nexus/issues/14) |
 | **B023** | 0.4 | Storage layout and pool configuration | B022 | Configure independent volumes or a mergerfs file-level pool; explain capacity and failure semantics, and keep ZFS profiles behind their own acceptance gates. | [#14](https://github.com/edworthy/nexus/issues/14) |
 | **B024** | 0.4 | Balancing, evacuation and safe drive removal | B022,B023 | Interrupted jobs resume safely; no detach while files/copies remain or target is too full. | [#14](https://github.com/edworthy/nexus/issues/14) |
 | **B025** | 0.4 | Full Samba shares, permissions and quotas | B011,B022 | Windows/Linux ACL tests pass, no unauthorized read/write, pooled path ownership survives remount. | [#8](https://github.com/edworthy/nexus/issues/8) |
@@ -282,15 +282,15 @@ Deliver honest network rescue and proven blank-disk restoration; unverified Wind
 
 ### 0.4 Drive Extender
 
-The requested feature order is storage preparation and pool configuration first, then optional Docker/Compose, then KVM/libvirt. Keep each slice implemented/unverified until its original acceptance gate passes. Alpha3-65 added local ext4/XFS preparation; alpha3-66 adds a reviewed local layout command for already-mounted ext4/XFS volumes. Filesystem import and automated mount management remain open.
+The requested feature order is storage preparation and pool configuration first, then optional Docker/Compose, then KVM/libvirt. Keep each slice implemented/unverified until its original acceptance gate passes. Alpha3-65 added local ext4/XFS preparation; alpha3-66 adds reviewed layout configuration for already-mounted ext4/XFS volumes; Alpha3-76 adds a guided two-authorisation formatting wizard. Filesystem import and automated mount management remain open.
 
 #### B022 — Safe data-disk preparation
 
-**Depends on:** B010,B005 · **Tracking:** [#14](https://github.com/edworthy/nexus/issues/14) · **Status:** Implemented / unverified (alpha3-65)
+**Depends on:** B010,B005 · **Tracking:** [#14](https://github.com/edworthy/nexus/issues/14) · **Status:** Implemented / unverified (alpha3-76)
 
-**Implemented slice:** The authenticated owner Storage page prepares a command for a selected disk with a unique reported serial/WWID and ext4 or XFS. The packaged local CLI independently rechecks identity, root-device ancestry, mounts, active swap and block-device holders, then requires the operator to type the exact `ERASE <stable ID>` in a local root terminal before writing a GPT and filesystem. It never runs from the browser, setup service or package maintainer scripts; it does not mount the disk or add it to a pool.
+**Alpha3-76 implementation slice:** The owner Storage page selects one or more unmounted disks with unique reported WWID/serial identities, chooses ext4/XFS and records whether the intended layout is separate volumes or later mergerfs. The first owner-password reauthentication arms a five-minute, root-only plan after a read-only formatter preflight. A second owner-password reauthentication and a typed phrase binding every stable ID consume the plan before formatting. The fixed root broker invokes the packaged formatter without a shell; it rechecks all targets before the first write and again immediately before each GPT/filesystem operation. Local TTY formatting remains available. Format operations replace the partition table and erase all selected data; they do not mount or pool disks.
 
-**Still outstanding:** Import and verify existing ext4/XFS filesystems, mount by UUID/PARTUUID, and disposable-disk/VM acceptance. The UI inventory filter is advisory; the local CLI is authoritative and refuses incomplete or ambiguous observations.
+**Still outstanding:** Disposable-disk/VM, interruption/partial-failure and installed-system acceptance; filesystem import; mount-by-UUID/PARTUUID automation; and ZFS profiles. A multi-disk run is sequential, so a later disk failure can leave earlier selected disks formatted; the authorization is consumed before writes and the inventory must be refreshed to inspect actual state.
 
 **Pass gate:** Disposable-disk tests prove the OS disk and unselected devices cannot be written, erase confirmation is explicit, and existing filesystems can be imported without formatting.
 

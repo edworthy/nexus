@@ -4,9 +4,9 @@
 
 See [Guardian folder protection and Survival Lab](GUARDIAN_PROTECTION.md) and [tested read-only planning CLI](../services/nexus-storage/README.md).
 
-### B022 local formatter slice (alpha3-65)
+### B022 guided formatter slice (alpha3-76)
 
-The authenticated owner Storage page can prepare a local `nexus-storage-format` command for ext4 or XFS. The console only copies the command. The operator must run it in a root terminal on the server and type the exact `ERASE <stable ID>` confirmation. The CLI re-discovers the disk and refuses incomplete or duplicate identities, the active root disk, mounted filesystems, active swap and block devices with holders. It creates one GPT partition and filesystem, then stops: it does not mount the filesystem, import existing data or configure a pool. This feature is implemented but not verified on disposable disks or in a VM.
+The authenticated owner Storage page now offers an ext4/XFS wizard for one or more unmounted data disks with unique WWID/serial identities. The first current-password reauthentication and typed phrase request a read-only formatter preflight and create a root-only, five-minute one-use plan. After reviewing all disks, a second current-password reauthentication and a typed phrase binding every stable ID consume the plan and request formatting through the fixed setup broker. The formatter rechecks the complete plan before writes and each disk immediately before use. It refuses incomplete or duplicate identities, the active root disk, mounted filesystems, active swap and block devices with holders. It creates one GPT partition and filesystem, then stops: it does not mount the filesystem, import existing data or configure a pool. The slice is implemented but not verified on disposable disks or in a VM; formatting is destructive and multi-disk operations are sequential.
 
 ### B023 local volume and pool setup (alpha3-66)
 
@@ -92,7 +92,7 @@ A **WHS-style storage overview** containing:
 
 ## Installation and upgrade design
 
-- Keep pool management as an **optional `nexus-storage` module** using Debian APT dependencies `mergerfs`, `fuse3`, `smartmontools` and carefully packaged balancing helpers. The B022 formatter is currently a passive CLI in the Suite, run only by the operator in a local terminal.
+- Keep pool management as an **optional `nexus-storage` module** using Debian APT dependencies `mergerfs`, `fuse3`, `smartmontools` and carefully packaged balancing helpers. The B022 formatter remains available as a one-disk local TTY command and also supports a fixed, broker-authorised preflight/commit path; it is never called by package maintainer scripts or given an arbitrary command/path from the web process.
 - Installation should provision no disks, add no members and not start storage writers automatically.
 - Use a restricted privileged helper; web UI receives inventory and requests **typed, allowlisted actions** only, not shell commands.
 - Never overwrite preexisting `fstab`, Samba config or mount flags without an explicit migration/rollback plan; preserve manually managed disks.

@@ -1013,13 +1013,148 @@ function DiskActivity({activity,name}:{activity:DiskInventory['disks'][number]['
     <p>{hint}</p>
   </div>;
 }
-function DiskInventoryPage({report,error,targets,targetError,smb,smbError,owner}:{report:DiskInventory|null;error:string|null;targets:BackupTargets|null;targetError:string|null;smb:SmbServiceStatus|null;smbError:string|null;owner:boolean}) {
+const STORAGE_ARM_CONFIRMATION='PREPARE STORAGE FORMAT';
+const STORAGE_COMMIT_CONFIRMATION='FORMAT SELECTED DISKS';
+function StorageFormatWizard({report,owner,csrf,onRefresh}:{report:DiskInventory|null;owner:boolean;csrf:string;onRefresh:()=>void}) {
+  const [selectedIds,setSelectedIds]=useState<string[]>([]);
+  const [filesystem,setFilesystem]=useState<'ext4'|'xfs'>('ext4');
+  const [layout,setLayout]=useState<'independent'|'mergerfs'>('independent');
+  const [backedUp,setBackedUp]=useState(false);
+  const [authorization,setAuthorization]=useState<SetupStatus['storage_format_authorization']>(null);
+  const [job,setJob]=useState<SetupJob|null>(null);
+  const [step,setStep]=useState<1|2|3>(1);
+  const [firstPhrase,setFirstPhrase]=useState('');
+  const [firstPassword,setFirstPassword]=useState('');
+  const [secondPhrase,setSecondPhrase]=useState('');
+  const [secondPassword,setSecondPassword]=useState('');
+  const [saving,setSaving]=useState(false);
+  const [error,setError]=useState<string|null>(null);
+  const [notice,setNotice]=useState<string|null>(null);
+  const candidates=owner&&!report?.inventory_truncated&&report?.status==='available'
+    ?report.disks.filter(d=>d.identity_status==='unique_reported'&&!!d.stable_id&&
+      /^(wwid|serial):[A-Za-z0-9_.:+-]{1,128}$/.test(d.stable_id)&&d.read_only===false&&d.removable===false&&
+      ['candidate_unassigned_unverified','partitioned_or_formatted'].includes(d.assignment)&&
+      d.mount_status!=='unknown'&&d.mountpoints.length===0&&
+      d.partitions.every(partition=>partition.mount_status!=='unknown'&&partition.mountpoints.length===0)&&
+      !(d.smart.status==='available'&&d.smart.health==='failed')):[];
+  const selected=candidates.filter(d=>d.stable_id&&selectedIds.includes(d.stable_id));
+  const plan=authorization?.plan??null;
+  const size=(n:number|null)=>n===null?'Unknown':n>=1e12?(n/1e12).toFixed(2)+' TB':(n/1e9).toFixed(1)+' GB';
+  const loadStatus=useCallback(async()=>{
+    if(!owner)return;
+    try{
+      const next=await api.setupStatus();
+      setAuthorization(next.storage_format_authorization??null);setJob(next.progress?.job??null);setError(null);
+      const pending=next.storage_format_authorization;
+      if(pending){setSelectedIds(pending.plan.stable_ids);setFilesystem(pending.plan.filesystem);setLayout(pending.layout);setStep(2);}
+      else if(next.progress?.job?.action==='storage-format-commit'&&next.progress.job.state==='completed')setStep(3);
+    }catch(e){setError(e instanceof ApiError?`Storage authorisation status unavailable (${e.code}).`:'Storage authorisation status unavailable.');}
+  },[owner]);
+  useEffect(()=>{void loadStatus();},[loadStatus]);
+  useEffect(()=>{
+    if(job?.state!=='running')return;
+    const jobAction=job.action;
+    const timer=window.setInterval(()=>{
+      void api.setupStatus().then(next=>{
+        const nextJob=next.progress?.job??null;
+        setAuthorization(next.storage_format_authorization??null);setJob(nextJob);
+        if(next.storage_format_authorization){
+          setSelectedIds(next.storage_format_authorization.plan.stable_ids);
+          setFilesystem(next.storage_format_authorization.plan.filesystem);
+          setLayout(next.storage_format_authorization.layout);
+          setStep(2);
+        }
+        if(nextJob?.action===jobAction&&nextJob.state==='completed'&&jobAction==='storage-format-commit'){
+          setAuthorization(null);setStep(3);setNotice('Format completed. The new filesystem is not mounted yet. Refresh the disk list, then mount it before configuring any mergerfs pool.');
+          void onRefresh();
+        }
+      }).catch(()=>setError('The storage operation is still running, but its status could not be refreshed.'));
+    },1800);
+    return()=>window.clearInterval(timer);
+  },[job?.action,job?.state,onRefresh]);
+  const toggleDisk=(stableId:string,checked:boolean)=>{
+    setSelectedIds(current=>checked?(current.length<8?[...current,stableId]:current):current.filter(id=>id!==stableId));
+    setNotice(null);setError(null);
+  };
+  const arm=async()=>{
+    if(!backedUp||firstPhrase!==STORAGE_ARM_CONFIRMATION||!firstPassword||selected.length===0)return;
+    setSaving(true);setError(null);setNotice(null);
+    try{
+      const result=await api.setupAction(csrf,'storage-format-arm',{
+        stable_ids_json:JSON.stringify(selected.map(d=>d.stable_id)),filesystem,layout,backup_confirmed:'true'
+      },firstPassword,STORAGE_ARM_CONFIRMATION);
+      setJob(result.job);setFirstPhrase('');setFirstPassword('');setNotice('Read-only checks are running. No disk has been changed.');
+    }catch(e){setError(e instanceof ApiError?`Could not prepare the reviewed disk plan (${e.code}).`:'Could not prepare the reviewed disk plan.');}
+    finally{setSaving(false);}
+  };
+  const commit=async()=>{
+    if(!plan||secondPhrase!==plan.confirmation_phrase||!secondPassword)return;
+    setSaving(true);setError(null);setNotice(null);
+    try{
+      const result=await api.setupAction(csrf,'storage-format-commit',{
+        plan_sha256:plan.plan_sha256,typed_confirmation:secondPhrase
+      },secondPassword,STORAGE_COMMIT_CONFIRMATION);
+      setJob(result.job);setSecondPhrase('');setSecondPassword('');setNotice('Final authorisation accepted. Nexus is rechecking all selected disks before writing.');
+    }catch(e){setError(e instanceof ApiError?`Formatting was not started (${e.code}).`:'Formatting was not started.');}
+    finally{setSaving(false);}
+  };
+  if(!owner)return null;
+  const busy=job?.state==='running';
+  const expires=authorization?new Date(authorization.expires_epoch*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'}):null;
+  return <Tile className="storage-wizard" id="storage-setup-wizard">
+    <div className="tile-title"><span><Icon name="storage"/> Set up storage</span><span className="tag">Owner only · two approvals</span></div>
+    <p className="small-muted">Choose data drives, filesystem and how you plan to use the space. Nothing is formatted until the final review.</p>
+    <div className="storage-wizard-steps" aria-label="Storage setup steps">
+      <span className={step===1?'active':''}>1 <small>Choose</small></span><span className={step===2?'active':''}>2 <small>Review</small></span><span className={step===3?'active':''}>3 <small>Complete</small></span>
+    </div>
+    {error&&<div className="notice notice-error" role="alert"><Icon name="alert"/><div>{error}</div></div>}
+    {notice&&<div className="notice" role="status"><Icon name={step===3?'check':'clock'}/><div>{notice}</div></div>}
+    {job&&<div className="storage-job-state" role="status"><strong>{job.action==='storage-format-arm'?'Disk review':job.action==='storage-format-commit'?'Disk formatting':'Latest setup action'} · {job.state}</strong><span>{job.message}</span></div>}
+    {!plan&&step!==3&&<>
+      <div className="storage-wizard-heading"><div><strong>1 · Choose data drives</strong><small>Only drives with a unique reported ID and no observed mounts are selectable. Drives start unchecked.</small></div><span className="tag">{selected.length} selected · max 8</span></div>
+      {report?.inventory_truncated&&<div className="disk-identity-warning"><Icon name="alert" size={16}/> Inventory is incomplete. Formatting is disabled until every disk identity can be checked.</div>}
+      {candidates.length===0?<p className="storage-empty">No currently eligible data disks. Mounted, ambiguous, read-only, removable, SMART-failed and unknown-mount drives are excluded.</p>:
+        <div className="storage-drive-grid">{candidates.map(d=>{
+          const id=d.stable_id!;const checked=selectedIds.includes(id);const disabled=busy||(!checked&&selectedIds.length>=8);
+          const layoutText=d.partitions.length?d.partitions.map(p=>`${p.name}: ${p.filesystem||'unknown filesystem'}${p.mountpoints.length?` · ${p.mountpoints.join(', ')}`:''}`).join(' · '):'No partitions observed';
+          return <label className={`storage-drive-option${checked?' selected':''}`} key={id}>
+            <input type="checkbox" checked={checked} disabled={disabled} onChange={event=>toggleDisk(id,event.currentTarget.checked)}/>
+            <span className="storage-drive-copy"><strong>{d.model||d.name}</strong><small>{d.name} · {d.media.toUpperCase()} · {size(d.capacity_bytes)}</small>
+              <small>{d.partitions.length?'Existing layout: '+layoutText:'No partition nodes observed; this does not prove the disk is blank.'}</small>
+              <small className="storage-drive-id">Disk identity: <code>{id}</code></small></span>
+          </label>;
+        })}</div>}
+      <div className="storage-choice-grid">
+        <label className="storage-choice"><span><strong>2 · Filesystem</strong><small>Format one GPT partition on each selected drive.</small></span>
+          <select value={filesystem} disabled={busy} onChange={event=>setFilesystem(event.target.value as 'ext4'|'xfs')}><option value="ext4">ext4 · broad compatibility</option><option value="xfs">XFS · large files and volumes</option></select></label>
+        <fieldset className="storage-choice storage-layout-choice"><legend>3 · Planned storage layout</legend>
+          <label><input type="radio" name="storage-layout-choice" checked={layout==='independent'} disabled={busy} onChange={()=>setLayout('independent')}/><span><strong>Separate volumes</strong><small>Each drive stays independent.</small></span></label>
+          <label><input type="radio" name="storage-layout-choice" checked={layout==='mergerfs'} disabled={busy} onChange={()=>setLayout('mergerfs')}/><span><strong>JBOD-style file pool</strong><small>mergerfs combines mounted drives without redundancy; configure after mounting.</small></span></label>
+        </fieldset>
+      </div>
+      <div className="storage-zfs-note"><strong>ZFS mirror</strong><span>Not available in this build. This setup supports ext4/XFS and separate or later mergerfs use.</span></div>
+      <div className="storage-arm-panel">
+        <label className="storage-backup-confirm"><input type="checkbox" checked={backedUp} disabled={busy} onChange={event=>setBackedUp(event.currentTarget.checked)}/><span>I have checked these drive identities and made a separate backup of anything I need. Formatting permanently erases every selected drive.</span></label>
+        <div className="storage-auth-fields"><label>Type <code>{STORAGE_ARM_CONFIRMATION}</code><input value={firstPhrase} disabled={busy} autoComplete="off" onChange={event=>setFirstPhrase(event.target.value)}/></label>
+          <label>Current owner password<input type="password" value={firstPassword} disabled={busy} autoComplete="current-password" onChange={event=>setFirstPassword(event.target.value)}/></label>
+          <button type="button" className="btn btn-primary" disabled={saving||busy||selected.length===0||!backedUp||firstPhrase!==STORAGE_ARM_CONFIRMATION||!firstPassword} onClick={()=>void arm()}>{saving||busy?'Checking…':'Review selected drives'}</button></div>
+      </div>
+    </>}
+    {plan&&<div className="storage-final-review">
+      <div className="storage-wizard-heading"><div><strong>Final review · second authorisation required</strong><small>This plan expires at {expires}. Disks are rechecked again immediately before any write.</small></div><span className="tag">{plan.filesystem.toUpperCase()} · {authorization?.layout==='mergerfs'?'mergerfs later':'separate volumes'}</span></div>
+      <div className="storage-review-list">{plan.targets.map(target=><div key={target.stable_id}><strong>{target.model} · {target.path} · {size(target.size_bytes)}</strong><small>Identity <code>{target.stable_id}</code></small><small>Current layout: {target.old_layout}</small></div>)}</div>
+      <p className="storage-format-warning"><strong>This is irreversible.</strong> Nexus replaces each selected disk's partition table with GPT and creates one {plan.filesystem.toUpperCase()} partition. The filesystem remains unmounted; a mergerfs pool is configured later.</p>
+      <div className="storage-auth-fields storage-final-auth"><label>Type exactly <code>{plan.confirmation_phrase}</code><input value={secondPhrase} disabled={busy} autoComplete="off" onChange={event=>setSecondPhrase(event.target.value)}/></label>
+        <label>Re-enter current owner password<input type="password" value={secondPassword} disabled={busy} autoComplete="current-password" onChange={event=>setSecondPassword(event.target.value)}/></label>
+        <button type="button" className="btn btn-danger" disabled={saving||busy||secondPhrase!==plan.confirmation_phrase||!secondPassword} onClick={()=>void commit()}>{saving||busy?'Formatting…':'Authorise and format selected drives'}</button></div>
+    </div>}
+    {step===3&&!plan&&<div className="storage-complete-card"><Icon name="check"/><div><strong>Storage preparation complete</strong><span>Filesystem creation does not mount a drive or verify a backup. Refresh the inventory and follow the mount instructions before using the volumes.</span><button type="button" className="btn btn-light btn-small" onClick={()=>{setStep(1);setSelectedIds([]);setNotice(null);}}>Set up another drive</button></div></div>}
+  </Tile>;
+}
+function DiskInventoryPage({report,error,targets,targetError,smb,smbError,owner,csrf,onRefresh}:{report:DiskInventory|null;error:string|null;targets:BackupTargets|null;targetError:string|null;smb:SmbServiceStatus|null;smbError:string|null;owner:boolean;csrf:string;onRefresh:()=>void}) {
   const [selectedMount,setSelectedMount] = useState('');
   const [minimumFreeGiB,setMinimumFreeGiB] = useState('100');
   const [diskFilter,setDiskFilter] = useState('');
-  const [formatStableId,setFormatStableId] = useState('');
-  const [formatFilesystem,setFormatFilesystem] = useState<'ext4'|'xfs'>('ext4');
-  const [formatCopyState,setFormatCopyState] = useState<'idle'|'copied'|'failed'>('idle');
   const [storageLayout,setStorageLayout] = useState<'independent'|'mergerfs'>('independent');
   const [storageMounts,setStorageMounts] = useState<string[]>([]);
   const [storageCopyState,setStorageCopyState] = useState<'idle'|'copied'|'failed'>('idle');
@@ -1042,10 +1177,6 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError,owner}
   const normalizedDiskFilter=diskFilter.trim().toLocaleLowerCase();
   const filteredDisks=observed?.filter(d=>!normalizedDiskFilter ||
     [d.model || '',d.name,d.media,d.filesystem,role(d.assignment),smartLabel(d)].join(' ').toLocaleLowerCase().includes(normalizedDiskFilter)) ?? [];
-  const formatCandidates=owner&&!report?.inventory_truncated?observed?.filter(d=>d.identity_status==='unique_reported'&&!!d.stable_id&&d.read_only===false&&d.removable===false&&(d.assignment==='candidate_unassigned_unverified'||d.assignment==='partitioned_or_formatted'))??[]:[];
-  const currentFormatDisk=formatCandidates.find(d=>d.stable_id===formatStableId);
-  const formatCommand=currentFormatDisk?.stable_id
-    ? `sudo /usr/bin/nexus-storage-format --filesystem ${formatFilesystem} --stable-id ${shellQuote(currentFormatDisk.stable_id)}` : '';
   const storageCandidates=owner&&!report?.inventory_truncated?(observed??[]).flatMap(d=>{
     if(d.identity_status!=='unique_reported'||!d.stable_id||d.read_only!==false||d.removable!==false||
       d.assignment!=='mounted'||(d.smart.status==='available'&&d.smart.health==='failed'))return [];
@@ -1068,11 +1199,6 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError,owner}
   const storageCommand=storageLayoutReady
     ? `sudo /usr/bin/nexus-storage-pool configure --layout ${storageLayout}`+
       selectedStorageMembers.map(member=>` --branch ${shellQuote(member.mountpoint)}`).join('') : '';
-  async function copyFormatCommand(){
-    if(!formatCommand)return;
-    try{await navigator.clipboard.writeText(formatCommand);setFormatCopyState('copied');}
-    catch{setFormatCopyState('failed');}
-  }
   async function copyStorageCommand(){
     if(!storageCommand)return;
     try{await navigator.clipboard.writeText(storageCommand);setStorageCopyState('copied');}
@@ -1084,7 +1210,8 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError,owner}
     target?.focus({preventScroll:true});
   };
   return <div className="content-stack disk-management-page">
-    <div className="section-top"><div><span className="eyebrow">DISK INVENTORY</span><h2>Manage server disks</h2></div><div className="disk-top-actions"><span className="tag">Read-only inventory · local setup commands</span><button type="button" className="btn btn-primary disk-review-button" aria-controls="backup-destination-preflight" onClick={jumpToBackupPreflight}>Review backup destinations</button></div></div>
+    <div className="section-top"><div><span className="eyebrow">DISK INVENTORY</span><h2>Manage server disks</h2></div><div className="disk-top-actions"><span className="tag">Inventory · guided disk setup</span><button type="button" className="btn btn-primary disk-review-button" aria-controls="backup-destination-preflight" onClick={jumpToBackupPreflight}>Review backup destinations</button></div></div>
+    <StorageFormatWizard report={report} owner={owner} csrf={csrf} onRefresh={onRefresh}/>
     <Tile>
       <div className="tile-title"><span><Icon name="storage"/> Host disk inventory</span><span className="tag">{report?.device_count ?? '—'}{report?.inventory_truncated ? '+' : ''} disks</span></div>
       <ErrorMessage message={error}/>
@@ -1135,25 +1262,6 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError,owner}
       {report?.status==='available' && report.disks.length===0 && <p className="small-muted">No supported physical-looking block disks were reported by the host.</p>}
       <p className="small-muted">Read and write rates are averages of completed host block-device I/O between observations, refreshed about every 30 seconds. They do not measure filesystem cache activity. A reported WWID or UUID can be missing, duplicated or stale. Inventory never approves a drive for formatting. The optional SMART probe runs outside Core and does not perform self-tests.</p>
     </Tile>
-    {owner&&<Tile>
-      <div className="tile-title"><span><Icon name="storage"/> Prepare a data disk</span><span className="tag">B022 · local confirmation required</span></div>
-      <p>Select a verified reported identity and choose ext4 or XFS. Nexus prepares a command for a local terminal; the browser never formats, mounts or changes a disk.</p>
-      {report?.inventory_truncated?<p className="disk-identity-warning">The inventory is incomplete, so disk formatting commands are unavailable.</p>:
-        formatCandidates.length===0?<p className="small-muted">No disk with a unique reported identity and writable, non-removable status is available for a command. This does not establish that any other disk is safe.</p>:
-        <div className="storage-format-controls">
-          <label htmlFor="format-disk-select">Disk identity<select id="format-disk-select" value={currentFormatDisk?.stable_id||''} onChange={event=>{setFormatStableId(event.target.value);setFormatCopyState('idle');}}>
-            <option value="">Choose a disk</option>{formatCandidates.map(d=><option key={d.stable_id} value={d.stable_id!}>{d.model||d.name} · {d.name} · {size(d.capacity_bytes)} · {d.stable_id}</option>)}
-          </select></label>
-          <label htmlFor="format-disk-filesystem">Filesystem<select id="format-disk-filesystem" value={formatFilesystem} onChange={event=>{setFormatFilesystem(event.target.value as 'ext4'|'xfs');setFormatCopyState('idle');}}>
-            <option value="ext4">ext4</option><option value="xfs">XFS</option>
-          </select></label>
-          {formatCommand&&<div className="storage-format-command"><strong>Local command to review</strong><code>{formatCommand}</code>
-            <button type="button" className="btn btn-primary" onClick={()=>void copyFormatCommand()}>{formatCopyState==='copied'?'Copied command':formatCopyState==='failed'?'Copy failed — select the command':'Copy local command'}</button>
-          </div>}
-        </div>}
-      <p className="storage-format-warning"><strong>Formatting erases all existing data and replaces the disk's partition table.</strong> Run the copied command in a terminal on Nexus. It rechecks the live disk identity, root/swap/mount use and active mappings, then requires you to type <code>ERASE &lt;stable ID&gt;</code>. It creates one GPT partition; it does not mount the disk or add it to a pool. A unique ID or SMART result alone is not proof that the disk is safe or healthy.</p>
-      {formatFilesystem==='xfs'&&<p className="small-muted">If XFS tools are not installed, the local command will stop before writing and tell you that `xfsprogs` is required.</p>}
-    </Tile>}
     {owner&&<Tile>
       <div className="tile-title"><span><Icon name="storage"/> Configure storage layout</span><span className="tag">B023 · local confirmation required</span></div>
       <p>Choose how already-mounted data volumes should be presented. Nexus prepares a command for a local terminal; the browser never mounts or changes disks.</p>
@@ -1582,6 +1690,7 @@ export default function App(){
       }
     } finally { setRefreshing(false); }
   },[networkPeriod]);
+  const refreshAfterStorage=useCallback(()=>{void refresh();},[refresh]);
   useEffect(()=>{if(phase!=='ready')return;void refresh();const timer=window.setInterval(()=>void refresh(),30000);return()=>window.clearInterval(timer);},[phase,refresh]);
   // Fast host readings are independent of the slower disk/network history calls.
   useEffect(()=>{
@@ -1673,7 +1782,7 @@ export default function App(){
     })}</nav></header>
     <div className="workspace"><div className="console-toolbar"><button className="btn btn-light btn-small" disabled={refreshing} onClick={()=>{void refresh();liveRefresh.current();buildRefresh.current();}}><Icon name="refresh" size={15}/><span>{refreshing?'Checking…':'Refresh'}</span></button><span><Icon name="lock" size={13}/> Nexus console</span></div>
       <main id="main-content" tabIndex={-1} className="main-content"><header className="topbar"><div className="topbar-text"><span className="eyebrow">NEXUS CONSOLE / {page==='overview'?'DASHBOARD':current.group}</span><h1>{current.name}</h1>{page==='overview'&&<p>Everything at home. All in one place.</p>}</div><span className="last-checked"><Icon name="clock" size={14}/> Last checked {timeLabel(checked)}</span></header>
-        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} disks={disks} diskError={disksError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError} owner={session.role==='owner'}/>:page==='shares'?<SharedFoldersPage smb={smbStatus} error={smbStatusError} targets={backupTargets} targetsError={backupTargetsError} onOpenStorage={()=>setPage('storage')} owner={session.role==='owner'} csrf={session.csrf}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='server-setup'?<ServerSetup me={session} targets={backupTargets} onDashboard={()=>setPage('overview')}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:page==='apps'?<ApplicationsPage owner={session.role==='owner'} csrf={session.csrf} onNavigate={setPage}/>:page==='virtualisation'?<VirtualMachinesPage owner={session.role==='owner'} csrf={session.csrf}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap} owner={session.role==='owner'} csrf={session.csrf}/></>}
+        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} disks={disks} diskError={disksError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError} owner={session.role==='owner'} csrf={session.csrf} onRefresh={refreshAfterStorage}/>:page==='shares'?<SharedFoldersPage smb={smbStatus} error={smbStatusError} targets={backupTargets} targetsError={backupTargetsError} onOpenStorage={()=>setPage('storage')} owner={session.role==='owner'} csrf={session.csrf}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='server-setup'?<ServerSetup me={session} targets={backupTargets} onDashboard={()=>setPage('overview')}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:page==='apps'?<ApplicationsPage owner={session.role==='owner'} csrf={session.csrf} onNavigate={setPage}/>:page==='virtualisation'?<VirtualMachinesPage owner={session.role==='owner'} csrf={session.csrf}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap} owner={session.role==='owner'} csrf={session.csrf}/></>}
       </main><footer className="footer"><span><Icon name="shield" size={15}/> Project Nexus · Local console · No sample data presented as live</span><span>Installed {buildLabel(installedBuild)} · Connection {checked?'checked':'unverified'}</span></footer>
     </div>
   </div>;
