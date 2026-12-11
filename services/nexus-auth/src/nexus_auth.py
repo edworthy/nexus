@@ -50,6 +50,51 @@ CORE_HOST, CORE_PORT = '127.0.0.1', 8767
 WEB_ROOT = Path('/usr/share/nexus-web')
 WEB_MAX_BYTES = 4 * 1024 * 1024
 WEB_ASSET = re.compile(r'^[A-Za-z0-9_-]+\.(?:js|css)$')
+CLIENT_DOWNLOAD_ROOT = Path('/usr/share/nexus-auth/downloads')
+CLIENT_DOWNLOAD_MAX_BYTES = 50 * 1024 * 1024
+CLIENT_DOWNLOAD_VERSION = re.compile(r'^[0-9A-Za-z.+~:-]{1,64}$')
+
+
+def _read_client_download_asset(name: str, limit: int) -> bytes:
+    """Read only a fixed, root-owned release asset; never accept a path."""
+    if name not in ('nexus-linux-client.deb', 'nexus-linux-client.deb.sha256',
+                    'nexus-linux-client.version'):
+        raise ValueError('invalid_client_asset')
+    directory = CLIENT_DOWNLOAD_ROOT
+    if directory.is_symlink():
+        raise OSError('client download directory is symlinked')
+    directory_stat = os.stat(directory, follow_symlinks=False)
+    if (not stat.S_ISDIR(directory_stat.st_mode) or directory_stat.st_uid != 0 or
+            directory_stat.st_mode & 0o022):
+        raise OSError('client download directory is not trusted')
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_CLOEXEC', 0)
+    fd = os.open(directory / name, flags)
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1 or
+                info.st_mode & 0o022 or info.st_size > limit):
+            raise OSError('client download asset is not trusted')
+        with os.fdopen(fd, 'rb', closefd=False) as asset:
+            data = asset.read(limit + 1)
+        if len(data) > limit or len(data) != info.st_size:
+            raise OSError('client download asset size changed')
+        return data
+    finally:
+        os.close(fd)
+
+
+def client_download_payloads() -> tuple[str, bytes, bytes, str]:
+    version_raw = _read_client_download_asset('nexus-linux-client.version', 128)
+    version = version_raw.decode('ascii').strip()
+    if not CLIENT_DOWNLOAD_VERSION.fullmatch(version):
+        raise ValueError('invalid_client_version')
+    package = _read_client_download_asset('nexus-linux-client.deb', CLIENT_DOWNLOAD_MAX_BYTES)
+    checksum_file = _read_client_download_asset('nexus-linux-client.deb.sha256', 256)
+    digest = hashlib.sha256(package).hexdigest()
+    expected = f'{digest}  nexus-linux-client_{version}_all.deb\n'.encode('ascii')
+    if checksum_file != expected:
+        raise ValueError('client_download_checksum_mismatch')
+    return version, package, checksum_file, digest
 
 
 # B012: fixed localhost one-shot UrBackup status adapter. Credentials never
@@ -776,12 +821,7 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
     def allowed_peer(peer):
         if lan_policy is None:
             return peer == '127.0.0.1'
-        if not policy_module.peer_allowed(lan_policy, peer):
-            return False
-        try:
-            return policy_module.read_policy() == lan_policy
-        except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
-            return False
+        return policy_module.management_peer_allowed(lan_policy, peer)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = 'NexusAuth/' + VERSION
@@ -809,6 +849,35 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
             self.end_headers()
             if not head:
                 self.wfile.write(body)
+
+        def serve_linux_client_download(self, path, *, head=False):
+            try:
+                version, package, checksum, _digest = client_download_payloads()
+            except (OSError, ValueError, UnicodeError):
+                return self.respond(503, {'error': 'linux_client_download_unavailable'}, head=head)
+            if path == '/downloads/nexus-linux-client.deb':
+                data = package
+                content_type = 'application/vnd.debian.binary-package'
+                filename = f'nexus-linux-client_{version}_all.deb'
+            elif path == '/downloads/nexus-linux-client.deb.sha256':
+                data = checksum
+                content_type = 'text/plain; charset=utf-8'
+                filename = f'nexus-linux-client_{version}_all.deb.sha256'
+            else:
+                return self.respond(404, {'error': 'not_found'}, head=head)
+            self.send_response(200)
+            self.send_header('Content-Type', content_type)
+            self.send_header('Content-Length', str(len(data)))
+            self.send_header('Content-Disposition', f'attachment; filename="{filename}"')
+            self.send_header('Cache-Control', 'private, no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('X-Frame-Options', 'DENY')
+            self.send_header('Referrer-Policy', 'no-referrer')
+            self.send_header('Content-Security-Policy', "default-src 'none'")
+            self.send_header('Strict-Transport-Security', 'max-age=3600')
+            self.end_headers()
+            if not head:
+                self.wfile.write(data)
 
         def serve_console(self, path, *, head=False):
             """Serve ONLY the compiled, public login shell. All data remains API gated.
@@ -1340,6 +1409,23 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
                     return self.respond(401, {'error': 'authentication_required'}, head=head)
                 if path == '/api/v1/auth/me':
                     return self.respond(200, {'username': user['username'], 'role': user['role'], 'csrf': user['csrf'], 'expires': user['expires']}, head=head)
+                if path == '/downloads/nexus-linux-client.deb' or path == '/downloads/nexus-linux-client.deb.sha256':
+                    return self.serve_linux_client_download(path, head=head)
+                if path == '/api/v1/private/linux-client':
+                    try:
+                        client_version, _package, _checksum, client_sha256 = client_download_payloads()
+                        return self.respond(200, {
+                            'api_version': 'v1',
+                            'source': 'nexus_suite_bundled_linux_client',
+                            'package': 'nexus-linux-client',
+                            'version': client_version,
+                            'sha256': client_sha256,
+                            'download_url': '/downloads/nexus-linux-client.deb',
+                            'checksum_url': '/downloads/nexus-linux-client.deb.sha256',
+                            'data_simulated': False,
+                        }, head=head)
+                    except (OSError, ValueError, UnicodeError):
+                        return self.respond(503, {'error': 'linux_client_download_unavailable'}, head=head)
                 if path in ('/api/v1/admin/setup/status', '/api/v1/admin/hardware/status'):
                     if user['role'] != 'owner':
                         return self.respond(403, {'error': 'owner_required'}, head=head)
@@ -1430,7 +1516,7 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
 
         def verify_request(self, request, client_address):
             return (client_address[0] == '127.0.0.1' if lan_policy is None
-                    else policy_module.peer_allowed(lan_policy, client_address[0]))
+                    else policy_module.management_peer_allowed(lan_policy, client_address[0]))
 
         def process_request_thread(self, request, client_address):
             try:

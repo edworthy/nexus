@@ -15,6 +15,9 @@ import tempfile
 POLICY = Path("/etc/nexus-auth/lan.json")
 BUILD_CLOCK_FLOOR = 1796169600  # Suite release build epoch; not a substitute for NTP.
 PRIVATE = tuple(ipaddress.ip_network(cidr) for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+# Routed private clients, including common VPN overlays, can reach the selected
+# HTTPS management address without opening the listener to public networks.
+PRIVATE_PEERS = PRIVATE + (ipaddress.ip_network("100.64.0.0/10"),)
 
 
 def clock_plausible(now=None):
@@ -93,24 +96,39 @@ def select(address, observed):
     return matches[0]
 
 
-def read_policy(path=POLICY, *, observed=None):
+def _read_policy_details(path=POLICY, *, observed=None):
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     except FileNotFoundError:
-        return None
+        return None, False
     with os.fdopen(fd, "r", encoding="utf-8") as file:
         info = os.fstat(file.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022 or info.st_nlink != 1:
             raise ValueError("Untrusted LAN policy")
         data = json.loads(file.read(4097))
     if data == {"local_only": True}:
-        return None
-    if not isinstance(data, dict) or set(data) != {"address", "network", "interface"}:
+        return None, False
+    required = {"address", "network", "interface"}
+    if not isinstance(data, dict) or set(data) not in (required, required | {"allow_external"}):
         raise ValueError("Invalid LAN policy")
-    actual = select(data["address"], candidates() if observed is None else observed)
-    if actual != data:
+    allow_external = data.get("allow_external", True)
+    if type(allow_external) is not bool:
+        raise ValueError("Invalid external-access policy")
+    identity = {key: data[key] for key in required}
+    actual = select(identity["address"], candidates() if observed is None else observed)
+    if actual != identity:
         raise ValueError("LAN interface or subnet changed; local reapproval required")
-    return data
+    return actual, allow_external
+
+
+def read_policy(path=POLICY, *, observed=None):
+    """Return the approved listener identity, excluding source-network policy."""
+    return _read_policy_details(path, observed=observed)[0]
+
+
+def external_access_enabled(path=POLICY):
+    """Whether explicitly private routed/VPN source ranges are accepted."""
+    return _read_policy_details(path)[1]
 
 
 def hostname_aliases(hostname=None):
@@ -131,17 +149,44 @@ def peer_allowed(policy, peer):
         return False
 
 
+def management_peer_allowed(policy, peer):
+    """Accept the selected LAN and, by default, routed private/VPN clients."""
+    try:
+        current, allow_external = _read_policy_details()
+        if current is None or current != policy:
+            return False
+        if peer_allowed(current, peer):
+            return True
+        ip = ipaddress.IPv4Address(peer)
+        return allow_external and any(
+            ip in network and ip not in (network.network_address, network.broadcast_address)
+            for network in PRIVATE_PEERS
+        )
+    except (KeyError, ValueError, TypeError, OSError, subprocess.SubprocessError):
+        return False
+
+
 def write_policy(record):
     parent = POLICY.parent.lstat()
     if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != 0 or parent.st_mode & 0o022:
         raise ValueError("Unsafe LAN policy directory")
     if POLICY.is_symlink():
         raise ValueError("Refusing symlinked LAN policy")
+    if record == {"local_only": True}:
+        value = record
+    else:
+        required = {"address", "network", "interface"}
+        if (not isinstance(record, dict) or
+                set(record) not in (required, required | {"allow_external"}) or
+                type(record.get("allow_external", True)) is not bool):
+            raise ValueError("Invalid LAN policy")
+        value = {**{key: record[key] for key in required},
+                 "allow_external": record.get("allow_external", True)}
     fd, name = tempfile.mkstemp(dir=POLICY.parent, prefix=".lan-")
     try:
         with os.fdopen(fd, "w") as f:
             os.fchmod(f.fileno(), 0o644)
-            json.dump(record, f)
+            json.dump(value, f)
             f.flush()
             os.fsync(f.fileno())
         os.replace(name, POLICY)
@@ -207,7 +252,8 @@ def main():
                 return 0
             selected = select(address, rows)
     print("Default LAN HTTPS:", selected["address"], "subnet:", selected["network"])
-    print("Only clients in this subnet may connect. Do not forward these ports on your router.")
+    print("Clients on the selected LAN and private routed/VPN ranges may connect.")
+    print("Public source addresses remain blocked. Do not forward these ports on your router.")
     write_policy(selected)
     return 0
 

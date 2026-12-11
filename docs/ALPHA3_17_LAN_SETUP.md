@@ -13,25 +13,30 @@ When multiple interfaces are ambiguous the local operator selects the IP.
 No wildcard or public IP listener is configured. Normal package installation
 alone does not start the LAN management listener or RDP.
 
-Open the printed HTTPS URL from another device on the same subnet:
+Open the printed HTTPS URL from another device on the same subnet, or from a
+trusted routed/VPN network that can reach the selected server address:
 
     https://SERVER-IP:8768/
 
 Verify the printed LAN certificate SHA-256 fingerprint independently before
 entering the private one-time setup code or password. The certificate is
 self-signed with the chosen IP SAN; the local HTTPS certificate is separate.
-If a local firewall blocks access, review that firewall separately. Do not
-forward TCP/8768 or TCP/3389 on a router. Nexus does not change firewall rules.
+The HTTPS peer filter accepts the selected subnet plus private IPv4 sources
+(RFC1918 and the shared VPN range 100.64.0.0/10). The VPN must route to the
+selected server address and the firewall must allow TCP/8768 from its source
+range. This is not public Internet access. Do not forward TCP/8768 or TCP/3389
+on a router; Nexus does not change firewall rules.
 The local recovery console remains available at https://127.0.0.1:8768/console/.
 SSH tunnelling is a fallback, not a requirement for normal private LAN access.
 
 The launcher accepts `--local-only` to persist an opt-out, or `--lan IP` to
 explicitly select another currently assigned eligible private IPv4 address.
-Only RFC1918 subnets /16 through /30 are supported in this candidate; IPv6,
-public addresses, broad /8 networks, multiple ambiguous addresses and stale
-approval are not automatically exposed. Use a DHCP reservation to keep the
-management address stable. An address change requires local reapproval and a
-new IP-matching certificate; the local console remains available.
+The listener binds to one selected RFC1918 IPv4 address (/16 through /30), not
+to a wildcard address. Routed clients are accepted only from RFC1918 or
+100.64.0.0/10 source ranges; public source addresses, IPv6, ambiguous
+interfaces and stale approvals remain blocked. Use a DHCP reservation to keep
+the management address stable. An address change requires local reapproval
+and a new IP-matching certificate; the local console remains available.
 
 ## Browser setup
 
@@ -96,7 +101,8 @@ xrdp services. No users or files are deleted.
 - [ ] Initial setup launcher selects the actual private LAN, displays the
   verified TLS fingerprint and allows browser enrollment at the bare HTTPS
   port; no wildcard/IPv6/public listener; local-only and ambiguous fallback.
-- [ ] Reject cross-subnet and invalid Host/Origin access, missing session,
+- [ ] Accept configured private/VPN routed sources; reject public sources and
+  invalid Host/Origin access, missing session,
   viewer, wrong CSRF or incorrect owner reauthentication. Verify the actual
   systemd Unix socket peer credential boundary.
 - [ ] Browser hostname change, network-review persistence, APT install

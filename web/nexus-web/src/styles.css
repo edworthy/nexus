@@ -38,6 +38,14 @@
 
 /* B011: read-only, never-approved backup destination review. */
 .backup-review{margin:16px 0;padding:15px;border:1px solid var(--border);border-radius:12px;background:var(--pale)}
+.linux-client-download{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--pale)}
+.linux-client-download-copy{display:grid;gap:5px;min-width:0}
+.linux-client-download-copy>strong{font-size:12px}
+.linux-client-download-copy>p,.linux-client-download-copy>small{margin:0;color:var(--muted);font-size:10px;line-height:1.55}
+.linux-client-download-copy details{display:grid;gap:6px;font-size:10px;overflow-wrap:anywhere}
+.linux-client-download-copy details summary{cursor:pointer;font-weight:700}
+.linux-client-download-copy details code{overflow-wrap:anywhere;color:var(--ink)}
+.linux-client-download-button{white-space:nowrap}
 .backup-review-controls{display:grid;grid-template-columns:minmax(0,2fr) minmax(180px,1fr);gap:13px}
 .backup-review-controls label{display:grid;gap:7px;min-width:0;color:var(--ink);font-size:11px;font-weight:750}
 .backup-review-controls select,.backup-review-controls input{width:100%;max-width:100%;min-width:0;min-height:40px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--input);color:var(--ink);font:inherit;font-size:12px}
@@ -47,7 +55,7 @@
 .backup-review-result .small-muted{margin:7px 0;line-height:1.65}
 .backup-review-warnings{margin:8px 0 10px;padding-left:19px;font-size:11px;line-height:1.7;color:var(--ink)}
 .backup-review-warnings li{overflow-wrap:anywhere}
-@media(max-width:580px){.backup-review{padding:11px}.backup-review-controls{grid-template-columns:1fr}}
+@media(max-width:580px){.backup-review{padding:11px}.backup-review-controls{grid-template-columns:1fr}.linux-client-download{grid-template-columns:1fr}.linux-client-download-button{justify-self:start}}
 
 /* First-run wizard: keep long setup commands readable on small screens. */
 .setup-wizard{width:min(100%,620px)}.setup-wizard h2{font-size:20px;margin:20px 0 8px}.setup-wizard p,.remote-desktop-guide p{line-height:1.65;font-size:13px}.setup-wizard code,.remote-desktop-guide code{display:block;overflow-wrap:anywhere;white-space:pre-wrap;max-width:100%;font-size:12px;padding:10px 12px;margin:8px 0;border-radius:7px;background:var(--pale);color:var(--ink)}.setup-wizard .field-form input{min-width:0}.setup-wizard .btn{white-space:normal}.remote-desktop-guide{min-width:0}.remote-desktop-guide summary{cursor:pointer;font-weight:700}

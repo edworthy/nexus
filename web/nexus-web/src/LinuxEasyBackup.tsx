@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { UrBackupClientsReply, UrBackupStatus } from './api';
 import LinuxClientSetup from './LinuxClientSetup';
+import LinuxClientDownload from './LinuxClientDownload';
 import {linuxSetupCommand, linuxSetupReadiness, type LinuxFolderPreset} from './linuxEasyBackup';
 
 type Client = UrBackupClientsReply['clients'][number];
@@ -59,6 +60,7 @@ export default function LinuxEasyBackup({server,clients,client}:Props) {
       Start with one small test folder. UrBackup manages later backups once
       its server, client and schedule are ready.
     </p>
+    <LinuxClientDownload/>
     <p className="small-muted">
       <strong>Linux computer:</strong> {clientSummary}
       {' · '}<strong>Last backup:</strong> {backupSummary}
@@ -104,8 +106,8 @@ export default function LinuxEasyBackup({server,clients,client}:Props) {
       <p className="small-muted">A client authentication key is only for UrBackup Internet mode.
         Start the UrBackup server first, then open its web administration page and choose
         <strong> Status → Add new client → Internet client</strong>. UrBackup generates
-        the client name and key there; Nexus does not generate it. For another subnet on
-        your home network, try the server's <strong>Status → Add new client → Discover via
+        the client name and key there; Nexus does not generate it. For another subnet
+        or VPN, try the server's <strong>Status → Add new client → Discover via
         IP/hostname hint</strong> first.</p>
       <p className="small-muted">{serviceActive
         ? 'The UrBackup service and web port are reported reachable, but the key is only created when you add an Internet client in UrBackup.'

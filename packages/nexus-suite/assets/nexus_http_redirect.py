@@ -49,7 +49,7 @@ def make_server(module, policy, port, *, http_port=80):
         def reply(self, method):
             target = None
             try:
-                if (module.peer_allowed(policy, self.client_address[0]) and
+                if (module.management_peer_allowed(policy, self.client_address[0]) and
                         module.read_policy() == policy):
                     target = redirect_target(policy, port, self.headers.get("Host", ""), self.path, method, module.hostname_aliases())
             except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError):
@@ -80,7 +80,7 @@ def make_server(module, policy, port, *, http_port=80):
         slots = threading.BoundedSemaphore(MAX_CLIENTS)
 
         def verify_request(self, request, client_address):
-            return module.peer_allowed(policy, client_address[0])
+            return module.management_peer_allowed(policy, client_address[0])
 
         def process_request(self, request, client_address):
             if not self.slots.acquire(blocking=False):

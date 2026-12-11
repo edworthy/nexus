@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Create one real Debian package from audited Nexus component payloads.
 
-No nested DEBs or dpkg/apt commands in maintainer scripts; no credentials.
+Only the separately audited Linux Client DEB is nested as a download asset.
+No nested package is installed by maintainer scripts; no credentials.
 Only read/write files under the temporary build staging directory.
 """
 from __future__ import annotations
 import argparse
 from io import BytesIO
+import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -245,7 +247,7 @@ def read_versions(path: Path) -> dict[str, str]:
 
 
 def assemble(components: Path, staging: Path, repo: Path, versions: dict[str, str],
-             epoch: int) -> None:
+             epoch: int, linux_client: Path | None = None) -> None:
     version = versions["NEXUS_SUITE_VERSION"]
     if not re.fullmatch(r"[0-9][A-Za-z0-9.+~:-]+", version):
         raise ValueError("Bad Debian suite version")
@@ -270,6 +272,29 @@ def assemble(components: Path, staging: Path, repo: Path, versions: dict[str, st
             raise ValueError("Duplicate conffile ownership")
         conffiles |= new_conffiles
         component_versions[name] = value
+
+    if linux_client is None or not linux_client.is_file() or linux_client.is_symlink():
+        raise ValueError("Missing standalone Nexus Linux Client DEB")
+    client_version = versions.get("NEXUS_LINUX_CLIENT_VERSION", "")
+    if (field(linux_client, "Package") != "nexus-linux-client" or
+            field(linux_client, "Version") != client_version or
+            field(linux_client, "Architecture") != "all"):
+        raise ValueError("Unexpected Nexus Linux Client package identity")
+    client_bytes = linux_client.read_bytes()
+    if len(client_bytes) > 50 * 1024 * 1024:
+        raise ValueError("Nexus Linux Client download exceeds the package limit")
+    checksum_path = linux_client.with_name(linux_client.name + ".sha256")
+    if not checksum_path.is_file() or checksum_path.is_symlink():
+        raise ValueError("Missing standalone Nexus Linux Client checksum")
+    checksum = checksum_path.read_text(encoding="ascii")
+    digest = hashlib.sha256(client_bytes).hexdigest()
+    expected_checksum = f"{digest}  {linux_client.name}\n"
+    if checksum != expected_checksum:
+        raise ValueError("Nexus Linux Client checksum does not match its DEB")
+    download_dir = "usr/share/nexus-auth/downloads"
+    put(staging, f"{download_dir}/nexus-linux-client.deb", client_bytes)
+    put(staging, f"{download_dir}/nexus-linux-client.deb.sha256", checksum.encode("ascii"))
+    put(staging, f"{download_dir}/nexus-linux-client.version", (client_version + "\n").encode("ascii"))
 
     assets = repo / "packages/nexus-suite"
     policy = json.loads((assets / "assets/firefox-policies.json").read_text())
@@ -386,10 +411,11 @@ def main() -> None:
     ap.add_argument("--components", type=Path, required=True)
     ap.add_argument("--staging", type=Path, required=True)
     ap.add_argument("--repo", type=Path, required=True)
+    ap.add_argument("--linux-client", type=Path, required=True)
     args = ap.parse_args()
     values = read_versions(args.repo / "installer/packaging/versions.env")
     epoch = int(os.environ.get("SOURCE_DATE_EPOCH", values["NEXUS_BUILD_EPOCH"]))
-    assemble(args.components, args.staging, args.repo, values, epoch)
+    assemble(args.components, args.staging, args.repo, values, epoch, args.linux_client)
 
 
 if __name__ == "__main__":

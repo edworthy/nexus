@@ -7,6 +7,9 @@ export type Capability = { id: string; name: string; state: string; description:
 export type CapabilitiesReply = { api_version: string; data: Capability[] };
 export type UserRecord = { username: string; role: Role };
 export type ActivityRecord = { timestamp: number; action: string; actor: string; subject: string };
+export type LinuxClientPackageInfo = {api_version:'v1';source:'nexus_suite_bundled_linux_client';
+  package:'nexus-linux-client';version:string;sha256:string;download_url:string;checksum_url:string;
+  data_simulated:false};
 export type HostReading = { status: 'available' | 'unavailable' | 'warming_up'; usage_percent?: number | null; seconds?: number | null;
   total_bytes?: number | null; available_bytes?: number | null; used_bytes?: number | null;
   swap_total_bytes?: number | null; swap_used_bytes?: number | null; path?: string; logical_cores?: number | null };
@@ -275,6 +278,7 @@ export const api = {
   capabilities: () => request<CapabilitiesReply>('private/capabilities'),
   metrics: () => request<HostTelemetry>('private/metrics'),
   buildInfo: () => request<InstalledBuild>('private/build'),
+  linuxClientDownload: () => request<LinuxClientPackageInfo>('private/linux-client'),
   disks: () => request<DiskInventory>('private/disks'),
   backupTargets: () => request<BackupTargets>('private/backup/targets'),
   urbackupStatus: () => request<UrBackupStatus>('private/backup/urbackup'),

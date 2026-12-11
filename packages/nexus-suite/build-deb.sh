@@ -23,6 +23,13 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
 mkdir -p "$WORK/components" "$WORK/staging"
 
+# Publish the same standalone Linux Client DEB with every server release.
+# The Suite embeds it as a passive download; no maintainer script installs it.
+CLIENT_DEST="$ROOT/out/nexus-client"
+bash "$ROOT/packages/nexus-linux-client/build-deb.sh" "$CLIENT_DEST"
+CLIENT_DEB="$CLIENT_DEST/nexus-linux-client_${NEXUS_LINUX_CLIENT_VERSION}_all.deb"
+python3 "$ROOT/packages/nexus-linux-client/qa/verify_client.py" "$CLIENT_DEB"
+
 "$ROOT/services/nexus-recovery/packaging/build-deb.sh" "$WORK/components"
 "$ROOT/services/nexus-core/packaging/build-deb.sh" "$WORK/components"
 "$ROOT/services/nexus-helper/packaging/build-deb.sh" "$WORK/components"
@@ -33,7 +40,8 @@ NEXUS_WELCOME_DEVELOPMENT=1 \
 
 python3 "$ROOT/installer/qa/package_audit.py" "$WORK/components/"*.deb > "$WORK/components-audit.json"
 python3 "$ROOT/packages/nexus-suite/packaging/assemble.py" \
-  --components "$WORK/components" --staging "$WORK/staging" --repo "$ROOT"
+  --components "$WORK/components" --staging "$WORK/staging" --repo "$ROOT" \
+  --linux-client "$CLIENT_DEB"
 
 OUTPUT="$DEST/nexus-suite_${NEXUS_SUITE_VERSION}_all.deb"
 dpkg-deb --root-owner-group --build "$WORK/staging" "$OUTPUT" >/dev/null
@@ -42,5 +50,6 @@ python3 "$ROOT/packages/nexus-suite/qa/verify_suite.py" "$OUTPUT" \
   --components "$WORK/components-audit.json" \
   --output "$DEST/nexus-suite_${NEXUS_SUITE_VERSION}_all.deb.qa.json"
 printf 'Built: %s\n' "$OUTPUT"
+printf 'Bundled client download: %s\n' "$CLIENT_DEB"
 printf 'Next on clean Debian 13.8: sudo apt install ./%s\n' "nexus-suite_${NEXUS_SUITE_VERSION}_all.deb"
 printf 'Then, from local terminal: sudo nexus-suite-setup\n'

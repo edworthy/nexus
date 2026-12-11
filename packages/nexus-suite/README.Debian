@@ -16,9 +16,17 @@ Open on the same machine: https://127.0.0.1:8768/console/
 Debian Firefox ESR or Ubuntu Firefox is recommended, not a hard dependency. The Nexus Console desktop shortcut chooses either available Firefox. System-wide Firefox policy offers an editable homepage.
 The Nexus Glass Console desktop launcher is also included.
 
+The Linux backup setup includes a download for the matching Nexus Linux Client
+DEB and SHA-256 checksum. That GTK application runs on the Linux computer being
+protected; downloading it does not install it or start a backup. The HTTPS
+console can be reached through an approved private routed or VPN network when
+the VPN routes to the selected server address and its firewall allows TCP 8768.
+
 Core API: http://127.0.0.1:8767/
 Recovery status: http://127.0.0.1:8765/
-No public or LAN bind, SSH setup, disk format, SMART self-test or backup job.
+No public bind, SSH setup, disk format, SMART self-test or backup job. The
+private HTTPS listener accepts the selected LAN subnet plus trusted private
+routed/VPN source addresses; never forward it to the public Internet.
 
 The optional root helper (nexus-helper.service) and root SMART sampling timer
 (nexus-disk-probe.timer) are disabled; don't enable them without reviewing

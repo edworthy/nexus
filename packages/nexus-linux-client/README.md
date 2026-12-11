@@ -6,7 +6,7 @@ must already be installed and running. Nexus does not install UrBackup.
 
 ## Linux Client 0.1.0-9 — simpler LAN setup
 
-The first Connect page now explains that a same-LAN client is discovered automatically and does not need an authentication key. Internet-client pairing and the server-generated key form are hidden under an advanced section. The compact layout and viewport fixes from 0.1.0-8 and 0.1.0-7 remain.
+The first Connect page now explains that a same-LAN client is discovered automatically and does not need an authentication key. Internet-client pairing and the server-generated key form are hidden under an advanced section. For a VPN or another routed subnet, open the Nexus server address through the VPN; the server accepts private routed/VPN source addresses when its private HTTPS listener is enabled. UrBackup LAN discovery itself does not cross subnets, so use the server's IP/hostname hint for that mode. The compact layout and viewport fixes from 0.1.0-8 and 0.1.0-7 remain.
 
 Build and install the standalone endpoint package:
 

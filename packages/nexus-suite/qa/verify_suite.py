@@ -6,9 +6,11 @@ import hashlib
 from io import BytesIO
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tarfile
+import tempfile
 
 EXPECTED_MODULES = {
     "nexus-recovery", "nexus-core", "nexus-helper", "nexus-auth",
@@ -86,6 +88,9 @@ REQUIRED_FILES = {
     "usr/share/applications/nexus-console.desktop",
     "usr/share/nexus/welcome/index.html",
     "usr/share/doc/nexus-suite/component-versions.json",
+    "usr/share/nexus-auth/downloads/nexus-linux-client.deb",
+    "usr/share/nexus-auth/downloads/nexus-linux-client.deb.sha256",
+    "usr/share/nexus-auth/downloads/nexus-linux-client.version",
     "lib/systemd/system/nexus-recovery.service",
     "lib/systemd/system/nexus-core.service",
     "lib/systemd/system/nexus-auth.service",
@@ -112,6 +117,38 @@ def tar_members(raw: bytes) -> dict[str, tuple[tarfile.TarInfo, bytes | None]]:
             stream = archive.extractfile(item) if item.isfile() else None
             result[name] = (item, stream.read() if stream else None)
     return result
+
+
+def verify_embedded_client(data: dict[str, tuple[tarfile.TarInfo, bytes | None]]) -> dict:
+    """Verify the one nested DEB is a passive, checksum-matched client download."""
+    package_path = "usr/share/nexus-auth/downloads/nexus-linux-client.deb"
+    package = data[package_path][1]
+    version_raw = data["usr/share/nexus-auth/downloads/nexus-linux-client.version"][1]
+    checksum_raw = data["usr/share/nexus-auth/downloads/nexus-linux-client.deb.sha256"][1]
+    if not isinstance(package, bytes) or len(package) > 50 * 1024 * 1024:
+        raise ValueError("Invalid embedded Linux Client package size")
+    try:
+        version = version_raw.decode("ascii").strip()
+        checksum = checksum_raw.decode("ascii")
+    except (AttributeError, UnicodeError) as exc:
+        raise ValueError("Invalid embedded Linux Client metadata") from exc
+    if not re.fullmatch(r"[0-9A-Za-z.+~:-]{1,64}", version):
+        raise ValueError("Invalid embedded Linux Client version")
+    digest = hashlib.sha256(package).hexdigest()
+    expected = f"{digest}  nexus-linux-client_{version}_all.deb\n"
+    if checksum != expected:
+        raise ValueError("Embedded Linux Client checksum mismatch")
+    with tempfile.TemporaryDirectory(prefix="nexus-client-audit-") as temp:
+        embedded = Path(temp) / "nexus-linux-client.deb"
+        embedded.write_bytes(package)
+        if (output("dpkg-deb", "-f", str(embedded), "Package").decode().strip() != "nexus-linux-client" or
+                output("dpkg-deb", "-f", str(embedded), "Version").decode().strip() != version or
+                output("dpkg-deb", "-f", str(embedded), "Architecture").decode().strip() != "all"):
+            raise ValueError("Embedded Linux Client package identity mismatch")
+        client_control = tar_members(output("dpkg-deb", "--ctrl-tarfile", str(embedded)))
+        if any(name in client_control for name in ("preinst", "postinst", "prerm", "postrm")):
+            raise ValueError("Downloadable Linux Client must have no maintainer scripts")
+    return {"version": version, "sha256": digest}
 
 
 def inspect(package: Path, component_audit: dict | None = None) -> dict:
@@ -157,8 +194,10 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
     directory = data.get("etc/nexus-auth")
     if directory is None or not directory[0].isdir() or directory[0].uid != 0 or directory[0].gid != 0 or directory[0].mode & 0o777 != 0o755:
         raise ValueError("Unsafe Auth directory metadata")
-    if any(name.endswith(".deb") for name in data):
-        raise ValueError("No nested Debian packages allowed")
+    nested_packages = {name for name in data if name.endswith(".deb")}
+    if nested_packages != {"usr/share/nexus-auth/downloads/nexus-linux-client.deb"}:
+        raise ValueError("Only the audited Linux Client download may be nested")
+    embedded_client = verify_embedded_client(data)
     for name, (member, _) in data.items():
         if member.issym() or member.islnk() or member.isdev() or member.mode & 0o6000:
             raise ValueError("Unsafe member in suite: " + name)
@@ -294,6 +333,7 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
         "bytes": package.stat().st_size,
         "sha256": hashlib.sha256(package.read_bytes()).hexdigest(),
         "modules": versions,
+        "linux_client_download": embedded_client,
         "firefox_homepage": hp["URL"],
         "auto_services": ["nexus-core.service", "nexus-recovery.service", "nexus-auth.service", "nexus-setup.socket", "nexus-lan-recovery.timer"],
         "opt_in_services": ["nexus-helper.service", "nexus-disk-probe.timer", "nexus-rdp-lan.service", "gnome-remote-desktop.service"],
