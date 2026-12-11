@@ -4,6 +4,18 @@ Standalone GTK4 desktop endpoint package for Debian 13 / Ubuntu; it is **not**
 installed on the headless Nexus server. The official UrBackup Linux client
 must already be installed and running. Nexus does not install UrBackup.
 
+## Linux Client 0.1.0-9 — simpler LAN setup
+
+The first Connect page now explains that a same-LAN client is discovered automatically and does not need an authentication key. Internet-client pairing and the server-generated key form are hidden under an advanced section. The compact layout and viewport fixes from 0.1.0-8 and 0.1.0-7 remain.
+
+Build and install the standalone endpoint package:
+
+```bash
+cd ~/Git/nexus
+bash packages/nexus-linux-client/build-deb.sh "$PWD/out/nexus-client"
+sudo apt install ./out/nexus-client/nexus-linux-client_0.1.0-9_all.deb
+```
+
 ## Linux Client 0.1.0-7 — blank window layout regression fix
 
 The 0.1.0-6 GTK4 Classic Glass GUI can show only the *Backup setup*
@@ -42,17 +54,17 @@ regressions.
 ## Use the GUI
 
 1. Install the updated client package on the computer to protect:
-       sudo apt install ./nexus-linux-client_0.1.0-6_all.deb
+       sudo apt install ./nexus-linux-client_0.1.0-9_all.deb
 2. Start **Nexus Linux Client** from the applications menu.
-3. In the **UrBackup web administration** console on the Nexus server, choose
-   Status > Add new client > Internet client. Copy the exact client name
-   and generated authentication key. Use the Nexus server hostname or IPv4
-   and UrBackup's Internet-client TCP port **55415** (or a custom configured
-   Internet-client port). **55414 is the web interface port**, not pairing.
-4. Enter those fields in Nexus Linux Client. Confirm that you checked them,
-   then click **Connect this computer**. A local PolicyKit administrator
-   prompt authorises the single UrBackup setting change. The key is cleared
-   from the GUI input immediately.
+3. If both computers are on the same subnet, wait about a minute and
+   click **Refresh**. No client authentication key is needed for this route.
+4. Use **Advanced: Internet client pairing** only for a computer outside
+   the LAN. Start the UrBackup service first, then in its web administration
+   console choose **Status > Add new client > Internet client**. UrBackup
+   generates the client name and authentication key there. Enter those in
+   Nexus Linux Client with the server hostname/IP and Internet-client TCP
+   port **55415** (not web port **55414**), review the details, approve the
+   local PolicyKit prompt and connect. The key is cleared from the GUI input.
 5. Click **Refresh** and inspect UrBackup's reported connection status.
    A submitted configuration is not a confirmed connection, backup or restore.
 6. Choose a non-hidden subfolder of your home and approve its addition.
@@ -97,7 +109,7 @@ From the Nexus repository root:
 
     python3 -m unittest discover -s packages/nexus-linux-client/tests -v
     bash packages/nexus-linux-client/build-deb.sh out/nexus-client
-    python3 packages/nexus-linux-client/qa/verify_client.py out/nexus-client/nexus-linux-client_0.1.0-6_all.deb
+    python3 packages/nexus-linux-client/qa/verify_client.py out/nexus-client/nexus-linux-client_0.1.0-9_all.deb
 
 Headless tests require no root, UrBackup or GTK installation.
 Disposable Debian/Ubuntu desktop and actual connection tests remain required.

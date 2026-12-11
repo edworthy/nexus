@@ -13,10 +13,10 @@ type Props = {
 
 const descriptions = {
   server_unavailable: 'UrBackup service has not been confirmed running on Nexus. Check the service and backup destination on your server.',
-  read_status: 'Read the client list above with a one-time UrBackup status account. No Linux computer has been verified.',
-  select_client: 'Choose the Linux computer you administer from the observed client list. Nexus cannot identify its operating system automatically.',
-  client_offline: 'The selected computer is reported offline. Fix LAN discovery before attempting backups.',
-  connected_unverified: 'UrBackup reports the selected client online. The first backup and automatic schedule remain unverified.',
+  read_status: 'Read a fresh client list from the running UrBackup server.',
+  select_client: 'Select the Linux computer from the observed client list.',
+  client_offline: 'The selected computer is reported offline. Check LAN discovery and the client service.',
+  connected_unverified: 'UrBackup reports the selected computer online. The first backup and schedule are still unverified.',
   backup_reported: 'UrBackup reports a file-backup timestamp. Check history and restore a disposable file before relying on it.',
 };
 
@@ -37,6 +37,11 @@ export default function LinuxEasyBackup({server,clients,client}:Props) {
     fileBackupEpoch:client?.last_file_backup_epoch??null,
   });
   const setupCommand = linuxSetupCommand(preset);
+  const clientSummary = !snapshotFresh ? 'Not confirmed' :
+    client?.online===true ? 'Online (reported)' :
+    client ? 'Offline (reported)' : 'Not selected';
+  const backupSummary = snapshotFresh&&client?.last_file_backup_epoch
+    ? 'Timestamp reported' : 'Not confirmed';
 
   async function copyCommand() {
     setCopyState('idle');
@@ -49,63 +54,69 @@ export default function LinuxEasyBackup({server,clients,client}:Props) {
   }
 
   return <section aria-label="Easy Linux backup setup" className="content-stack">
-    <h4>Easy Linux backup setup</h4>
+    <h4>Linux backup setup</h4>
     <p className="small-muted">
-      Set up once, then let UrBackup handle recurring backups. Nexus doesn't
-      install software on your Linux PC or silently change its folders,
-      permissions or schedule. Start with one small test directory.
+      Start with one small test folder. UrBackup manages later backups once
+      its server, client and schedule are ready.
     </p>
-    <div className="settings-grid" aria-label="Linux backup setup progress">
-      <div><small>1 · Client folder</small><strong>Configure once on Linux</strong></div>
-      <div><small>2 · Server connection</small><strong>{snapshotFresh&&client?.online===true?'Online (reported)':'Not confirmed'}</strong></div>
-      <div><small>3 · Automatic backups</small><strong>Server-managed · not verified</strong></div>
-      <div><small>Last backup</small><strong>{snapshotFresh&&client?.last_file_backup_epoch
-        ? 'Provider timestamp available':'Not confirmed'}</strong></div>
+    <p className="small-muted">
+      <strong>Linux computer:</strong> {clientSummary}
+      {' · '}<strong>Last backup:</strong> {backupSummary}
+    </p>
+    <div className="notice" role="status" aria-live="polite">
+      <div><strong>Next step:</strong> {descriptions[state]}</div>
     </div>
-    <p role="status"><strong>Next step:</strong> {descriptions[state]}</p>
-    <label htmlFor="linux-easy-folder">What would you like to protect?</label>
-    <select id="linux-easy-folder" value={preset}
-      onChange={event=>{
-        const next=event.target.value;
-        if(next==='test'||next==='documents'||next==='pictures'){
-          setPreset(next);setCopyState('idle');
-        }
-      }}>
-      <option value="test">Test folder (recommended first)</option>
-      <option value="documents">My Documents folder</option>
-      <option value="pictures">My Pictures folder</option>
-    </select>
-    <p className="small-muted">On the Linux computer, use this <strong>one-time</strong>
-      command. The client asks for your administrator password only to change
-      its backup-folder list. If <code>urbackupclientctl list-backupdirs</code>
-      already lists your chosen folder, skip this step.</p>
-    <pre><code>{setupCommand}</code></pre>
-    <button type="button" className="btn btn-secondary"
-      onClick={()=>void copyCommand()}>Copy one-time setup command</button>
-    {copyState==='copied'&&<p role="status">Command copied. Paste it into a terminal on your Linux computer and review the sudo prompt.</p>}
-    {copyState==='failed'&&<p role="alert">Clipboard unavailable. Select and copy the visible command manually.</p>}
-    <div className="notice" aria-label="Linux client discovery help">
+    <div className="notice" aria-label="Key-free local network setup">
       <div>
-        <strong>Client says <code>servers: []</code>?</strong>
-        <p>That means no backup server is currently reported by the client.
-          The Internet mode field <code>no_server</code> alone does not prove
-          LAN failure. First check that the UrBackup server is running and
-          both machines can communicate on a trusted LAN.</p>
-        <p>If the server is on another subnet or VLAN, open the UrBackup
-          server's own <strong>Status → Add new client →
-          Discover via IP/hostname hint</strong> and enter the Linux
-          client's private LAN address. Check local firewalls for
-          server-to-client UDP 35622 and TCP 35621/35623; do not expose
-          these ports publicly. Re-read client status after discovery.</p>
+        <strong>Same subnet? No client authentication key is needed.</strong>
+        <p>UrBackup discovers a running client automatically. Start the UrBackup
+          service on Nexus, keep both computers on the same subnet, wait
+          about a minute, then refresh the client list.</p>
       </div>
     </div>
-    <p className="small-muted">Once connected and the server has a real backup
-      destination, UrBackup normally starts scheduled file backups using
-      its configured policy. Nexus has not checked that policy or repository.
-      You can run one explicitly authorised first backup below; regular
-      backups do not require repeatedly pressing Start.</p>
+    <p className="small-muted">Recommended first folder: a disposable test folder.
+      Run this one-time command on the Linux computer. Review the administrator
+      password prompt; skip the command if the folder is already listed.</p>
+    <pre><code>{setupCommand}</code></pre>
+    <button type="button" className="btn btn-secondary"
+      onClick={()=>void copyCommand()}>Copy {preset==='test'?'test-folder':'folder'} command</button>
+    {copyState==='copied'&&<p role="status">Command copied. Paste it into a terminal on your Linux computer and review the sudo prompt.</p>}
+    {copyState==='failed'&&<p role="alert">Clipboard unavailable. Select and copy the visible command manually.</p>}
     <details>
-      <summary>Advanced Linux setup and recovery instructions</summary>
+      <summary>Use a different folder</summary>
+      <label htmlFor="linux-easy-folder">Folder to protect</label>
+      <select id="linux-easy-folder" value={preset}
+        onChange={event=>{
+          const next=event.target.value;
+          if(next==='test'||next==='documents'||next==='pictures'){
+            setPreset(next);setCopyState('idle');
+          }
+        }}>
+        <option value="test">Disposable test folder (recommended first)</option>
+        <option value="documents">My Documents folder</option>
+        <option value="pictures">My Pictures folder</option>
+      </select>
+      <p className="small-muted">The command above updates when you choose a different folder.
+        Only choose Documents or Pictures after the disposable test has worked.</p>
+    </details>
+    <details>
+      <summary>Need an Internet-client key or cannot find the computer?</summary>
+      <p className="small-muted">A client authentication key is only for UrBackup Internet mode.
+        Start the UrBackup server first, then open its web administration page and choose
+        <strong> Status → Add new client → Internet client</strong>. UrBackup generates
+        the client name and key there; Nexus does not generate it. For another subnet on
+        your home network, try the server's <strong>Status → Add new client → Discover via
+        IP/hostname hint</strong> first.</p>
+      <p className="small-muted">{serviceActive
+        ? 'The UrBackup service and web port are reported reachable, but the key is only created when you add an Internet client in UrBackup.'
+        : 'The current server observation does not confirm that UrBackup is running. Start or repair the service before expecting its Internet-client key screen to work.'}</p>
+      <p className="small-muted">If a client reports <code>servers: []</code>, check that
+        the server is running and both computers can communicate on a trusted LAN.
+        For Internet mode, use the configured client port (default TCP <code>55415</code>).
+        Never expose discovery ports publicly.</p>
+    </details>
+    <details>
+      <summary>Advanced Linux setup and restore checks</summary>
       <LinuxClientSetup/>
     </details>
   </section>;

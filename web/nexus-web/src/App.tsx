@@ -285,8 +285,8 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
     {owner?<div className="backup-review">
       <section aria-label="Add computer to Nexus" className="content-stack">
         <h3>Add computer</h3>
-        <p className="small-muted">Install UrBackup and Nexus Linux Client on the computer you want to protect. On the same trusted LAN, UrBackup automatically discovers running clients through its own UDP broadcasts. Finding a computer may take around a minute.</p>
-        <p className="small-muted">Use a dedicated UrBackup status-only account below. <strong>Find computers automatically</strong> checks the server's observed client list for about 65 seconds, with one-time credentials held in memory only for that search. It does not scan arbitrary IP addresses or approve a server automatically.</p>
+        <p className="small-muted">Install the official UrBackup client on the computer you want to protect. On the same subnet it is discovered automatically; the Linux client does not need an authentication key. The optional Nexus Linux Client helps you approve a local folder.</p>
+        <p className="small-muted">The one-time status account below is separate from the client authentication key and is held in memory for the request only. <strong>Find computers automatically</strong> checks UrBackup for about 65 seconds; it does not scan arbitrary IP addresses or approve a server automatically.</p>
       </section>
       <h3>Find computers on this network</h3>
       <form className="field-form narrow-form" onSubmit={e=>void loadClients(e)}>
@@ -324,14 +324,18 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
           Linux backups
         </button>
       </div>
-      <BackupPolicyWizard key={`backup-policy-${clientPlatform}`}
-        client={clientStatus?.clients.find(c=>String(c.id)===selectedClientId)??null}
-        platform={clientPlatform} server={report} csrf={csrf}
-        observedEpoch={clientStatus?.observed_epoch??null}/>
-      <BackupManagementPanel key={`backup-management-${clientPlatform}`}
-        client={clientStatus?.clients.find(c=>String(c.id)===selectedClientId)??null}
-        platform={clientPlatform} server={report} csrf={csrf}
-        observedEpoch={clientStatus?.observed_epoch??null}/>
+      <details className="backup-review">
+        <summary>Advanced: schedules, exclusions and retention</summary>
+        <p className="small-muted">The simple path is: connect one computer, add a test folder and confirm a first file backup. Set a recurring schedule or adjust exclusions and retention here afterward.</p>
+        <BackupPolicyWizard key={`backup-policy-${clientPlatform}`}
+          client={clientStatus?.clients.find(c=>String(c.id)===selectedClientId)??null}
+          platform={clientPlatform} server={report} csrf={csrf}
+          observedEpoch={clientStatus?.observed_epoch??null}/>
+        <BackupManagementPanel key={`backup-management-${clientPlatform}`}
+          client={clientStatus?.clients.find(c=>String(c.id)===selectedClientId)??null}
+          platform={clientPlatform} server={report} csrf={csrf}
+          observedEpoch={clientStatus?.observed_epoch??null}/>
+      </details>
       <WindowsFirstBackup key={`first-backup-${clientPlatform}`} platform={clientPlatform}
         clients={clientStatus} server={report} csrf={csrf}
         selectedClientId={selectedClientId} onSelectClient={setSelectedClientId}/>

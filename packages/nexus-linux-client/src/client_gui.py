@@ -50,7 +50,7 @@ def label(text: str, *, muted: bool = False, selectable: bool = False) -> Gtk.La
 
 
 def glass_card(parent: Gtk.Box, *, status: bool = False) -> Gtk.Box:
-    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
     card.add_css_class("nexus-card")
     if status:
         card.add_css_class("nexus-status-card")
@@ -102,7 +102,7 @@ class ClientWindow(Gtk.ApplicationWindow):
         hero.append(version)
         root.append(hero)
         root.append(scroller)
-        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=15)
         content.set_hexpand(True)
         content.set_halign(Gtk.Align.FILL)
         content.add_css_class("nexus-content")
@@ -146,11 +146,11 @@ class ClientWindow(Gtk.ApplicationWindow):
         content.append(switcher)
         content.append(self.sections)
 
-        connect_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        connect_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         connect_page.add_css_class("nexus-page")
-        folders_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        folders_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         folders_page.add_css_class("nexus-page")
-        companion_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        companion_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         companion_page.add_css_class("nexus-page")
         self.sections.add_titled(connect_page, "connect", "1 · Connect")
         self.sections.add_titled(folders_page, "folders", "2 · Folders")
@@ -159,11 +159,30 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.sections.connect("notify::visible-child-name",
             lambda *_: scroller.get_vadjustment().set_value(0))
 
-        pair_card = glass_card(connect_page)
-        pair_head = label("1 · Connect to the Nexus backup server")
+        lan_card = glass_card(connect_page, status=True)
+        lan_head = label("Same subnet? No client key needed.")
+        lan_head.add_css_class("title-3")
+        lan_card.append(lan_head)
+        lan_card.append(label(
+            "If this computer and Nexus are on the same subnet with UrBackup discovery enabled, UrBackup "
+            "discovers the client automatically. Check that the server is running, "
+            "wait about a minute, then click Refresh.", muted=True))
+
+        pair_expander = Gtk.Expander(label="Advanced: Internet client pairing")
+        pair_expander.set_expanded(False)
+        pair_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        pair_expander.set_child(pair_body)
+        connect_page.append(pair_expander)
+
+        pair_card = glass_card(pair_body)
+        pair_head = label("Pair a computer outside the local network")
         pair_head.add_css_class("title-3")
         pair_card.append(pair_head)
-        pair_card.append(label("On your Nexus server, open UrBackup → Status → Add new client → Internet client. Copy its client name and authentication key. This uses UrBackup TCP port 55415, not the web console port 55414.", muted=True))
+        pair_card.append(label(
+            "Use this only for UrBackup Internet mode. The key is generated on "
+            "the server, not in Nexus: open the UrBackup web admin page and choose "
+            "Status → Add new client → Internet client. The server service must "
+            "be running first. Same subnet? Leave this section closed.", muted=True))
         pair_card.append(label("Nexus server hostname or IPv4 address"))
         self.pair_host = Gtk.Entry(placeholder_text="backup.home or 192.168.100.10")
         pair_card.append(self.pair_host)
@@ -171,7 +190,7 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.pair_port = Gtk.Entry(text="55415")
         pair_card.append(self.pair_port)
         pair_card.append(label("Client name assigned on the server"))
-        self.pair_name = Gtk.Entry(placeholder_text="Copy from the UrBackup server")
+        self.pair_name = Gtk.Entry(placeholder_text="Copy from UrBackup")
         pair_card.append(self.pair_name)
         pair_card.append(label("Server-generated UrBackup client authentication key"))
         self.pair_key = Gtk.PasswordEntry()
@@ -179,7 +198,7 @@ class ClientWindow(Gtk.ApplicationWindow):
         pair_card.append(self.pair_key)
         for entry in (self.pair_host, self.pair_port, self.pair_name, self.pair_key):
             entry.connect("changed", self._pair_changed)
-        self.pair_consent = Gtk.CheckButton(label="I verified the server address and client credentials in the Nexus UrBackup admin screen and approve this local pairing change.")
+        self.pair_consent = Gtk.CheckButton(label="I verified the server address and client credentials in the UrBackup admin screen and approve this local pairing change.")
         self.pair_consent.connect("toggled", self._sync_pair_buttons)
         pair_card.append(self.pair_consent)
         self.pair_button = Gtk.Button(label="Connect this computer")
@@ -187,7 +206,9 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.pair_button.set_halign(Gtk.Align.START)
         self.pair_button.connect("clicked", self.pair_server)
         pair_card.append(self.pair_button)
-        self.pair_result = label("Connection will be checked using the installed UrBackup client. A saved setting alone is not a confirmed connection.", muted=True)
+        self.pair_result = label(
+            "The connection is checked using the installed UrBackup client. "
+            "Saving a setting alone does not confirm a connection.", muted=True)
         pair_card.append(self.pair_result)
 
         folders_card = glass_card(folders_page)
@@ -417,9 +438,9 @@ class ClientWindow(Gtk.ApplicationWindow):
             if snapshot.connected_reported and snapshot.reported_servers == 0:
                 message = "UrBackup reports Internet connectivity but an empty server list. Verify the client is online in the server console; backups are not confirmed."
             elif snapshot.reported_servers == 0 and snapshot.internet_status == "connecting_failed":
-                message = "An Internet connection was attempted but failed. Check server DNS, TCP port 55415, firewall and client auth key. Existing configuration is not overwritten here."
+                message = "UrBackup Internet mode failed to connect. If you are setting up a remote client, check the server name, TCP port 55415, firewall and generated key in Advanced pairing. Existing configuration is not overwritten here."
             elif snapshot.reported_servers == 0 and snapshot.internet_status in ("no_server", "wait_local"):
-                message = "No UrBackup servers reported (servers: []). Use the pairing step below."
+                message = "No server reported yet. On the same subnet with UrBackup discovery enabled, UrBackup should discover this computer automatically without a key. Check the server service, wait about a minute and Refresh. Use Advanced pairing only for Internet mode."
             elif snapshot.reported_servers == 0:
                 message = f"No servers listed, connection state {snapshot.internet_status or 'unknown'}. Wait for client startup or inspect its settings before pairing."
             elif snapshot.connected_reported and snapshot.internet_status == "connected":

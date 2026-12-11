@@ -79,6 +79,43 @@ export default function WindowsFirstBackup({ clients, server, csrf, selectedClie
     } finally {setRequesting(false);}
   }
 
+  const startPanel = (
+      <div className="backup-review">
+        <h4>{isLinux?'Start your first Linux file backup':'Request one full file backup'}</h4>
+        <p className="small-muted">Only for a test computer you own or administer. Use a dedicated UrBackup account with <code>status</code> and <code>start_backup</code> permissions. UrBackup grants start_backup at server scope, so keep this account restricted and do not save its password.</p>
+        {isLinux && <label>
+          <input type="checkbox" checked={linuxMachineConfirmed}
+            disabled={!chosen || chosen.online !== true}
+            onChange={event=>setLinuxMachineConfirmed(event.target.checked)}/>
+          I confirm this is my Linux machine and authorise one full file-backup request.
+        </label>}
+        <form onSubmit={event=>void submitStart(event)} aria-label={'Confirmed '+platformLabel+' file backup start'}>
+          <label htmlFor="urbackup-start-user">UrBackup backup-start account</label>
+          <input id="urbackup-start-user" required autoComplete="off" maxLength={64}
+            value={startUsername} onChange={event=>setStartUsername(event.target.value)}/>
+          <label htmlFor="urbackup-start-password">Backup-start password (one-time)</label>
+          <input id="urbackup-start-password" type="password" required autoComplete="off"
+            value={startPassword} onChange={event=>setStartPassword(event.target.value)}/>
+          {!isLinux && <>
+            <label htmlFor="urbackup-start-confirm">Type {startConfirmation} to confirm</label>
+            <input id="urbackup-start-confirm" required autoComplete="off"
+              value={confirmation} onChange={event=>setConfirmation(event.target.value)}/>
+          </>}
+          <button type="submit" className="btn btn-primary" disabled={!canStart}>
+            {requesting?'Sending request…':isLinux?'Start first Linux backup':'Request full file backup'}
+          </button>
+        </form>
+        {startResult && <p role="status">{startResult.request_state==='accepted_unverified'
+          ? 'UrBackup accepted the full-file backup request. Completion and restore remain unverified. Read client status again to check progress.'
+          : startResult.request_state==='outcome_unknown'
+            ? 'The provider response was uncertain. The request may have started; inspect UrBackup before retrying.'
+            : 'UrBackup rejected the start request. No successful backup is claimed.'}</p>}
+        {startError && <p role="alert">{startError}</p>}
+        {attempted && <p className="small-muted">For another attempt, refresh the one-time client list above. Nexus also limits repeat requests on the server.</p>}
+        <p className="small-muted">A request is not proof of a completed backup. Restore a disposable file to a different folder and compare contents before accepting the workflow. Subsequent backups are scheduled by UrBackup if configured and connected, not by repeatedly pressing Start here.</p>
+      </div>
+  );
+
   return <section className="content-stack" aria-label={platformLabel+' first file backup'}>
     <h3>{platformLabel} first file backup</h3>
     <p className="small-muted">A guided first test for one {platformLabel} computer. Nexus reads UrBackup status and can request one explicitly authorised full file backup; it does not install clients, access backup data or claim a successful restore.</p>
@@ -107,40 +144,12 @@ export default function WindowsFirstBackup({ clients, server, csrf, selectedClie
           <p className="small-muted">Last reported file backup: {new Date(observation.lastFileBackupEpoch * 1000).toLocaleString('en-GB')}</p>}
       </div>
     </div>
-    <div className="backup-review">
-      <h4>{isLinux?'Start your first Linux file backup':'Request one full file backup'}</h4>
-      <p className="small-muted">Only for a test computer you own or administer. Use a dedicated UrBackup account with <code>status</code> and <code>start_backup</code> permissions. UrBackup grants start_backup at server scope, so keep this account restricted and do not save its password.</p>
-      {isLinux && <label>
-        <input type="checkbox" checked={linuxMachineConfirmed}
-          disabled={!chosen || chosen.online !== true}
-          onChange={event=>setLinuxMachineConfirmed(event.target.checked)}/>
-        I confirm this is my Linux machine and authorise one full file-backup request.
-      </label>}
-      <form onSubmit={event=>void submitStart(event)} aria-label={'Confirmed '+platformLabel+' file backup start'}>
-        <label htmlFor="urbackup-start-user">UrBackup backup-start account</label>
-        <input id="urbackup-start-user" required autoComplete="off" maxLength={64}
-          value={startUsername} onChange={event=>setStartUsername(event.target.value)}/>
-        <label htmlFor="urbackup-start-password">Backup-start password (one-time)</label>
-        <input id="urbackup-start-password" type="password" required autoComplete="off"
-          value={startPassword} onChange={event=>setStartPassword(event.target.value)}/>
-        {!isLinux && <>
-          <label htmlFor="urbackup-start-confirm">Type {startConfirmation} to confirm</label>
-          <input id="urbackup-start-confirm" required autoComplete="off"
-            value={confirmation} onChange={event=>setConfirmation(event.target.value)}/>
-        </>}
-        <button type="submit" className="btn btn-primary" disabled={!canStart}>
-          {requesting?'Sending request…':isLinux?'Start first Linux backup':'Request full file backup'}
-        </button>
-      </form>
-      {startResult && <p role="status">{startResult.request_state==='accepted_unverified'
-        ? 'UrBackup accepted the full-file backup request. Completion and restore remain unverified. Read client status again to check progress.'
-        : startResult.request_state==='outcome_unknown'
-          ? 'The provider response was uncertain. The request may have started; inspect UrBackup before retrying.'
-          : 'UrBackup rejected the start request. No successful backup is claimed.'}</p>}
-      {startError && <p role="alert">{startError}</p>}
-      {attempted && <p className="small-muted">For another attempt, refresh the one-time client list above. Nexus also limits repeat requests on the server.</p>}
-      <p className="small-muted">A request is not proof of a completed backup. Restore a disposable file to a different folder and compare contents before accepting the workflow. Subsequent backups are scheduled by UrBackup if configured and connected, not by repeatedly pressing Start here.</p>
-    </div>
+    {isLinux
+      ? <details>
+          <summary>Optional: request one full Linux file backup</summary>
+          {startPanel}
+        </details>
+      : startPanel}
     {isLinux ?
       <details className="backup-review">
         <summary>Advanced: backup progress, history, errors and restore checks</summary>
