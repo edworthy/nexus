@@ -1441,6 +1441,7 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=(),
                                               'music-install', 'music-enable', 'music-disable', 'music-restart',
                                               'music-library-set', 'music-rescan',
                                               'music-sharing-enable', 'music-sharing-disable',
+                                              'smb-enable', 'smb-disable',
                                               'cloudflare-hostname', 'cloudflare-disable', 'finish'}:
                     return self.respond(400, {'error': 'invalid_action'})
                 if payload['action'] not in {'network-review', 'backup-review', 'finish'}:

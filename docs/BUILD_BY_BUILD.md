@@ -184,9 +184,13 @@ Get a usable Debian installation with secure Core, local administration, real te
 
 **Depends on:** B006,B010 · **Tracking:** [#8](https://github.com/edworthy/nexus/issues/8) · **Status:** In progress (experimental source implementation)
 
-**Deliver:** Select an already-mounted data target, bootstrap Samba with a limited-share ACL, and define a backup repository outside active OS data. Alpha3-33 adds a copy-only local command to discard an inactive preview and fixes the Web package's Auth dependency version; independent-disk, service and Windows/Linux acceptance remain open.
+**Deliver:** Select an already-mounted data target, bootstrap Samba with a limited-share ACL, and define a backup repository outside active OS data. Alpha3-30–35 add observed-target planning, offline preview staging/status/cleanup and readiness. Alpha3-71 adds owner-confirmed console start/stop for a share that was prepared locally. The fixed setup broker requires current-password reauthentication and a typed confirmation; the controller repeats disk, account, ACL, config and private-listener checks. Account creation and ACL changes remain local-admin operations. Independent-disk, service coexistence, and Windows/Linux access/restore acceptance remain open.
 
 **Pass gate:** Windows/Linux access checks pass; no silent formatter; permission and capacity failures are actionable.
+
+#### Alpha3-71 — owner-controlled SMB lifecycle
+
+**Source implemented, live SMB acceptance pending.** Shared Folders now reads a root-validated, path-free share summary for the owner and provides **Enable SMB sharing** only when a local share definition is present. The owner must re-enter the current password and type the exact confirmation phrase. Enable reruns the existing CLI's mounted-storage identity, dedicated-account, ACL, Samba configuration, RFC1918 binding and listener checks; disable stops and disables only the Nexus SMB service and its guard. The browser cannot create accounts, change ACLs, edit share definitions or change firewall rules. Real Debian install, Windows/Linux access, guest denial, read/write boundaries, reboot, disk removal and restore tests remain required before the share can be treated as usable for backups.
 
 ### 0.2 Protection
 

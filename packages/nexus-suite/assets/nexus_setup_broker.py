@@ -40,6 +40,7 @@ ACTIONS = {"hostname": {"name"}, "network-review": {"interface", "mode"},
            "music-install": set(), "music-enable": set(), "music-disable": set(),
            "music-restart": set(), "music-library-set": {"path"}, "music-rescan": set(),
            "music-sharing-enable": {"address", "name"}, "music-sharing-disable": set(),
+           "smb-enable": set(), "smb-disable": set(),
            "cloudflare-disable": set(), "finish": set()}
 ACTION_CONFIRMATIONS = {
     "docker-install": "INSTALL AND ENABLE DOCKER ENGINE",
@@ -57,6 +58,8 @@ ACTION_CONFIRMATIONS = {
     "music-rescan": "RESCAN OWNTONE MUSIC LIBRARY",
     "music-sharing-enable": "ENABLE DAAP AND BONJOUR SHARING",
     "music-sharing-disable": "DISABLE DAAP AND BONJOUR SHARING",
+    "smb-enable": "ENABLE NEXUS SMB ON PRIVATE LAN",
+    "smb-disable": "DISABLE NEXUS SMB",
 }
 SMART = "nexus-disk-probe.timer"
 
@@ -336,6 +339,45 @@ def observe_music():
                 "note": "OwnTone status adapter is unavailable; no music-server state is inferred."}
 
 
+def observe_smb():
+    """Return root-validated SMB state without paths, usernames or credentials."""
+    fallback = {"available": False, "source": "nexus_smb_runtime",
+                "data_simulated": False, "status": "unavailable", "active": None,
+                "configured": None, "shares": [], "network_exposure": "unverified",
+                "filesystem_access_verified": False, "backup_restore_verified": False,
+                "note": "SMB management status is unavailable; no access is inferred."}
+    try:
+        report = json.loads(command("/usr/bin/nexus-smbctl", "status", timeout=8))
+        if (not isinstance(report, dict) or report.get("status") not in
+                {"active", "inactive", "unverified"}):
+            raise Refused("invalid_smb_status")
+        if report["status"] == "unverified":
+            if report.get("active") is not None or report.get("configured") is not None:
+                raise Refused("invalid_smb_status")
+            active = configured = None
+            shares = []
+            exposure = "unverified"
+        else:
+            active, configured = report.get("active"), report.get("configured")
+            shares = report.get("shares")
+            exposure = report.get("network_exposure")
+            if (type(active) is not bool or type(configured) is not bool or
+                    active != (report["status"] == "active") or
+                    not isinstance(shares, list) or len(shares) > 16 or
+                    any(not isinstance(name, str) or
+                        not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{2,31}", name)
+                        for name in shares) or
+                    exposure != ("configured_private_bind" if active else "none")):
+                raise Refused("invalid_smb_status")
+        return {"available": True, "source": "nexus_smb_runtime", "data_simulated": False,
+                "status": report["status"], "active": active, "configured": configured,
+                "shares": shares, "network_exposure": exposure,
+                "filesystem_access_verified": False, "backup_restore_verified": False,
+                "note": "Share configuration is locally managed. Client access and backup restore are not verified."}
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return fallback
+
+
 def validate_request(raw):
     if not isinstance(raw, dict) or set(raw) != {"action", "arguments", "confirm"}:
         raise Refused("invalid_request")
@@ -552,6 +594,18 @@ def perform(action, args):
                ACTION_CONFIRMATIONS[action], timeout=240)
     elif action == "music-sharing-disable":
         mutate("/usr/bin/nexus-music", "sharing-disable", ACTION_CONFIRMATIONS[action], timeout=240)
+    elif action == "smb-enable":
+        mutate("/usr/bin/nexus-smbctl", "activate", "--confirm",
+               ACTION_CONFIRMATIONS[action], timeout=180)
+        status = observe_smb()
+        if status["available"] is not True or status["active"] is not True:
+            raise Refused("smb_activation_not_verified")
+    elif action == "smb-disable":
+        mutate("/usr/bin/nexus-smbctl", "disable", "--confirm",
+               ACTION_CONFIRMATIONS[action], timeout=90)
+        unit = system_state("nexus-smb.service")
+        if unit["active"] != "inactive" or unit["enabled"] not in ("disabled", "masked"):
+            raise Refused("smb_shutdown_not_verified")
     elif action == "cloudflare-hostname":
         previous = read_cloudflare_config()
         data = {"hostname": args["hostname"], "access_required": True}
@@ -614,7 +668,8 @@ class Controller:
                 "smart": {"tools_installed": Path("/usr/sbin/smartctl").is_file(),
                           "timer": system_state(SMART)},
                 "cloudflare": observe_cloudflare(),
-                "applications": {**observe_containers(), "music": observe_music()},
+                "applications": {**observe_containers(), "music": observe_music(),
+                                 "smb": observe_smb()},
                 "storage_approved": False, "client_login_verified": False}
 
     def submit(self, action, args):

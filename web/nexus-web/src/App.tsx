@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   api, ApiError, confidence, capabilityLabel,
-  type ActivityRecord, type Capability, type Me, type UserRecord, type HostTelemetry, type NetworkLive, type NetworkHistory, type DiskInventory, type BackupTargets, type SmbServiceStatus, type InstalledBuild, type UrBackupStatus, type UrBackupClientsReply, type SetupAction, type SetupJob, type SetupStatus
+  type ActivityRecord, type Capability, type Me, type UserRecord, type HostTelemetry, type NetworkLive, type NetworkHistory, type DiskInventory, type BackupTargets, type SmbServiceStatus, type SmbManagementStatus, type InstalledBuild, type UrBackupStatus, type UrBackupClientsReply, type SetupAction, type SetupJob, type SetupStatus
 } from './api';
 import { reviewObservedTarget } from './backupReview';
 import ServerSetup from './ServerSetup';
@@ -1037,7 +1037,7 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError,owner}
 }
 
 function shellQuote(value:string):string { return "'"+value.replaceAll("'","'\\''")+"'"; }
-function SharedFoldersPage({smb,error,targets,targetsError,onOpenStorage}:{smb:SmbServiceStatus|null;error:string|null;targets:BackupTargets|null;targetsError:string|null;onOpenStorage:()=>void}) {
+function SharedFoldersPage({smb,error,targets,targetsError,onOpenStorage,owner,csrf}:{smb:SmbServiceStatus|null;error:string|null;targets:BackupTargets|null;targetsError:string|null;onOpenStorage:()=>void;owner:boolean;csrf:string}) {
   const [selectedMount,setSelectedMount]=useState('');
   const [share,setShare]=useState('PrivateBackups');
   const [username,setUsername]=useState('backupuser');
@@ -1048,6 +1048,29 @@ function SharedFoldersPage({smb,error,targets,targetsError,onOpenStorage}:{smb:S
   const [stageCopyMessage,setStageCopyMessage]=useState('');
   const [discardCommand,setDiscardCommand]=useState('');
   const [discardCopyMessage,setDiscardCopyMessage]=useState('');
+  const [management,setManagement]=useState<SmbManagementStatus|null>(null);
+  const [managementError,setManagementError]=useState<string|null>(null);
+  const [managementJob,setManagementJob]=useState<SetupJob|null>(null);
+  const [managementAction,setManagementAction]=useState<Extract<SetupAction,'smb-enable'|'smb-disable'>|null>(null);
+  const [managementPhrase,setManagementPhrase]=useState('');
+  const [ownerPassword,setOwnerPassword]=useState('');
+  const [managementSaving,setManagementSaving]=useState(false);
+  const [managementNotice,setManagementNotice]=useState('');
+  const loadManagement=useCallback(async()=>{
+    if(!owner){setManagement(null);setManagementJob(null);return;}
+    try{
+      const report=await api.setupStatus();
+      const next=report.applications?.smb;
+      if(next?.source!=='nexus_smb_runtime'||next.data_simulated!==false)throw new Error('invalid_smb_status');
+      setManagement(next);setManagementJob(report.progress?.job??null);setManagementError(null);
+    }catch(e){setManagement(null);setManagementError(e instanceof ApiError?`SMB management status unavailable (${e.code}).`:'SMB management status unavailable.');}
+  },[owner]);
+  useEffect(()=>{void loadManagement();},[loadManagement]);
+  useEffect(()=>{
+    if(managementJob?.state!=='running')return;
+    const timer=window.setInterval(()=>void loadManagement(),1800);
+    return()=>window.clearInterval(timer);
+  },[managementJob?.state,loadManagement]);
   const currentMount=targets?.mounts.some(m=>m.mountpoint===selectedMount)?selectedMount:'';
   const review=reviewObservedTarget(targets,currentMount,minimumFreeGiB);
   const reservedShares=new Set(['global','homes','printers','print$','ipc$','admin$']);
@@ -1094,17 +1117,48 @@ function SharedFoldersPage({smb,error,targets,targetsError,onOpenStorage}:{smb:S
     try { await navigator.clipboard.writeText(discardCommand);setDiscardCopyMessage('Command copied. It has not been run.'); }
     catch { setDiscardCopyMessage('Clipboard access is unavailable. Select and copy the command below.'); }
   }
-  const serviceLabel=smb?.status==='active'?'Running':smb?.status==='inactive'?'Inactive':'Unavailable';
+  const selectedActionInfo=managementAction==='smb-enable'
+    ?{label:'Enable SMB sharing',confirmation:'ENABLE NEXUS SMB ON PRIVATE LAN',description:'Nexus will recheck the prepared share configuration, mounted disk identity, dedicated account, ACL, Samba policy and selected private LAN listener before enabling the service. It does not change firewall rules. Windows/Linux access and backup restore remain unverified.'}
+    :managementAction==='smb-disable'
+      ?{label:'Disable SMB sharing',confirmation:'DISABLE NEXUS SMB',description:'Stop and disable only the Nexus-managed SMB service and its guard timer. Share files, configuration and accounts are kept.'}
+      :null;
+  const smbActive=management?.active===true||(management?.active!==false&&smb?.status==='active');
+  const smbInactive=management?.active===false||(management?.active!==true&&smb?.status==='inactive');
+  const managementBusy=managementJob?.state==='running';
+  function chooseManagementAction(next:Extract<SetupAction,'smb-enable'|'smb-disable'>){
+    setManagementAction(next);setManagementPhrase('');setOwnerPassword('');setManagementNotice('');setManagementError(null);
+  }
+  async function submitManagementAction(){
+    if(!managementAction||!selectedActionInfo||managementPhrase!==selectedActionInfo.confirmation||ownerPassword.length===0)return;
+    setManagementSaving(true);setManagementError(null);setManagementNotice('');
+    try{
+      const result=await api.setupAction(csrf,managementAction,{},ownerPassword,selectedActionInfo.confirmation);
+      setManagementJob(result.job);setManagementAction(null);setManagementPhrase('');setOwnerPassword('');
+      setManagementNotice('Request accepted. Nexus is checking the resulting SMB service state.');
+    }catch(e){setManagementError(e instanceof ApiError?`SMB action could not be started (${e.code}).`:'SMB action could not be started.');}
+    finally{setManagementSaving(false);}
+  }
+  const serviceLabel=smbActive?'Running':management?.active===false||smb?.status==='inactive'?'Inactive':'Unavailable';
   return <div className="content-stack smb-page">
     <div className="section-top"><div><span className="eyebrow">STORAGE / B011</span><h2>Shared folders</h2><p className="small-muted">Review an observed mount and prepare a read-only SMB plan.</p></div><span className="tag">Experimental · operator controlled</span></div>
     <ErrorMessage message={error}/>
     <div className="smb-summary-grid">
-      <Tile className="smb-service-card"><div className="tile-title"><span><Icon name="network"/> Nexus SMB service</span><span className="tag">Read-only status</span></div>
-        <div className="smb-service-state"><span className={'smb-state-mark '+(smb?.status==='active'?'active':smb?.status==='inactive'?'inactive':'unknown')}/><strong>{serviceLabel}</strong></div>
+      <Tile className="smb-service-card"><div className="tile-title"><span><Icon name="network"/> Nexus SMB service</span><span className="tag">{owner?'Owner controls':'Read-only status'}</span></div>
+        <div className="smb-service-state"><span className={'smb-state-mark '+(smbActive?'active':smbInactive?'inactive':'unknown')}/><strong>{serviceLabel}</strong></div>
         <div className="smb-stage-status" aria-live="polite"><div><small>Inactive staged previews</small><strong>{stagedLabel}</strong></div>{staged?.status==='present'&&<div className="smb-stage-names" aria-label="Observed staged share names">{staged.shares.map(name=><div className="smb-stage-name" key={name}><span className="tag">{name}</span><button type="button" className="btn btn-subtle btn-small" onClick={()=>createDiscardCommand(name)}>Prepare cleanup command</button></div>)}</div>}<p className="small-muted">{staged?.note||'Staged preview status is unavailable.'} Names only: preview contents remain root-only and are not checked or activated.</p></div>
         {discardCommand&&staged?.status==='present'&&<div className="smb-command smb-discard-command"><div><strong>Local preview cleanup</strong><button type="button" className="btn btn-subtle btn-small" onClick={()=>void copyDiscardCommand()}>Copy command</button></div><pre><code>{discardCommand}</code></pre><p className="small-muted">This command has not been run. It removes only the inactive preview file, not target data or a live Samba share. It requires local sudo.</p><p role="status" className="small-muted">{discardCopyMessage}</p></div>}
-        <div className="smb-facts"><div><small>Enabled at boot</small><strong>{smb?.enabled===true?'Yes':smb?.enabled===false?'No':'Unavailable'}</strong></div><div><small>Shares</small><strong>Unverified</strong></div><div><small>Client access</small><strong>Not tested</strong></div><div><small>Firewall</small><strong>Not verified</strong></div></div>
-        <p className="small-muted">Service state does not confirm share configuration or safe access. The console cannot create accounts, change permissions, or start or stop Samba.</p>
+        <div className="smb-facts"><div><small>Enabled at boot</small><strong>{smb?.enabled===true?'Yes':smb?.enabled===false?'No':'Unavailable'}</strong></div><div><small>Configured shares</small><strong>{management?.configured===true?management.shares.length:'Unverified'}</strong></div><div><small>Client access</small><strong>Not tested</strong></div><div><small>Firewall</small><strong>Not verified</strong></div></div>
+        {owner&&management?.configured===true&&management.shares.length>0&&<p className="small-muted">Prepared share names: <code>{management.shares.join(', ')}</code></p>}
+        {owner&&managementError&&<ErrorMessage message={managementError}/>}
+        {owner&&managementNotice&&<p role="status" className="small-muted">{managementNotice}</p>}
+        {owner&&<div className="smb-controls">
+          {management?.available&&management.configured===true&&!smbActive&&<button type="button" className="btn btn-primary" disabled={managementBusy} onClick={()=>chooseManagementAction('smb-enable')}>Enable SMB sharing</button>}
+          {smbActive&&<button type="button" className="btn btn-danger" disabled={managementBusy} onClick={()=>chooseManagementAction('smb-disable')}>Disable SMB sharing</button>}
+          <button type="button" className="btn btn-subtle btn-small" disabled={managementBusy} onClick={()=>void loadManagement()}>{managementBusy?'Checking…':'Refresh SMB status'}</button>
+        </div>}
+        {owner&&selectedActionInfo&&<div className="smb-command smb-confirm-action"><div><strong>Confirm {selectedActionInfo.label}</strong><button type="button" className="btn btn-subtle btn-small" onClick={()=>{setManagementAction(null);setManagementPhrase('');setOwnerPassword('');}}>Cancel</button></div><p className="small-muted">{selectedActionInfo.description}</p><div className="field-form"><label htmlFor="smb-action-confirm">Type this phrase: <strong>{selectedActionInfo.confirmation}</strong></label><input id="smb-action-confirm" autoComplete="off" value={managementPhrase} onChange={event=>setManagementPhrase(event.target.value)}/><label htmlFor="smb-owner-password">Current owner password</label><input id="smb-owner-password" type="password" autoComplete="current-password" value={ownerPassword} onChange={event=>setOwnerPassword(event.target.value)}/><button type="button" className={managementAction==='smb-disable'?'btn btn-danger':'btn btn-primary'} disabled={managementSaving||managementBusy||managementPhrase!==selectedActionInfo.confirmation||ownerPassword.length===0} onClick={()=>void submitManagementAction()}>{managementSaving?'Submitting…':selectedActionInfo.label}</button></div></div>}
+        {owner&&management?.configured!==true&&<p className="small-muted">After preparing a share and its dedicated account/ACL with the local administrator commands below, the owner can enable it here. Nexus never creates accounts or changes share permissions from the browser.</p>}
+        <p className="small-muted">A configured share is not proof of Windows/Linux access or a successful backup/restore. Nexus does not install Samba or change firewall rules.</p>
       </Tile>
       <Tile className="smb-storage-card"><div className="tile-title"><span><Icon name="storage"/> Observed storage targets</span><button type="button" className="overview-link" onClick={onOpenStorage}>Drive Extender <Icon name="arrow" size={14}/></button></div>
         {targetsError&&<ErrorMessage message={targetsError}/>}
@@ -1131,7 +1185,7 @@ function SharedFoldersPage({smb,error,targets,targetsError,onOpenStorage}:{smb:S
       {command&&commandReady&&<div className="smb-stage-next"><div><strong>Next: stage an inactive preview</strong><span className="tag">Requires local sudo</span></div><p className="small-muted">Run the read-only plan on the server and review its output first. Then generate a separate staging command. The CLI repeats its host checks and writes only a root-owned JSON preview; it does not load a Samba configuration or start a share.</p><button type="button" className="btn btn-subtle btn-small" onClick={createStageCommand}>Show offline staging command</button></div>}
       {stageCommand&&commandReady&&<div className="smb-command smb-stage-command"><div><strong>Offline staging command</strong><button type="button" className="btn btn-subtle btn-small" onClick={()=>void copyStageCommand()}>Copy command</button></div><pre><code>{stageCommand}</code></pre><p className="small-muted">This command has not been run. If you run it, it creates an inactive, root-only preview and does not create an account, grant an ACL, or expose SMB.</p><p role="status" className="small-muted">{stageCopyMessage}</p></div>}
     </Tile>
-    <Tile><div className="tile-title"><span><Icon name="backup"/> Operator steps after planning</span><span className="tag">Requires local administrator</span></div><div className="smb-steps"><div><b>1</b><span><strong>Verify the disk and mount</strong><small>Confirm independent physical storage and ownership outside Nexus.</small></span></div><div><b>2</b><span><strong>Stage and prepare offline</strong><small>Use the CLI to stage the proposal, then validate an isolated SMB3 configuration.</small></span></div><div><b>3</b><span><strong>Review access and network rules</strong><small>Create a dedicated account and scoped ACL; check LAN-only firewall rules manually.</small></span></div><div><b>4</b><span><strong>Activate only after review</strong><small>Activation and rollback require explicit local commands. No action is available in the browser.</small></span></div><div><b>5</b><span><strong>Test from real clients</strong><small>Verify guest denial, read/write permissions, reboot and disk removal before using backups.</small></span></div></div>
+    <Tile><div className="tile-title"><span><Icon name="backup"/> Operator steps after planning</span><span className="tag">Local administrator setup</span></div><div className="smb-steps"><div><b>1</b><span><strong>Verify the disk and mount</strong><small>Confirm independent physical storage and ownership outside Nexus.</small></span></div><div><b>2</b><span><strong>Stage and prepare offline</strong><small>Use the CLI to stage the proposal, then validate an isolated SMB3 configuration.</small></span></div><div><b>3</b><span><strong>Review access and network rules</strong><small>Create a dedicated account and scoped ACL; check LAN-only firewall rules manually.</small></span></div><div><b>4</b><span><strong>Activate only after review</strong><small>Enable the locally prepared share here after owner reauthentication, or use the fixed local CLI command.</small></span></div><div><b>5</b><span><strong>Test from real clients</strong><small>Verify guest denial, read/write permissions, reboot and disk removal before using backups.</small></span></div></div>
       <details className="disk-details"><summary>Operator setup and recovery commands</summary><div className="disk-detail-content">
         <p>Plan: <code>nexus-smb-plan --target /srv/backup-drive --share PrivateBackups --user backupuser --minimum-free-gib 100 --json</code></p>
         <p>Stage: <code>sudo nexus-smb-stage stage --target /srv/backup-drive --share PrivateBackups --user backupuser --confirm 'STAGE PrivateBackups OFFLINE'</code></p>
@@ -1397,7 +1451,7 @@ export default function App(){
     })}</nav></header>
     <div className="workspace"><div className="console-toolbar"><button className="btn btn-light btn-small" disabled={refreshing} onClick={()=>{void refresh();liveRefresh.current();buildRefresh.current();}}><Icon name="refresh" size={15}/><span>{refreshing?'Checking…':'Refresh'}</span></button><span><Icon name="lock" size={13}/> Nexus console</span></div>
       <main id="main-content" tabIndex={-1} className="main-content"><header className="topbar"><div className="topbar-text"><span className="eyebrow">NEXUS CONSOLE / {page==='overview'?'DASHBOARD':current.group}</span><h1>{current.name}</h1>{page==='overview'&&<p>Everything at home. All in one place.</p>}</div><span className="last-checked"><Icon name="clock" size={14}/> Last checked {timeLabel(checked)}</span></header>
-        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} disks={disks} diskError={disksError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError} owner={session.role==='owner'}/>:page==='shares'?<SharedFoldersPage smb={smbStatus} error={smbStatusError} targets={backupTargets} targetsError={backupTargetsError} onOpenStorage={()=>setPage('storage')}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='server-setup'?<ServerSetup me={session} targets={backupTargets} onDashboard={()=>setPage('overview')}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:page==='apps'?<ApplicationsPage owner={session.role==='owner'} csrf={session.csrf}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap} owner={session.role==='owner'} csrf={session.csrf}/></>}
+        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} disks={disks} diskError={disksError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError} owner={session.role==='owner'}/>:page==='shares'?<SharedFoldersPage smb={smbStatus} error={smbStatusError} targets={backupTargets} targetsError={backupTargetsError} onOpenStorage={()=>setPage('storage')} owner={session.role==='owner'} csrf={session.csrf}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='server-setup'?<ServerSetup me={session} targets={backupTargets} onDashboard={()=>setPage('overview')}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:page==='apps'?<ApplicationsPage owner={session.role==='owner'} csrf={session.csrf}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap} owner={session.role==='owner'} csrf={session.csrf}/></>}
       </main><footer className="footer"><span><Icon name="shield" size={15}/> Project Nexus · Local console · No sample data presented as live</span><span>Installed {buildLabel(installedBuild)} · Connection {checked?'checked':'unverified'}</span></footer>
     </div>
   </div>;

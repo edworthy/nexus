@@ -2,7 +2,7 @@
 
 This single Debian package combines the current Nexus Core, Recovery, HTTPS Auth, Secure Helper, compiled Classic Glass Console and Welcome into a genuine dpkg-owned `.deb`, without installing nested packages or preconfigured credentials.
 
-**Current source revision:** Suite `0.1.0~alpha3-70`, Web `0.1.0-53`, Auth `0.1.0-40`, Core `0.1.0-28`; Linux Client `0.1.0-9` is rebuilt and bundled with each Suite release. Applications adds optional owner-mediated Docker/Compose and OwnTone service management. OwnTone indexes one explicitly selected mounted music folder, reports provider-observed counts and scan state, and supports an owner-opt-in DAAP/Bonjour share bound to one selected private IPv4 address with separate generated DAAP and web-admin passwords. Sharing remains off by default; Nexus makes no firewall changes. The listener uses unencrypted HTTP, so only use a trusted LAN. Nexus browsing/playback and Spotify setup are not included. Spotify downloads and DRM removal are not supported. The selected source must already be readable by `owntone`; Nexus mounts it read-only and does not alter permissions. Storage prepares local ext4/XFS formatting and layout commands; B023 can record independent mounted volumes or configure an optional mergerfs file-level pool from persistent ext4/XFS mounts. It never imports or formats disks during pool setup. Storage disposable-disk, mergerfs failure/reboot, OwnTone install/index/discovery/client playback, and VM acceptance remain open; this is not a production-ready storage, music or backup system.
+**Current source revision:** Suite `0.1.0~alpha3-71`, Web `0.1.0-54`, Auth `0.1.0-41`, Core `0.1.0-28`; Linux Client `0.1.0-9` is rebuilt and bundled with each Suite release. Applications adds optional owner-mediated Docker/Compose and OwnTone service management. OwnTone indexes one explicitly selected mounted music folder, reports provider-observed counts and scan state, and supports an owner-opt-in DAAP/Bonjour share bound to one selected private IPv4 address with separate generated DAAP and web-admin passwords. Sharing remains off by default; Nexus makes no firewall changes. The listener uses unencrypted HTTP, so only use a trusted LAN. The Shared Folders page can now start or stop a locally provisioned SMB service after owner-password reauthentication; Samba installation, account creation, ACL grants and share configuration remain explicit local steps. SMB client access is not verified. Nexus browsing/playback and Spotify setup are not included. Spotify downloads and DRM removal are not supported. The selected music source must already be readable by `owntone`; Nexus mounts it read-only and does not alter permissions. Storage prepares local ext4/XFS formatting and layout commands; B023 can record independent mounted volumes or configure an optional mergerfs file-level pool from persistent ext4/XFS mounts. It never imports or formats disks during pool setup. Storage disposable-disk, mergerfs failure/reboot, OwnTone install/index/discovery/client playback, and VM acceptance remain open; this is not a production-ready storage, music or backup system.
 
 ## Build one DEB locally
 
@@ -12,7 +12,7 @@ On Ubuntu 26.04 or Debian 13 with Node.js 22, npm, Python 3 and `dpkg-deb` avail
 git clone https://github.com/edworthy/nexus.git
 cd nexus
 (cd web/nexus-web && npm ci && npm run build)
-bash packages/nexus-suite/build-deb.sh out/nexus-suite-alpha3-70
+bash packages/nexus-suite/build-deb.sh out/nexus-suite-alpha3-71
 ```
 
 This builds the production Web assets, Linux Client package and consolidated Suite archive, then checks package identity, SHA-256 and archive policy. It does not run automated feature tests, install the DEB, change host disks or start Nexus services.
@@ -20,9 +20,9 @@ This builds the production Web assets, Linux Client package and consolidated Sui
 Output after successful local testing:
 
 ```text
-out/nexus-suite-alpha3-70/nexus-suite_0.1.0~alpha3-70_all.deb
-out/nexus-suite-alpha3-70/nexus-suite_0.1.0~alpha3-70_all.deb.sha256
-out/nexus-suite-alpha3-70/nexus-suite_0.1.0~alpha3-70_all.deb.qa.json
+out/nexus-suite-alpha3-71/nexus-suite_0.1.0~alpha3-71_all.deb
+out/nexus-suite-alpha3-71/nexus-suite_0.1.0~alpha3-71_all.deb.sha256
+out/nexus-suite-alpha3-71/nexus-suite_0.1.0~alpha3-71_all.deb.qa.json
 ```
 
 The GitHub Suite CI workflow can be started **manually** if Actions is enabled on the repository. If Actions is disabled, no remote artifact is produced; build locally using the above command.
@@ -60,11 +60,11 @@ The exact-target review checks whether an already-mounted path has at least the 
 
 ## Glass target review (B011)
 
-The authenticated **Storage** page includes an existing-mount selector and a numeric minimum-free-space setting. The **Shared Folders** page also uses current Core mount observations to generate a read-only `nexus-smb-plan` command. Both pages use actual Core mount observations and show advisory warnings for insufficient capacity, unknown data and unsupported mounts. The selectors never contain unobserved user-supplied paths; the console performs **no API writes**. Even when no warnings are found the result is "Manual review required — never approved". The CLI remains authoritative for its independent validation and never grants write access.
+The authenticated **Storage** page includes an existing-mount selector and a numeric minimum-free-space setting. The **Shared Folders** page also uses current Core mount observations to generate a read-only `nexus-smb-plan` command. Both pages use actual Core mount observations and show advisory warnings for insufficient capacity, unknown data and unsupported mounts. The selectors never contain unobserved user-supplied paths; planning and target review do not change the host. Even when no warnings are found the result is "Manual review required — never approved". The CLI remains authoritative for its independent validation and never grants write access.
 
 ## Shared Folders planning, staged-preview status and cleanup (alpha3-33)
 
-The Shared Folders page displays the reported Samba service state, current mounted targets and safe names of staged inactive previews. Choose an observed mount, enter a proposed share name and dedicated user, then generate a read-only planner command. After reviewing the planner output on the server, the page can display a separate command for staging an inactive preview. When a preview is present, it can also prepare a copy-only local command to discard that preview. Core can list the preview filenames through a dedicated system group; preview files remain root-only and their contents are not read by the API. The browser never executes commands or writes Samba, accounts, ACLs, shares, repositories or target data. Firewall and Windows/Linux access remain unverified.
+The Shared Folders page displays the reported Samba service state, current mounted targets and safe names of staged inactive previews. Choose an observed mount, enter a proposed share name and dedicated user, then generate a read-only planner command. After reviewing the planner output on the server, the page can display a separate command for staging an inactive preview. When a preview is present, it can also prepare a copy-only local command to discard that preview. Core can list the preview filenames through a dedicated system group; preview files remain root-only and their contents are not read by the API. The browser never executes shell commands, provisions accounts, changes ACLs, edits share definitions or modifies target data. An owner may start or stop an already provisioned share after password reauthentication and typed confirmation; the fixed broker reruns the CLI's live safety checks. Firewall and Windows/Linux access remain unverified.
 
 ## B011 read-only backup target preflight
 
@@ -103,11 +103,11 @@ The stage command rechecks real mounted-target observations and refuses insuffic
 
 ## B011 cumulative SMB management candidate (alpha3-13)
 
-**Experimental:** The optional `nexus-smbctl`, `nexus-smbaccess`, and `nexus-smbrepo` tools implement local, explicitly confirmed preparation and testing of an isolated SMB3 file server, private users and ACLs, offline rollback, and an empty backup repository. Glass shows read-only service status and an operator guide. The optional `nexus-smb.service` and safety polling timer are **never auto-started** by package installation. Samba, ACL tools and iproute2 are **suggested only**, not installed as dependencies.
+**Experimental:** The optional `nexus-smbctl`, `nexus-smbaccess`, and `nexus-smbrepo` tools implement local, explicitly confirmed preparation and testing of an isolated SMB3 file server, private users and ACLs, offline rollback, and an empty backup repository. Shared Folders shows owner-only configuration status and can start or stop an already provisioned service after password reauthentication, typed confirmation and CLI safety checks. It cannot install Samba, create accounts, grant ACLs or edit share definitions. The optional `nexus-smb.service` and safety polling timer are **never auto-started** by package installation. Samba, ACL tools and iproute2 are **suggested only**, not installed as dependencies.
 
 A proposed configuration is validated by Samba `testparm` before any activation. Starting the service requires a root-only confirmation; only an assigned RFC1918 LAN IPv4 is supported. The mount is checked against the OS physical disk. The 5-second guard detects stale configurations or missing mounts, but is not a guarantee against every unplug race or filesystem fallback.
 
-See [experimental B011 operations and safety guide](../../docs/B011_SMB_MANAGEMENT.md) and [real Windows/Linux acceptance scripts](../../qa/smb/README.md). **Never test with production backup disks.** No signed update repository, UrBackup job, verified restore or production-ready Samba activation is claimed.
+See [experimental B011 operations and safety guide](../../docs/B011_SMB_MANAGEMENT.md) and [real Windows/Linux acceptance scripts](../../qa/smb/README.md). **Never test with production backup disks.** Client access, disk-removal recovery, backup restore and production-ready Samba remain unverified.
 
 ## Updates and safety
 

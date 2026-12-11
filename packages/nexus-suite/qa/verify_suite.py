@@ -279,6 +279,17 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
             "optional_owntone_loopback_or_private_lan_daap" not in broker or
             "music-sharing-enable" not in auth or "music-sharing-disable" not in auth):
         raise ValueError("OwnTone sharing actions must pass the bounded owner-authenticated broker path")
+    if ("smb-enable" not in broker or "smb-disable" not in broker or
+            '"/usr/bin/nexus-smbctl", "activate"' not in broker or
+            '"/usr/bin/nexus-smbctl", "disable"' not in broker or
+            "smb-enable" not in auth or "smb-disable" not in auth or
+            "def observe_smb()" not in broker or "filesystem_access_verified\": False" not in broker):
+        raise ValueError("SMB activation must use the bounded owner-authenticated controller and preserve unverified access claims")
+    web_assets = "\n".join(item.decode("utf-8", "replace") for name, (kind, item) in data.items()
+                            if name.startswith("usr/share/nexus-web/assets/") and name.endswith(".js"))
+    if ("Enable SMB sharing" not in web_assets or "Disable SMB sharing" not in web_assets or
+            "Current owner password" not in web_assets or "smb-enable" not in web_assets):
+        raise ValueError("SMB owner controls are missing from the compiled Glass console")
     if ("/usr/bin/nexus-music disable 'STOP AND DISABLE OWNTONE'" not in control["prerm"][1].decode() or
             "owntone" in deps.lower()):
         raise ValueError("Suite removal must disable its separately managed OwnTone service")

@@ -488,6 +488,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .smb-command>div>strong { font-size:10px; }
 .smb-command pre { margin:8px 0 3px; padding:10px; border-radius:6px; background:var(--pale); color:var(--ink); white-space:pre-wrap; overflow-wrap:anywhere; font-size:10px; }
 .smb-command .small-muted { margin:2px 0 0; }
+.smb-controls { display:flex; flex-wrap:wrap; align-items:center; gap:7px; margin-top:10px; }
+.smb-confirm-action { margin-top:10px; }
 .smb-stage-next { display:grid; gap:7px; margin-top:10px; padding:11px 12px; border:1px dashed #6d9cb5; border-radius:8px; background:linear-gradient(145deg,var(--panel-solid),var(--pale)); }
 .smb-stage-next>div { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .smb-stage-next>div>strong { font-size:10px; }

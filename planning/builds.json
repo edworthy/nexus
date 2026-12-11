@@ -296,7 +296,7 @@
       "status": "in_progress",
       "evidence_url": "https://github.com/edworthy/nexus/pull/54",
       "artifact_url": null,
-      "implementation_note": "Alpha3-33 adds a copy-only local command to discard an inactive staged SMB preview and fixes nexus-web's dependency floor to the declared Auth 0.1.0-17. The operator's local run reported 57 Core tests and 47 frontend tests passing, with one Web package metadata test failing on the stale Auth 0.1.0-16 dependency. The metadata correction is not yet rerun; no DEB or installed Debian/real-client acceptance is claimed. B011 remains experimental."
+      "implementation_note": "Alpha3-30–35 provide observed-target planning, inactive preview staging/status/cleanup and readiness; the existing root-only CLI supports separately staged shares, scoped account/ACL setup, isolated SMB3 policy, verification, activation, disable and rollback. Alpha3-71 adds owner-authenticated console start/stop for a locally provisioned share, guarded by current-password reauthentication, exact confirmation, the root setup broker and the CLI's live disk/account/ACL/network checks. The console does not install Samba, create accounts or change ACLs. Debian install, service coexistence, real Windows/Linux access, disk removal and restore acceptance remain open; B011 is still in progress."
     },
     {
       "id": "B012",
@@ -625,7 +625,7 @@
       "status": "in_progress",
       "evidence_url": null,
       "artifact_url": null,
-      "implementation_note": "Alpha3-68 adds owner-confirmed OwnTone install and service lifecycle with pinned Debian 13 packages and a non-root systemd service. Alpha3-69 adds one owner-confirmed mounted music directory, a read-only service bind, rescan control and provider-reported index counts. Alpha3-70 adds owner-opt-in DAAP/Bonjour on one selected private IPv4 address with generated DAAP/admin passwords and no firewall changes. Actual Avahi/client discovery, DAAP playback, the curated Docker catalogue and full B033 VM lifecycle/restore acceptance remain open."
+      "implementation_note": "Alpha3-68 adds owner-confirmed OwnTone install and service lifecycle with pinned Debian 13 packages and a non-root systemd service. Alpha3-69 adds one owner-confirmed mounted music directory, a read-only service bind, rescan control and provider-reported index counts. Alpha3-70 adds owner-opt-in DAAP/Bonjour on one selected private IPv4 address with generated DAAP/admin passwords and no firewall changes. Alpha3-71 adds owner-confirmed SMB service start/stop after local share provisioning, without browser account or ACL changes. Actual SMB/DAAP client access, playback, storage acceptance, the curated Docker catalogue and full B033 VM lifecycle/restore acceptance remain open."
     },
     {
       "id": "B034",

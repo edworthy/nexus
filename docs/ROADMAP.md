@@ -86,14 +86,18 @@ connection state and opens backup setup or a user-configured HTTPS console
 for authenticated backup/restore access. Login autostart is opt-in. Starting
 backup jobs or restoring files directly from the icon is **not yet enabled**.
 
-The roadmap has since advanced to Suite alpha3-70. OwnTone now supports
+The roadmap has since advanced to Suite alpha3-71. OwnTone now supports
 owner-approved indexing of one read-only music folder and opt-in DAAP/Bonjour
 sharing bound to one selected private IPv4 address with generated credentials.
-Actual discovery, supported-client playback and disposable-VM acceptance remain
-open. The earlier Alpha3-55–58 backup priorities remain separate planned work
-and are not evidence of completed backup or restore. See
+Alpha3-71 adds owner-confirmed start/stop controls for a locally prepared SMB
+share. Samba installation, account/ACL setup, actual client access, SMB reboot
+and disk-removal tests remain open. Actual DAAP discovery, supported-client
+playback and disposable-VM acceptance also remain open. Earlier Alpha3-55–58
+backup priorities remain separate planned work and are not evidence of completed
+backup or restore. See
 [Alpha3-69 music library](ALPHA3_69_OWNTONE_MUSIC_LIBRARY.md) and
-[Alpha3-70 DAAP sharing](ALPHA3_70_OWNTONE_DAAP_SHARING.md).
+[Alpha3-70 DAAP sharing](ALPHA3_70_OWNTONE_DAAP_SHARING.md) and
+[Alpha3-71 SMB lifecycle controls](ALPHA3_71_SMB_CONSOLE.md).
 
 [Alpha3-54 scope and QA](ALPHA3_54_ADD_COMPUTER_TRAY.md).
 
@@ -354,11 +358,11 @@ Keep the secure install, package, Core, authentication and console foundation (B
 | Area | Basic function first | Build out in detail |
 |---|---|---|
 | Host and storage visibility | B008–B010: truthful live host readings, network status and read-only disk inventory. | More host diagnostics, long-run history, device edge cases and installed-system validation. |
-| Shared folders | B011: review an observed mount; plan, stage, observe and locally clean up one inactive SMB preview. No browser-side privileged action or active-share claim. | B025: real Samba activation, multiple shares, ACLs, quotas, rollback, and Windows/Linux access tests. |
+| Shared folders | B011: review a mount, stage an inactive preview, then allow the owner to enable/disable a locally provisioned share after reauthentication, typed confirmation and server-side revalidation. No browser account/ACL provisioning or client-access claim. | B025: multiple shares, ACLs, quotas, rollback, and Windows/Linux access tests. |
 | Backup | B012–B013: detect/manage one compatible server and prove one Windows file backup plus file restore. | B014–B016: broaden client OS support, then scheduling, exclusions, retention, quotas and restore workflows. |
 | Recovery | B017: prove one Windows image restore from USB on a blank UEFI/GPT test disk as soon as B013 passes. | B018–B021: network boot, Linux rescue, Windows PXE evaluation and recorded restore rehearsals. |
 | Drive Extender | B022: safely import or format a selected disk as ext4/XFS. B023: configure independent volumes or a validated mergerfs file-level pool; evaluate ZFS profiles behind separate gates. | B024–B031: evacuation, balancing, full share permissions, verified duplication, repair and parity options. |
-| Applications | B032: alpha3-67 implements owner-mediated optional Docker/Compose setup and one sample with persistent data; Debian 13 disposable-VM lifecycle acceptance remains open. Alpha3-68 adds OwnTone service management; alpha3-69 adds one read-only music folder and live index status; alpha3-70 adds private-IPv4-only opt-in DAAP/Bonjour with separate generated passwords. | B033: reviewed catalogue, multiple apps, upgrades, rollback and data restore; Music Server Alpha3-59–60 continues with Nexus web player and output acceptance gates. DAAP client and discovery acceptance is still open. |
+| Applications | B032: alpha3-67 implements owner-mediated optional Docker/Compose setup and one sample with persistent data; Debian 13 disposable-VM lifecycle acceptance remains open. Alpha3-68 adds OwnTone service management; alpha3-69 adds one read-only music folder and live index status; alpha3-70 adds private-IPv4-only opt-in DAAP/Bonjour with separate generated passwords; alpha3-71 adds guarded owner start/stop for a locally provisioned SMB share. | B033: reviewed catalogue, multiple apps, upgrades, rollback and data restore; Music Server Alpha3-59–60 continues with Nexus web player and output acceptance gates. DAAP/SMB client and discovery acceptance is still open. |
 | Virtualisation | B034: create, start and stop one Linux guest with a private console, after B031. | B035: snapshots, backup and tested VM recovery. |
 | Connected operations | Start with one truthful local alert for an observed failure after B008, B016 and B029. | B036–B039: gateway flows, broader alert rules/UPS, offsite recovery and opt-in VPN management. |
 | Stable release | No partial stable claim. | B040–B041: signed updates, migration/release hardening and the complete cross-platform acceptance matrix. |
@@ -367,7 +371,7 @@ Keep the secure install, package, Core, authentication and console foundation (B
 
 - Keep each source increment to one visible workflow and its required API/CLI boundary; reuse the same Core/Auth/Glass patterns.
 - Establish one honest happy path and actionable failure states before adding configuration breadth. Prefer a supported test profile over a simulated success badge.
-- Keep privileged operations local and explicit. The console may prepare or copy a command, but it does not run disk, Samba, backup, VM or network mutations.
+- Keep privileged operations local and explicit. The console may start or stop only a locally provisioned SMB share through the fixed root broker after owner reauthentication, typed confirmation and CLI revalidation. It does not install Samba, create SMB accounts, grant ACLs, prepare disks or alter network/firewall rules.
 - Begin the first Windows USB recovery work after B013; do not make it wait for B014/B015 client breadth or B016 scheduling/retention detail. B016 still gates full Protection sign-off and B041.
 - Keep B001 as the formal release gate. Alpha/source slices can gather feedback sooner, but they do not replace install, upgrade, security or restore acceptance.
 - Record basic slices as **implemented / unverified**. Mark a numbered build done only after its original pass gate and evidence are complete.

@@ -6,9 +6,12 @@ named-user authentication, read-only/read-write ACL grants, multiple share
 definitions, rollback, a disk guard and an empty repository bootstrap.
 
 It **does not** install Samba automatically. Installing a Nexus DEB **must not**
-start or expose the SMB service. The Glass interface shows read-only service
-state, safe staged-preview names and operator instructions; it cannot perform
-privileged actions or read staged preview contents.
+start or expose the SMB service. The Glass interface shows safe service state
+and staged-preview names. An owner can start or stop an already prepared share
+after password reauthentication and typed confirmation; the action is routed
+through the fixed root setup broker and reruns the CLI's live checks. The web
+console cannot create accounts, change ACLs, alter share definitions or read
+staged preview contents.
 
 ## Prerequisites — disposable Debian 13 test host only
 
@@ -105,6 +108,15 @@ file on the disk.
     sudo nexus-smbctl verify-installed
     sudo nexus-smbctl activate --confirm 'ENABLE NEXUS SMB ON PRIVATE LAN'
     sudo nexus-smbctl status
+
+The owner may instead use **Enable SMB sharing** in Shared Folders after the
+share has been prepared and verified locally. The console requires the current
+owner password and the exact confirmation phrase. Each activation repeats
+mounted-disk identity, dedicated account, ACL, Samba configuration, private
+address and listener checks. Nexus still makes no firewall changes. The owner
+can stop the service from the same page; disabling the service leaves its data,
+configuration and account intact. This control does not prove Windows or Linux
+client access.
 
 This starts a separate nexus-smb.service using /etc/nexus-smb/smb.conf, and
 an opt-in five-second mount/config guard timer. SMB3 encryption, required
