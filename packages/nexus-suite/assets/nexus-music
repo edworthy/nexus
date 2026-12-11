@@ -32,6 +32,10 @@ ETC = Path("/etc/nexus-music")
 ENABLED = ETC / "enabled"
 DROPIN_DIR = Path("/etc/systemd/system/owntone.service.d")
 DROPIN = DROPIN_DIR / "90-nexus.conf"
+LIBRARY_DROPIN = DROPIN_DIR / "92-nexus-library.conf"
+LIBRARY_ROOTS = (Path("/srv"), Path("/mnt"), Path("/media"))
+LIBRARY_FILESYSTEMS = {"ext4", "xfs", "btrfs", "zfs", "mergerfs", "fuse.mergerfs", "cifs", "smb3", "nfs", "nfs4"}
+MAX_LIBRARY_PATH_BYTES = 512
 UPSTREAM_RELEASE = "dpkg_rev15"
 PACKAGE_VERSION = "29.4.143.gite2a3915-1+trixie"
 UPSTREAM_CONFIG_SHA256 = "21323dbb3962fbd9c98f7721d7406a23e69ed4d9ca21fe04315c7793f68faa6d"
@@ -53,6 +57,8 @@ CONFIRMATIONS = {
     "disable": "STOP AND DISABLE OWNTONE",
     "restart": "RESTART OWNTONE MUSIC SERVER",
 }
+SET_LIBRARY_CONFIRMATION = "USE THIS FOLDER AS OWNTONE MUSIC LIBRARY"
+RESCAN_CONFIRMATION = "RESCAN OWNTONE MUSIC LIBRARY"
 CONFIG_TEXT = '''general {
     uid = "owntone"
     db_path = "/var/lib/nexus-music/songs3.db"
@@ -171,6 +177,166 @@ def trusted_file(path, expected, *, mode=None):
             data == expected)
 
 
+def root_file_bytes(path, *, mode, max_bytes=256 * 1024):
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, "rb") as stream:
+        info = os.fstat(stream.fileno())
+        data = stream.read(max_bytes + 1)
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1 or
+            stat.S_IMODE(info.st_mode) != mode or info.st_mode & 0o022 or len(data) > max_bytes):
+        return False
+    return data
+
+
+def config_for_library(directory):
+    if directory is None:
+        return CONFIG_TEXT
+    original = f'    directories = {{ "{LIBRARY}" }}'
+    replacement = f'    directories = {{ "{directory}" }}'
+    if original not in CONFIG_TEXT:
+        raise Refused("owntone_default_library_config_invalid")
+    return CONFIG_TEXT.replace(original, replacement, 1)
+
+
+def configured_library_directory():
+    data = root_file_bytes(CONFIG, mode=0o644)
+    if data is None or data is False:
+        return False
+    if data == CONFIG_TEXT.encode():
+        return None
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    prefix = '    directories = { "'
+    suffix = '" }'
+    lines = [line for line in text.splitlines() if line.startswith(prefix)]
+    if len(lines) != 1 or not lines[0].endswith(suffix):
+        return False
+    directory = lines[0][len(prefix):-len(suffix)]
+    if (not directory or directory.startswith("/") is False or
+            config_for_library(directory).encode() != data):
+        return False
+    return directory
+
+
+def library_dropin_text(directory, filesystem):
+    text = ("[Unit]\n"
+            f'RequiresMountsFor="{directory}"\n'
+            f"# Nexus library filesystem: {filesystem}\n")
+    if filesystem in ("mergerfs", "fuse.mergerfs"):
+        text += "BindsTo=nexus-storage-pool.service\nAfter=nexus-storage-pool.service\n"
+    return text + ("\n[Service]\n"
+                   f'BindReadOnlyPaths="{directory}:{directory}:rbind"\n')
+
+
+def validate_library_path(raw, *, check_service_access=True):
+    if (not isinstance(raw, str) or not raw or len(raw.encode("utf-8", "ignore")) > MAX_LIBRARY_PATH_BYTES or
+            not raw.startswith(("/srv/", "/mnt/", "/media/")) or os.path.normpath(raw) != raw or
+            any(ord(char) < 32 or ord(char) == 127 for char in raw) or
+            any(char in raw for char in ('"', "\\", ":", "%"))):
+        raise Refused("music_library_path_invalid")
+    path = Path(raw)
+    for root in LIBRARY_ROOTS:
+        if path.is_relative_to(root) and path != root:
+            break
+    else:
+        raise Refused("music_library_path_outside_approved_roots")
+    current = Path("/")
+    try:
+        for part in path.parts[1:]:
+            current = current / part
+            info = current.lstat()
+            if stat.S_ISLNK(info.st_mode):
+                raise Refused("music_library_symlink_path_refused")
+        if not stat.S_ISDIR(path.stat().st_mode) or path.resolve(strict=True) != path:
+            raise Refused("music_library_directory_required")
+        result = run(["/usr/bin/findmnt", "--json", "--target", raw,
+                      "--output", "TARGET,FSTYPE"], timeout=5).stdout
+        records = json.loads(result).get("filesystems", [])
+        if not isinstance(records, list) or not records:
+            raise Refused("music_library_mount_unavailable")
+        mount = records[0]
+        target = Path(mount.get("target", ""))
+        filesystem = mount.get("fstype", "")
+        if (not target.is_absolute() or target == Path("/") or
+                not path.is_relative_to(target) or
+                not any(target.is_relative_to(root) for root in LIBRARY_ROOTS) or
+                filesystem not in LIBRARY_FILESYSTEMS):
+            raise Refused("music_library_supported_mount_required")
+        if filesystem in ("mergerfs", "fuse.mergerfs"):
+            service_state = run([SYSTEMCTL, "show", "-p", "LoadState", "nexus-storage-pool.service"], timeout=5).stdout
+            if dict(line.split("=", 1) for line in service_state.splitlines() if "=" in line).get("LoadState") != "loaded":
+                raise Refused("music_mergerfs_requires_nexus_pool_service")
+        else:
+            mount_unit = run(["/usr/bin/systemd-escape", "--path", "--suffix=mount", str(target)], timeout=5).stdout.strip()
+            mount_state = run([SYSTEMCTL, "show", "-p", "LoadState", mount_unit], timeout=5).stdout
+            if dict(line.split("=", 1) for line in mount_state.splitlines() if "=" in line).get("LoadState") != "loaded":
+                raise Refused("music_library_persistent_mount_unit_required")
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        if isinstance(exc, Refused):
+            raise
+        raise Refused("music_library_mount_unavailable") from exc
+    if check_service_access:
+        try:
+            for mode in ("-r", "-x"):
+                run(["/usr/sbin/runuser", "-u", ACCOUNT, "--", "/usr/bin/test", mode, raw], timeout=5)
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise Refused("music_library_not_readable_by_owntone") from exc
+    return {"path": raw, "filesystem": filesystem, "mountpoint": str(target)}
+
+
+def atomic_root_write(path, data, *, mode):
+    if not absent_or_safe_directory(path.parent, mode=0o755):
+        raise Refused("music_configuration_directory_requires_review")
+    existing = root_file_bytes(path, mode=mode)
+    if existing is False:
+        raise Refused("music_configuration_file_requires_review")
+    fd, temporary = tempfile.mkstemp(prefix=".nexus-music-", dir=path.parent)
+    try:
+        os.fchmod(fd, mode)
+        os.fchown(fd, 0, 0)
+        with os.fdopen(fd, "wb") as stream:
+            fd = -1
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        if fd >= 0:
+            os.close(fd)
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+
+
+def managed_dropin_filesystem(directory):
+    if directory is None:
+        return None if root_file_bytes(LIBRARY_DROPIN, mode=0o644) is None else False
+    actual = root_file_bytes(LIBRARY_DROPIN, mode=0o644)
+    if actual is None or actual is False:
+        return False
+    for filesystem in LIBRARY_FILESYSTEMS:
+        if actual == library_dropin_text(directory, filesystem).encode():
+            return filesystem
+    return False
+
+
+def managed_dropin_state(directory):
+    if directory is None:
+        return managed_dropin_filesystem(None) is None
+    return managed_dropin_filesystem(directory) is not False
+
+
 def absent_or_safe_directory(path, *, uid=0, gid=0, mode=0o755):
     try:
         info = path.lstat()
@@ -235,8 +401,11 @@ def marker_state():
 
 def prepared_state():
     user = account_info()
-    if not user or not trusted_file(CONFIG, CONFIG_TEXT.encode(), mode=0o644) or not trusted_file(
-            DROPIN, DROPIN_TEXT.encode(), mode=0o644):
+    directory = configured_library_directory()
+    if (not user or directory is False or
+            not trusted_file(CONFIG, config_for_library(directory).encode(), mode=0o644) or
+            not trusted_file(DROPIN, DROPIN_TEXT.encode(), mode=0o644) or
+            not managed_dropin_state(directory)):
         return False
     if not absent_or_safe_directory(ETC, mode=0o755) or not absent_or_safe_directory(
             DROPIN_DIR, mode=0o755):
@@ -281,11 +450,73 @@ def own_tone_api():
         connection.close()
 
 
+def own_tone_library_api():
+    connection = http.client.HTTPConnection("127.0.0.1", 3689, timeout=3.0)
+    try:
+        values = {}
+        for endpoint in ("/api/library", "/api/library/count"):
+            connection.request("GET", endpoint, headers={
+                "Host": "127.0.0.1:3689", "Accept": "application/json", "Connection": "close"})
+            response = connection.getresponse()
+            body = response.read(8193)
+            if (response.status != 200 or len(body) > 8192 or
+                    not response.getheader("Content-Type", "").lower().startswith("application/json")):
+                return {"state": "unavailable", "tracks": None, "artists": None,
+                        "albums": None, "updating": None, "updated_at": None}
+            value = json.loads(body)
+            if not isinstance(value, dict):
+                raise ValueError("invalid_owntone_library_reply")
+            values[endpoint] = value
+        counts = values["/api/library/count"]
+        library = values["/api/library"]
+        numbers = {key: counts.get(key) for key in ("tracks", "artists", "albums")}
+        if any(not isinstance(value, int) or isinstance(value, bool) or value < 0 or value > 100_000_000
+               for value in numbers.values()):
+            raise ValueError("invalid_owntone_library_counts")
+        updating = library.get("updating")
+        if not isinstance(updating, bool):
+            raise ValueError("invalid_owntone_scan_state")
+        updated_at = library.get("updated_at")
+        if updated_at is not None and (not isinstance(updated_at, str) or len(updated_at) > 64):
+            updated_at = None
+        return {"state": "scanning" if updating else "indexed",
+                **numbers, "updating": updating, "updated_at": updated_at}
+    except (OSError, ValueError, TypeError, http.client.HTTPException, json.JSONDecodeError):
+        return {"state": "unavailable", "tracks": None, "artists": None,
+                "albums": None, "updating": None, "updated_at": None}
+    finally:
+        connection.close()
+
+
+def music_library_status(directory, service):
+    blank = {"state": "not_configured", "path": None, "filesystem": None,
+             "tracks": None, "artists": None, "albums": None,
+             "updating": None, "updated_at": None}
+    if directory is False:
+        return {**blank, "state": "review_required"}
+    if directory is None:
+        return blank
+    result = {**blank, "state": "source_unavailable", "path": directory}
+    try:
+        observed = validate_library_path(directory)
+    except Refused:
+        return result
+    configured_filesystem = managed_dropin_filesystem(directory)
+    if configured_filesystem is False or configured_filesystem != observed["filesystem"]:
+        return {**result, "state": "review_required"}
+    result["filesystem"] = observed["filesystem"]
+    if service["active"] != "active":
+        return {**result, "state": "service_stopped"}
+    index = own_tone_library_api()
+    return {**result, **index}
+
+
 def status():
     platform = platform_info()
     installed = package_info()
     service = system_state()
     managed = installed is not None and prepared_state()
+    directory = configured_library_directory() if managed else False
     enabled = marker_state() if managed else False
     api = own_tone_api() if managed and service["active"] == "active" else {"state": "not_checked", "version": None}
     if installed and managed:
@@ -318,7 +549,8 @@ def status():
         "api": api,
         "configured_listener": "127.0.0.1:3689" if managed else None,
         "service_announcements": {"daap": False, "web": False, "rsp": False} if managed else None,
-        "library_configured": False,
+        "library_configured": isinstance(directory, str),
+        "library": music_library_status(directory, service),
         "package_source": "https://github.com/owntone/owntone-debian/releases/tag/" + UPSTREAM_RELEASE,
         "download_name": asset["filename"] if asset else None,
         "note": "OwnTone is installed separately from Nexus; this slice manages its optional loopback-only service.",
@@ -525,11 +757,93 @@ def restart():
         raise Refused("owntone_restart_not_verified")
 
 
+def set_library(raw_path):
+    current = require_managed()
+    if marker_state() is None or current["service"]["active"] == "active" and not marker_state():
+        raise Refused("owntone_service_state_requires_review")
+    observed_path = validate_library_path(raw_path)
+    old_directory = configured_library_directory()
+    if old_directory is False:
+        raise Refused("owntone_configuration_requires_review")
+    old_config = root_file_bytes(CONFIG, mode=0o644)
+    old_dropin = root_file_bytes(LIBRARY_DROPIN, mode=0o644)
+    if old_config is None or old_config is False or old_dropin is False:
+        raise Refused("owntone_configuration_requires_review")
+    was_active = current["service"]["active"] == "active"
+    enabled = marker_state() is True
+    if was_active and not enabled:
+        raise Refused("owntone_service_state_requires_review")
+    new_config = config_for_library(observed_path["path"]).encode()
+    new_dropin = library_dropin_text(observed_path["path"], observed_path["filesystem"]).encode()
+    if was_active:
+        run([SYSTEMCTL, "stop", SERVICE], timeout=60, capture=False)
+    try:
+        atomic_root_write(CONFIG, new_config, mode=0o644)
+        atomic_root_write(LIBRARY_DROPIN, new_dropin, mode=0o644)
+        run([SYSTEMCTL, "daemon-reload"], timeout=30, capture=False)
+        if enabled:
+            run([SYSTEMCTL, "start", SERVICE], timeout=90, capture=False)
+            after = status()
+            if after["service"]["active"] != "active" or after["api"]["state"] != "available":
+                raise Refused("owntone_library_restart_not_verified")
+        else:
+            after = status()
+            if not after["managed"] or after["library"]["state"] not in (
+                    "service_stopped", "indexed", "scanning"):
+                raise Refused("owntone_library_configuration_not_verified")
+    except (OSError, subprocess.SubprocessError, Refused):
+        try:
+            if system_state()["active"] == "active":
+                run([SYSTEMCTL, "stop", SERVICE], timeout=60, capture=False)
+            atomic_root_write(CONFIG, old_config, mode=0o644)
+            if old_dropin is None:
+                try:
+                    LIBRARY_DROPIN.unlink()
+                except FileNotFoundError:
+                    pass
+            else:
+                atomic_root_write(LIBRARY_DROPIN, old_dropin, mode=0o644)
+            run([SYSTEMCTL, "daemon-reload"], timeout=30, capture=False)
+            if was_active:
+                run([SYSTEMCTL, "start", SERVICE], timeout=90, capture=False)
+        except (OSError, subprocess.SubprocessError, Refused):
+            pass
+        raise
+
+
+def rescan():
+    current = require_managed()
+    if (not current["library_configured"] or marker_state() is not True or
+            current["service"]["active"] != "active" or current["api"]["state"] != "available" or
+            current["library"]["state"] not in ("indexed", "scanning")):
+        raise Refused("owntone_running_library_required")
+    connection = http.client.HTTPConnection("127.0.0.1", 3689, timeout=10.0)
+    try:
+        connection.request("PUT", "/api/update", headers={
+            "Host": "127.0.0.1:3689", "Connection": "close"})
+        response = connection.getresponse()
+        body = response.read(4097)
+        if response.status != 204 or body:
+            raise Refused("owntone_library_rescan_not_accepted")
+    except (OSError, http.client.HTTPException) as exc:
+        raise Refused("owntone_library_rescan_unavailable") from exc
+    finally:
+        connection.close()
+
+
 def main(argv):
     if os.geteuid() != 0:
         raise Refused("root_only")
     if argv == ["status", "--json"]:
         print(json.dumps(status(), separators=(",", ":")))
+        return 0
+    if len(argv) == 3 and argv[0] == "set-library":
+        if argv[2] != SET_LIBRARY_CONFIRMATION:
+            raise Refused("confirmation_required")
+        set_library(argv[1])
+        return 0
+    if argv == ["rescan", RESCAN_CONFIRMATION]:
+        rescan()
         return 0
     if len(argv) != 2 or argv[0] not in CONFIRMATIONS:
         raise Refused("invalid_action")

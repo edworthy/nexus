@@ -581,8 +581,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .music-server-details strong{margin-left:4px;color:var(--ink);font-weight:650}
 .music-actions{margin-top:12px}
 .music-source-link{display:inline-block;margin-top:4px;font-size:11px}
+.music-library-setup{display:grid;gap:9px;margin-top:14px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--pale)}
+.music-library-setup>.tile-title{margin:0}
+.music-library-setup>label{font-size:11px;font-weight:650;color:var(--muted)}
+.music-library-setup>input{box-sizing:border-box;width:100%;min-height:38px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--input);color:var(--ink);font:inherit}
+.music-library-status{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.music-library-status>div{display:grid;gap:4px;min-width:0;padding:9px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
+.music-library-status small{font-size:10px;color:var(--muted)}
+.music-library-status strong{font-size:13px;overflow-wrap:anywhere}
 @media(max-width:900px){.container-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:600px){.container-status-grid{grid-template-columns:1fr}.container-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.container-action-list .btn{white-space:normal}}
+@media(max-width:600px){.container-status-grid{grid-template-columns:1fr}.container-metrics,.music-library-status{grid-template-columns:repeat(2,minmax(0,1fr))}.container-action-list .btn{white-space:normal}}
 .disk-top-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 .disk-top-actions .tag{font-size:10px;padding:6px 9px}
 .disk-review-button{padding:8px 12px;font-size:11px}

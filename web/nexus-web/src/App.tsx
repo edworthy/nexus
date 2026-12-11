@@ -369,7 +369,9 @@ const APPLICATION_ACTIONS: Record<ApplicationAction,{label:string;confirmation:s
   'music-install': {label:'Install OwnTone',confirmation:'INSTALL OWNTONE MUSIC SERVER',description:'Fetch the pinned OwnTone Debian 13 package from the OwnTone project, verify its SHA-256, and install required dependencies without removing or upgrading packages. The service remains stopped until you enable it.'},
   'music-enable': {label:'Enable and start OwnTone',confirmation:'ENABLE OWNTONE ON LOOPBACK',description:'Start the hardened OwnTone service on server loopback only. This does not publish DAAP/mDNS or scan a music directory.'},
   'music-disable': {label:'Stop and disable OwnTone',confirmation:'STOP AND DISABLE OWNTONE',description:'Stop OwnTone and prevent it from starting at boot. Its package and service data remain installed.'},
-  'music-restart': {label:'Restart OwnTone',confirmation:'RESTART OWNTONE MUSIC SERVER',description:'Restart the managed loopback-only OwnTone service and confirm its local API responds.'}
+  'music-restart': {label:'Restart OwnTone',confirmation:'RESTART OWNTONE MUSIC SERVER',description:'Restart the managed loopback-only OwnTone service and confirm its local API responds.'},
+  'music-library-set': {label:'Use this folder and scan',confirmation:'USE THIS FOLDER AS OWNTONE MUSIC LIBRARY',description:'Use the exact mounted server folder shown below. Nexus checks the mount and read access, exposes it read-only inside OwnTone, and starts a scan if the service is enabled.'},
+  'music-rescan': {label:'Rescan music folder',confirmation:'RESCAN OWNTONE MUSIC LIBRARY',description:'Ask OwnTone to rescan the configured folder. The service reports whether a scan is in progress and the current indexed counts.'}
 };
 function appByteText(value:number|null|undefined):string {
   if(typeof value!=='number'||!Number.isFinite(value)||value<0)return 'Unavailable';
@@ -383,6 +385,7 @@ function ApplicationsPage({owner,csrf}:{owner:boolean;csrf:string}) {
   const [error,setError]=useState<string|null>(null);
   const [refreshing,setRefreshing]=useState(false);
   const [action,setAction]=useState<ApplicationAction|null>(null);
+  const [musicPath,setMusicPath]=useState('');
   const [phrase,setPhrase]=useState('');
   const [password,setPassword]=useState('');
   const [saving,setSaving]=useState(false);
@@ -419,7 +422,8 @@ function ApplicationsPage({owner,csrf}:{owner:boolean;csrf:string}) {
     if(!action||phrase!==APPLICATION_ACTIONS[action].confirmation||password.length===0)return;
     setSaving(true);setError(null);setNotice(null);
     try{
-      const result=await api.setupAction(csrf,action,{},password,APPLICATION_ACTIONS[action].confirmation);
+      const args:Record<string,string|number>=action==='music-library-set'?{path:musicPath.trim()}:{};
+      const result=await api.setupAction(csrf,action,args,password,APPLICATION_ACTIONS[action].confirmation);
       setJob(result.job);setAction(null);setPhrase('');setPassword('');
       setNotice('Action accepted. Nexus will show the observed status when it finishes.');
     }catch(e){setError(e instanceof ApiError?`Action could not be started (${e.code}).`:'Action could not be started.');}
@@ -480,13 +484,32 @@ function ApplicationsPage({owner,csrf}:{owner:boolean;csrf:string}) {
       {music?.available&&music.install_available&&<div className="notice"><Icon name="alert"/><div>Optional upstream package for Debian 13 amd64/arm64. Installing may also install the required Avahi service. Nexus checks the pinned package hash and prevents APT removals, upgrades and extra recommended packages. OwnTone stays stopped until you enable it.</div></div>}
       {music?.available&&music.installed&&!music.managed&&<div className="error-note"><Icon name="alert"/><span>An OwnTone package, configuration or service override already exists and is not managed by Nexus. No automatic changes are available.</span></div>}
       {music?.available&&music.supported_for_install&&!music.installed&&!music.install_available&&<div className="error-note"><Icon name="alert"/><span>Nexus could not verify a clean OwnTone install target. An existing package, service, configuration, account or data path may need manual review.</span></div>}
-      {music?.available&&music.managed&&<div className="music-server-details"><span>Configured listener <strong>{music.configured_listener}</strong></span><span>DAAP/web/RSP announcements <strong>{music.service_announcements?'Suppressed':'Unknown'}</strong></span><span>Music folders <strong>{music.library_configured?'Configured':'Not configured'}</strong></span></div>}
+      {music?.available&&music.managed&&<div className="music-server-details"><span>Configured listener <strong>{music.configured_listener}</strong></span><span>DAAP/web/RSP announcements <strong>{music.service_announcements?'Suppressed':'Unknown'}</strong></span><span>Music folder <strong>{music.library_configured?music.library.state.replaceAll('_',' '):'Not configured'}</strong></span></div>}
       {!music?.supported_for_install&&!music?.installed&&music?.available&&<p className="small-muted">Automatic OwnTone installation is limited to Debian 13 on amd64 or arm64.</p>}
       {musicButtons.length>0&&<div className="container-action-list music-actions">{musicButtons.map(({id,danger})=><button key={id} type="button" className={`btn ${danger?'btn-danger':'btn-light'}`} disabled={Boolean(job?.state==='running')} onClick={()=>chooseAction(id)}>{APPLICATION_ACTIONS[id].label}</button>)}</div>}
-      <p className="small-muted">This first slice installs and manages the service only. It does not select a music folder, configure Spotify or provide browsing/playback. Spotify downloads and DRM removal are not supported.</p>
+      {music?.installed&&music.managed&&<div className="music-library-setup">
+        <div className="tile-title"><span><Icon name="storage"/> Music library</span><span className="tag">Alpha3-57</span></div>
+        <p className="small-muted">Choose a folder on a mounted server disk or SMB share. Supported mounts include ext4, XFS, Btrfs, ZFS, mergerfs, SMB/CIFS and NFS under <code>/srv</code>, <code>/mnt</code> or <code>/media</code>. The <code>owntone</code> account must already have read access; Nexus never changes folder permissions.</p>
+        <label htmlFor="music-library-path">Folder path on the Nexus server</label>
+        <input id="music-library-path" autoComplete="off" spellCheck={false} value={musicPath} onChange={event=>setMusicPath(event.target.value)} placeholder="/srv/nexus-pool/Music" />
+        <div className="music-library-status">
+          <div><small>Index status</small><strong>{music.library.state.replaceAll('_',' ')}</strong></div>
+          <div><small>Tracks</small><strong>{music.library.tracks??'—'}</strong></div>
+          <div><small>Artists</small><strong>{music.library.artists??'—'}</strong></div>
+          <div><small>Albums</small><strong>{music.library.albums??'—'}</strong></div>
+        </div>
+        {music.library_configured&&<p className="small-muted">Current folder: <code>{music.library.path}</code>{music.library.filesystem?` · ${music.library.filesystem}`:''}{music.library.updated_at?` · updated ${music.library.updated_at}`:''}</p>}
+        <div className="container-action-list music-actions">
+          <button type="button" className="btn btn-primary" disabled={!musicPath.trim()||Boolean(job?.state==='running')} onClick={()=>chooseAction('music-library-set')}>Use folder and scan</button>
+          {music.library_configured&&music.enabled&&music.service.active==='active'&&<button type="button" className="btn btn-light" disabled={Boolean(job?.state==='running')} onClick={()=>chooseAction('music-rescan')}>Rescan folder</button>}
+          <button type="button" className="btn btn-light btn-small" disabled={refreshing} onClick={()=>void load()}><Icon name="refresh" size={14}/>{refreshing?'Checking…':'Refresh index status'}</button>
+        </div>
+        <div className="notice"><Icon name="lock"/><div>The selected folder is bind-mounted read-only inside the OwnTone service. Library counts and scan state come from OwnTone’s local API. Nexus does not expose the OwnTone admin API or player to the network yet.</div></div>
+      </div>}
+      <p className="small-muted">This slice sets up and indexes a local music folder. Nexus browsing, playback and DAAP sharing are still planned. Spotify downloads and DRM removal are not supported.</p>
       {music?.package_source&&<a className="text-action music-source-link" href={music.package_source} target="_blank" rel="noreferrer">OwnTone package source</a>}
     </Tile>
-    {action&&actionInfo&&<Tile className="container-confirm"><div className="tile-title"><span><Icon name="shield"/> Confirm {actionInfo.label}</span><button type="button" className="text-action" onClick={()=>setAction(null)}>Cancel</button></div><p className="small-muted">{actionInfo.description}</p><div className="field-form"><label htmlFor="application-confirm-phrase">Type this phrase to continue: <strong>{actionInfo.confirmation}</strong></label><input id="application-confirm-phrase" autoComplete="off" value={phrase} onChange={event=>setPhrase(event.target.value)}/><label htmlFor="application-owner-password">Current owner password</label><input id="application-owner-password" type="password" autoComplete="current-password" value={password} onChange={event=>setPassword(event.target.value)}/><button type="button" className="btn btn-primary" disabled={saving||phrase!==actionInfo.confirmation||password.length===0} onClick={()=>void submitAction()}>{saving?'Submitting…':actionInfo.label}</button></div></Tile>}
+    {action&&actionInfo&&<Tile className="container-confirm"><div className="tile-title"><span><Icon name="shield"/> Confirm {actionInfo.label}</span><button type="button" className="text-action" onClick={()=>setAction(null)}>Cancel</button></div><p className="small-muted">{actionInfo.description}</p>{action==='music-library-set'&&<p>Selected folder: <code>{musicPath.trim()||'No folder entered'}</code></p>}<div className="field-form"><label htmlFor="application-confirm-phrase">Type this phrase to continue: <strong>{actionInfo.confirmation}</strong></label><input id="application-confirm-phrase" autoComplete="off" value={phrase} onChange={event=>setPhrase(event.target.value)}/><label htmlFor="application-owner-password">Current owner password</label><input id="application-owner-password" type="password" autoComplete="current-password" value={password} onChange={event=>setPassword(event.target.value)}/><button type="button" className="btn btn-primary" disabled={saving||phrase!==actionInfo.confirmation||password.length===0||(action==='music-library-set'&&!musicPath.trim())} onClick={()=>void submitAction()}>{saving?'Submitting…':actionInfo.label}</button></div></Tile>}
     {job&&<Tile className="setup-job"><div className="tile-title"><span><Icon name={job.state==='failed'?'alert':'clock'}/> Latest action</span><span className="tag">{job.state}</span></div><p>{job.message}</p></Tile>}
     <Tile><div className="notice"><Icon name="lock"/><div><strong>Socket access stays private.</strong> Nexus does not expose Docker’s root-equivalent socket to the web process and does not add users to the Docker group. The sample binds only to server loopback at <code>127.0.0.1:8180</code>; network reachability is not assumed.</div></div></Tile>
   </div>;

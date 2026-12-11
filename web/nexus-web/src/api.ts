@@ -202,7 +202,7 @@ export type RedactedDiagnostics = { format: 'nexus-redacted-support-bundle-v1'; 
   contains_network_identifiers: false; telemetry: HostTelemetry; generated_at: string };
 
 
-export type SetupAction = 'hostname'|'network-review'|'backup-review'|'rdp-install'|'rdp-enable'|'rdp-disable'|'gnome-rdp-install'|'gnome-rdp-prepare'|'gnome-rdp-enable'|'gnome-rdp-disable'|'power-always-on'|'power-allow-os-sleep'|'wol-enable'|'wol-disable'|'hardware-profile'|'hardware-governor'|'smart-install'|'smart-enable'|'smart-disable'|'docker-install'|'docker-engine-start'|'docker-sample-up'|'docker-sample-update'|'docker-sample-restart'|'docker-sample-stop'|'docker-sample-remove'|'music-install'|'music-enable'|'music-disable'|'music-restart'|'cloudflare-hostname'|'cloudflare-disable'|'finish';
+export type SetupAction = 'hostname'|'network-review'|'backup-review'|'rdp-install'|'rdp-enable'|'rdp-disable'|'gnome-rdp-install'|'gnome-rdp-prepare'|'gnome-rdp-enable'|'gnome-rdp-disable'|'power-always-on'|'power-allow-os-sleep'|'wol-enable'|'wol-disable'|'hardware-profile'|'hardware-governor'|'smart-install'|'smart-enable'|'smart-disable'|'docker-install'|'docker-engine-start'|'docker-sample-up'|'docker-sample-update'|'docker-sample-restart'|'docker-sample-stop'|'docker-sample-remove'|'music-install'|'music-enable'|'music-disable'|'music-restart'|'music-library-set'|'music-rescan'|'cloudflare-hostname'|'cloudflare-disable'|'finish';
 export type SetupJob = {action:SetupAction;state:'running'|'completed'|'failed'|'interrupted';started:number;message:string};
 export type UnitState = {load:string;active:string;enabled:string};
 export type MusicServerStatus = {available:boolean;source:'nexus_owntone_adapter';data_simulated:false;scope:'optional_owntone_loopback_only';
@@ -210,7 +210,11 @@ export type MusicServerStatus = {available:boolean;source:'nexus_owntone_adapter
   distribution:string|null;architecture:string|null;package_version:string|null;service:UnitState;
   api:{state:string;version:string|null};configured_listener:string|null;
   service_announcements:{daap:false;web:false;rsp:false}|null;
-  library_configured:false;package_source:string|null;download_name:string|null;note:string};
+  library_configured:boolean;
+  library:{state:'not_configured'|'source_unavailable'|'service_stopped'|'review_required'|'unavailable'|'indexed'|'scanning';
+    path:string|null;filesystem:string|null;tracks:number|null;artists:number|null;albums:number|null;
+    updating:boolean|null;updated_at:string|null};
+  package_source:string|null;download_name:string|null;note:string};
 export type ApplicationsStatus = {available:boolean; supported_for_install:boolean; install_available:boolean; distribution:string|null;
   engine:{installed:boolean;cli_version:string|null;server_version:string|null;service:UnitState};
   compose:{available:boolean;version:string|null};

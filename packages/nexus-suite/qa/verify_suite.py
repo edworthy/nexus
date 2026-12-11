@@ -251,12 +251,18 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
             'bind_address = "127.0.0.1"' not in music or
             "ConditionPathExists=/etc/nexus-music/enabled" not in music or
             "User=owntone" not in music or
+            "ProtectSystem=strict" not in music or
             "ReadOnlyPaths=/var/lib/nexus-music/library" not in music or
+            "BindReadOnlyPaths=" not in music or "RequiresMountsFor=" not in music or
             "--mdns-no-daap --mdns-no-web --mdns-no-rsp --mdns-no-cname" not in music or
             '"--no-upgrade", "--no-remove", "--no-install-recommends"' not in music or
             '"scope": "optional_owntone_loopback_only"' not in music or
-            '"library_configured": False' not in music):
-        raise ValueError("OwnTone package pin, loopback restriction, disabled-by-default service or APT safeguards missing")
+            '"library_configured": isinstance(directory, str)' not in music or
+            '"/api/library/count"' not in music or '"PUT", "/api/update"' not in music or
+            '"USE THIS FOLDER AS OWNTONE MUSIC LIBRARY"' not in music or
+            '"RESCAN OWNTONE MUSIC LIBRARY"' not in music or
+            '"nexus-storage-pool.service"' not in music):
+        raise ValueError("OwnTone package pin, loopback restriction, read-only library, lifecycle or APT safeguards missing")
     if ("/usr/bin/nexus-music disable 'STOP AND DISABLE OWNTONE'" not in control["prerm"][1].decode() or
             "owntone" in deps.lower()):
         raise ValueError("Suite removal must disable its separately managed OwnTone service")

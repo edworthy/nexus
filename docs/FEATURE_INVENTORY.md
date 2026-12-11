@@ -185,7 +185,7 @@ These requirements track a native OwnTone-based Applications lane. Alpha3-68 imp
 | ID | Feature | Target build(s) | Priority | Present state / boundary |
 |---|---|---|---|---|
 | F100 | Opt-in native OwnTone service lifecycle and honest health in Nexus | Alpha3-56 / B033 | Optional | Implemented / unverified in Suite alpha3-68: pinned Debian 13 package, owner-only install and lifecycle, non-root loopback service; playback and live VM acceptance remain open |
-| F101 | Approved local/SMB music folder selection and read-only indexing | Alpha3-57 / B033 | Optional | Planned; no arbitrary-path or symlink traversal |
+| F101 | Approved local/SMB music folder selection and read-only indexing | Alpha3-57 / B033 | Optional | Implemented / unverified in alpha3-69: owner-confirmed mounted-path configuration, read-only service bind, live counts and scan status; path, mount-order and media acceptance remain open |
 | F102 | iTunes-compatible DAAP library advertisement via mDNS/Bonjour | Alpha3-58 / B033 | Optional | Planned; client/version and LAN tests required |
 | F103 | Authenticated Nexus music browsing, artwork and browser playback | Alpha3-59 / B033 | Optional | Planned; restricted media proxy, no direct admin API |
 | F104 | Playlist browsing and management without silent tag mutations | Alpha3-59 / B033 | Optional | Planned; metadata editing deferred |

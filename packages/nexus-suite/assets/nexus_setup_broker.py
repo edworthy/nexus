@@ -38,7 +38,7 @@ ACTIONS = {"hostname": {"name"}, "network-review": {"interface", "mode"},
            "docker-sample-update": set(), "docker-sample-restart": set(), "docker-sample-stop": set(),
            "docker-sample-remove": set(),
            "music-install": set(), "music-enable": set(), "music-disable": set(),
-           "music-restart": set(),
+           "music-restart": set(), "music-library-set": {"path"}, "music-rescan": set(),
            "cloudflare-disable": set(), "finish": set()}
 ACTION_CONFIRMATIONS = {
     "docker-install": "INSTALL AND ENABLE DOCKER ENGINE",
@@ -52,6 +52,8 @@ ACTION_CONFIRMATIONS = {
     "music-enable": "ENABLE OWNTONE ON LOOPBACK",
     "music-disable": "STOP AND DISABLE OWNTONE",
     "music-restart": "RESTART OWNTONE MUSIC SERVER",
+    "music-library-set": "USE THIS FOLDER AS OWNTONE MUSIC LIBRARY",
+    "music-rescan": "RESCAN OWNTONE MUSIC LIBRARY",
 }
 SMART = "nexus-disk-probe.timer"
 
@@ -264,10 +266,17 @@ def observe_containers():
 def observe_music():
     try:
         result = json.loads(command("/usr/bin/nexus-music", "status", "--json", timeout=10))
+        library = result.get("library") if isinstance(result, dict) else None
         if (not isinstance(result, dict) or result.get("available") is not True or
                 result.get("source") != "nexus_owntone_adapter" or
                 result.get("data_simulated") is not False or
-                result.get("scope") != "optional_owntone_loopback_only"):
+                result.get("scope") != "optional_owntone_loopback_only" or
+                not isinstance(result.get("library_configured"), bool) or
+                not isinstance(library, dict) or
+                library.get("state") not in {"not_configured", "source_unavailable", "service_stopped",
+                                               "review_required", "unavailable", "indexed", "scanning"} or
+                (library.get("path") is not None and
+                 (not isinstance(library.get("path"), str) or len(library["path"]) > 512))):
             raise Refused("invalid_music_status")
         return result
     except (OSError, ValueError, TypeError, subprocess.SubprocessError):
@@ -279,7 +288,11 @@ def observe_music():
                 "service": {"load": "unknown", "active": "unknown", "enabled": "unknown"},
                 "api": {"state": "not_checked", "version": None},
                 "configured_listener": None, "service_announcements": None,
-                "library_configured": False, "package_source": None,
+                "library_configured": False,
+                "library": {"state": "unavailable", "path": None, "filesystem": None,
+                            "tracks": None, "artists": None, "albums": None,
+                            "updating": None, "updated_at": None},
+                "package_source": None,
                 "download_name": None,
                 "note": "OwnTone status adapter is unavailable; no music-server state is inferred."}
 
@@ -300,6 +313,13 @@ def validate_request(raw):
     if action == "cloudflare-hostname" and (
             not valid_cloudflare_hostname(args["hostname"]) or args["access_confirmed"] != "true"):
         raise Refused("cloudflare_access_confirmation_required")
+    if action == "music-library-set":
+        path = args["path"]
+        if (not isinstance(path, str) or len(path) > 512 or
+                not path.startswith(("/srv/", "/mnt/", "/media/")) or
+                os.path.normpath(path) != path or "\\" in path or
+                any(ord(char) < 32 or ord(char) == 127 for char in path)):
+            raise Refused("invalid_music_library_path")
     if action == "rdp-enable" and (not isinstance(args["user"], str) or not USER.fullmatch(args["user"])):
         raise Refused("invalid_debian_username")
     if action in ("wol-enable", "wol-disable") and (not isinstance(args["interface"], str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,14}", args["interface"])):
@@ -468,6 +488,11 @@ def perform(action, args):
         operation = action.removeprefix("music-")
         timeout = 3600 if action == "music-install" else 240
         mutate("/usr/bin/nexus-music", operation, ACTION_CONFIRMATIONS[action], timeout=timeout)
+    elif action == "music-library-set":
+        mutate("/usr/bin/nexus-music", "set-library", args["path"],
+               ACTION_CONFIRMATIONS[action], timeout=240)
+    elif action == "music-rescan":
+        mutate("/usr/bin/nexus-music", "rescan", ACTION_CONFIRMATIONS[action], timeout=60)
     elif action == "cloudflare-hostname":
         previous = read_cloudflare_config()
         data = {"hostname": args["hostname"], "access_required": True}
