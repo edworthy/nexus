@@ -55,8 +55,8 @@ The first Windows USB recovery slice may start after B013's Windows backup and f
 | **B019** | 0.3 | Linux ReaR network rescue and recovery | B014,B018 | Wired PXE boot -> authorised blank-disk restore -> reboot and checksum/data checks pass. | [#7](https://github.com/edworthy/nexus/issues/7) |
 | **B020** | 0.3 | Windows iPXE restore proof or clear fallback | B017,B018 | If full network restore passes, enable named test profile; otherwise keep PXE choice disabled and documented USB path. | [#7](https://github.com/edworthy/nexus/issues/7) |
 | **B021** | 0.3 | Recovery Centre and restore rehearsal records | B017,B019,B020 | Unsupported/unverified modes stay disabled; destructive restore requires on-target disk serial and explicit consent. | [#7](https://github.com/edworthy/nexus/issues/7) |
-| **B022** | 0.4 | Mergerfs mixed-drive pool foundation | B010,B005 | Disposable 4/8/12 GiB drives combine as one path; files remain individually readable on underlying disks. | [#14](https://github.com/edworthy/nexus/issues/14) |
-| **B023** | 0.4 | Drive-add wizard with safe format option | B022 | Adding 8 GiB increases pool capacity without moving old files; wrong device/write attempts blocked. | [#14](https://github.com/edworthy/nexus/issues/14) |
+| **B022** | 0.4 | Safe data-disk preparation | B010,B005 | Import existing ext4/XFS or explicitly format one stable-ID-selected disposable data disk; system disks and unconfirmed writes are blocked. | [#14](https://github.com/edworthy/nexus/issues/14) |
+| **B023** | 0.4 | Storage layout and pool configuration | B022 | Configure independent volumes or a mergerfs file-level pool; explain capacity and failure semantics, and keep ZFS profiles behind their own acceptance gates. | [#14](https://github.com/edworthy/nexus/issues/14) |
 | **B024** | 0.4 | Balancing, evacuation and safe drive removal | B022,B023 | Interrupted jobs resume safely; no detach while files/copies remain or target is too full. | [#14](https://github.com/edworthy/nexus/issues/14) |
 | **B025** | 0.4 | Full Samba shares, permissions and quotas | B011,B022 | Windows/Linux ACL tests pass, no unauthorized read/write, pooled path ownership survives remount. | [#8](https://github.com/edworthy/nexus/issues/8) |
 | **B026** | 0.4 | Guardian live inventory and folder policy contracts | B022,B025 | No green 'protected' for unverified copies; physically identical partitions counted once; no writes yet. | [#15](https://github.com/edworthy/nexus/issues/15) |
@@ -278,23 +278,23 @@ Deliver honest network rescue and proven blank-disk restoration; unverified Wind
 
 ### 0.4 Drive Extender
 
-Deliver the WHS-inspired mixed-capacity pool with safe drive lifecycle, balancing and verified folder replicas, plus optional parity/protected volume models.
+Deliver safe disk preparation first, then the WHS-inspired mixed-capacity pool and its safe drive lifecycle. Follow with balancing, verified folder replicas and optional parity/protected volume models. Docker/Compose follows the storage programme; KVM/libvirt follows Docker.
 
-#### B022 — Mergerfs mixed-drive pool foundation
+#### B022 — Safe data-disk preparation
 
 **Depends on:** B010,B005 · **Tracking:** [#14](https://github.com/edworthy/nexus/issues/14) · **Status:** Planned
 
-**Deliver:** Optional nexus-storage package, per-disk ext4/XFS, stable UUID mounts, mergerfs namespace and pfrd/mfs test fixtures.
+**Deliver:** Optional nexus-storage package that identifies non-system disks by stable hardware identity, imports recognized ext4/XFS filesystems, or formats a specifically selected data disk as ext4/XFS only after explicit destructive confirmation; mount by UUID/PARTUUID.
 
-**Pass gate:** Disposable 4/8/12 GiB drives combine as one path; files remain individually readable on underlying disks.
+**Pass gate:** Disposable-disk tests prove the OS disk and unselected devices cannot be written, erase confirmation is explicit, and existing filesystems can be imported without formatting.
 
-#### B023 — Drive-add wizard with safe format option
+#### B023 — Storage layout and pool configuration
 
 **Depends on:** B022 · **Tracking:** [#14](https://github.com/edworthy/nexus/issues/14) · **Status:** Planned
 
-**Deliver:** Detect spare disk, inspect SMART/serial, import preformatted disk or request an explicitly consented format/mount.
+**Deliver:** Configure independent volumes or the WHS-style mergerfs file-level pool. Present the distinction from block-level JBOD/RAID0; evaluate ZFS pool profiles behind separate capacity, failure and recovery acceptance gates.
 
-**Pass gate:** Adding 8 GiB increases pool capacity without moving old files; wrong device/write attempts blocked.
+**Pass gate:** Disposable 4/8/12 GiB disks combine as one mergerfs path while individual files remain on underlying disks; a failed member and unmount/reboot cases are accurately reported. No ZFS profile is offered before its own recovery tests pass.
 
 #### B024 — Balancing, evacuation and safe drive removal
 
