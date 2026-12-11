@@ -11,13 +11,14 @@ import sys
 
 sys.path.insert(0, '/usr/lib/nexus-linux-client')
 from client_pair import PairError, apply_pairing, validate_pair_request
+from client_enrollment import enroll_and_pair
 
 
 MAX_INPUT = 2048
 
 
 def main(argv: list[str]) -> int:
-    if (os.geteuid() != 0 or argv != ['--pair'] or
+    if (os.geteuid() != 0 or argv not in (['--pair'], ['--enroll']) or
             not os.environ.get('PKEXEC_UID', '').isdigit() or
             int(os.environ['PKEXEC_UID']) <= 0):
         print(json.dumps({'status': 'blocked', 'reason': 'Local administrator approval required.'}))
@@ -26,8 +27,13 @@ def main(argv: list[str]) -> int:
         data = sys.stdin.read(MAX_INPUT + 1)
         if len(data) > MAX_INPUT:
             raise PairError('Pairing request exceeds the maximum size.')
-        request = validate_pair_request(json.loads(data))
-        result = apply_pairing(request)
+        raw = json.loads(data)
+        if argv == ['--pair']:
+            result = apply_pairing(validate_pair_request(raw))
+        else:
+            if not isinstance(raw, dict) or set(raw) != {'setup_code'} or not isinstance(raw['setup_code'], str):
+                raise PairError('Unexpected setup request fields.')
+            result = enroll_and_pair(raw['setup_code'])
     except (ValueError, TypeError, PairError):
         print(json.dumps({'status': 'blocked', 'reason': 'Pairing not confirmed; verify server credentials and local client status.'}))
         return 2

@@ -116,6 +116,11 @@ export type UrBackupStatus = {
   client_backups_verified: false; restore_verified: false; privileged_actions: false;
   note: string;
 };
+export type UrBackupLinuxEnrollment = {
+  api_version:'v1'; source:'nexus_one_time_urbackup_enrollment'; token:string;
+  nexus_url:string; tls_fingerprint:string; client_name:string;
+  urbackup_server:string; urbackup_port:number; expires_epoch:number;
+};
 export type UrBackupClientsReply = {
   api_version:'v1'; source:'urbackup_authenticated_status_api'; scope:'local_urbackup_status_only';
   data_simulated:false; observed_epoch:number; authenticated:true;
@@ -310,6 +315,10 @@ export const api = {
   urbackupStatus: () => request<UrBackupStatus>('private/backup/urbackup'),
   urbackupClients: (csrf:string,username:string,password:string) =>
     request<UrBackupClientsReply>('private/backup/urbackup/clients','POST',{username,password},csrf),
+  urbackupCreateLinuxEnrollment: (csrf:string,payload:{username:string;password:string;
+      client_name:string;urbackup_server:string;urbackup_port:number;
+      current_password:string;confirmation:string}) =>
+    request<UrBackupLinuxEnrollment>('private/backup/urbackup/enroll-linux-client','POST',payload,csrf),
   urbackupJobDiagnostics: (csrf:string,username:string,password:string,
                             client_id:number,client_name:string) =>
     request<UrBackupJobDiagnosticReply>('private/backup/urbackup/diagnostics','POST',

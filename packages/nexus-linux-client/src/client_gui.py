@@ -18,6 +18,7 @@ from gi.repository import Gdk, GLib, Gtk
 from client_core import ClientError, ClientSnapshot, probe, validate_folder
 from client_presentation import connection_presentation
 from client_pair import PairError, validate_pair_request
+from client_enrollment import parse_setup_code
 from folder_report import make_local_report
 from tray_config import ConfigError, read_console_url, save_console_url, autostart_enabled, set_autostart
 
@@ -67,6 +68,8 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.pending: str | None = None
         self.installed = False
         self.busy = False
+        self.enrollment_attempted = False
+        self.enrollment_details = None
         self.pair_eligible = False
         self.pair_attempted = False
         self.last_snapshot: ClientSnapshot | None = None
@@ -159,6 +162,46 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.sections.connect("notify::visible-child-name",
             lambda *_: scroller.get_vadjustment().set_value(0))
 
+        self.install_card = glass_card(connect_page, status=True)
+        install_head = label("Step 1 · Install the UrBackup client")
+        install_head.add_css_class("title-3")
+        self.install_card.append(install_head)
+        self.install_card.append(label(
+            "Nexus Linux Client guides the setup, but the official UrBackup client does the backup work. "
+            "Install it from the UrBackup website, then return here and click Refresh.", muted=True))
+        install_link = Gtk.LinkButton.new_with_label(
+            "https://www.urbackup.org/download.html", "Open official UrBackup downloads")
+        install_link.set_halign(Gtk.Align.START)
+        self.install_card.append(install_link)
+
+        self.enroll_card = glass_card(connect_page)
+        enroll_head = label("Step 2 · Connect with a one-time Nexus code")
+        enroll_head.add_css_class("title-3")
+        self.enroll_card.append(enroll_head)
+        self.enroll_card.append(label(
+            "For a different subnet or VPN, create a one-time setup code in the Nexus console and paste it here. "
+            "This computer verifies the Nexus HTTPS certificate before requesting the generated UrBackup key. "
+            "The code works once and expires after 10 minutes.", muted=True))
+        self.enroll_code = Gtk.PasswordEntry()
+        self.enroll_code.set_show_peek_icon(True)
+        self.enroll_code.set_placeholder_text("Paste one-time setup code")
+        self.enroll_card.append(self.enroll_code)
+        self.enroll_code_preview = label("No setup code entered", muted=True)
+        self.enroll_card.append(self.enroll_code_preview)
+        self.enroll_consent = Gtk.CheckButton(label=(
+            "I trust this Nexus server and approve connecting this computer to the UrBackup server shown above."))
+        self.enroll_consent.connect("toggled", self._sync_enrollment_button)
+        self.enroll_card.append(self.enroll_consent)
+        self.enroll_button = Gtk.Button(label="Set up and connect")
+        self.enroll_button.add_css_class("suggested-action")
+        self.enroll_button.set_halign(Gtk.Align.START)
+        self.enroll_button.connect("clicked", self.enroll_server)
+        self.enroll_card.append(self.enroll_button)
+        self.enroll_result = label(
+            "Your desktop administrator password is requested locally before UrBackup is changed.", muted=True)
+        self.enroll_card.append(self.enroll_result)
+        self.enroll_code.connect("changed", self._enrollment_code_changed)
+
         lan_card = glass_card(connect_page, status=True)
         lan_head = label("Same subnet? No client key needed.")
         lan_head.add_css_class("title-3")
@@ -168,7 +211,7 @@ class ClientWindow(Gtk.ApplicationWindow):
             "discovers the client automatically. Check that the server is running, "
             "wait about a minute, then click Refresh.", muted=True))
 
-        pair_expander = Gtk.Expander(label="Advanced: Internet client pairing")
+        pair_expander = Gtk.Expander(label="Advanced: connect with an existing UrBackup key")
         pair_expander.set_expanded(False)
         pair_body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
         pair_expander.set_child(pair_body)
@@ -287,6 +330,9 @@ class ClientWindow(Gtk.ApplicationWindow):
         self.approval.set_sensitive(self.pending is not None and not self.busy and self.installed)
         self.add_button.set_sensitive(bool(self.pending and self.approval.get_active()
                                            and self.installed and not self.busy))
+        self.install_card.set_visible(not self.installed)
+        self.enroll_card.set_visible(self.installed)
+        self._sync_enrollment_button()
         self._sync_pair_buttons()
         self.report_button.set_sensitive(bool(not self.busy and self.last_snapshot
             and self.last_snapshot.folder_list_readable and self.last_snapshot.folders))
@@ -345,6 +391,75 @@ class ClientWindow(Gtk.ApplicationWindow):
             and not self.pair_attempted and self.pair_consent.get_active()
             and self.pair_host.get_text().strip() and self.pair_name.get_text().strip()
             and self.pair_port.get_text().strip() and self.pair_key.get_text()))
+
+    def _enrollment_code_changed(self, *_args):
+        self.enrollment_attempted = False
+        self.enroll_consent.set_active(False)
+        try:
+            details = parse_setup_code(self.enroll_code.get_text())
+        except PairError:
+            self.enrollment_details = None
+            self.enroll_code_preview.set_text("Paste a valid setup code from the Nexus console.")
+        else:
+            self.enrollment_details = details
+            self.enroll_code_preview.set_text(
+                f"Nexus: {details['nexus_url']} · UrBackup: {details['urbackup_server']}:{details['urbackup_port']} · "
+                f"Client: {details['client_name']} · expires {time.strftime('%H:%M', time.localtime(details['expires_epoch']))}")
+        self._sync_enrollment_button()
+
+    def _sync_enrollment_button(self, *_args):
+        if hasattr(self, "enroll_button"):
+            self.enroll_button.set_sensitive(bool(
+                self.installed and not self.busy and not self.enrollment_attempted
+                and self.enrollment_details and self.enroll_consent.get_active()))
+
+    def enroll_server(self, *_args):
+        if (not self.installed or self.busy or self.enrollment_attempted
+                or not self.enroll_consent.get_active() or not self.enrollment_details):
+            return
+        code = self.enroll_code.get_text()
+        try:
+            parse_setup_code(code)
+        except PairError as exc:
+            self.enroll_result.set_text(str(exc))
+            return
+        self.enroll_code.set_text("")
+        self.enrollment_details = None
+        self.enroll_consent.set_active(False)
+        self.enrollment_attempted = True
+        self.busy = True
+        self._sync_buttons()
+        self.enroll_result.set_text("Requesting local administrator approval and connecting securely…")
+
+        def worker():
+            try:
+                outcome = subprocess.run([PKEXEC, PAIR_HELPER, "--enroll"],
+                    input=json.dumps({"setup_code": code}), stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL, text=True, timeout=120, check=False)
+                if outcome.returncode in (126, 127):
+                    message = "Administrator approval was cancelled or unavailable. Create a fresh code before trying again."
+                elif outcome.returncode != 0:
+                    message = "Setup was refused or its outcome is unknown. Refresh UrBackup status before retrying."
+                else:
+                    result = json.loads(outcome.stdout)
+                    if result.get("status") == "connection_reported" and result.get("connection_reported") is True:
+                        message = "UrBackup reports this computer connected. No backup or restore has been verified."
+                    elif result.get("status") == "settings_submitted_unverified":
+                        message = "Setup was submitted; connection is not yet verified. Click Refresh after UrBackup reconnects."
+                    else:
+                        message = "Unexpected setup result. Inspect UrBackup status before continuing."
+            except (OSError, ValueError, TypeError, subprocess.TimeoutExpired):
+                message = "Setup outcome unknown. Refresh UrBackup status and create a fresh code if needed."
+            GLib.idle_add(self._finish_enrollment, message)
+
+        Thread(target=worker, daemon=True).start()
+
+    def _finish_enrollment(self, message: str):
+        self.busy = False
+        self.enroll_result.set_text(message)
+        self._sync_buttons()
+        self.refresh()
+        return False
 
     def pair_server(self, *_args):
         if not self.installed or self.busy or not self.pair_consent.get_active():
@@ -438,9 +553,9 @@ class ClientWindow(Gtk.ApplicationWindow):
             if snapshot.connected_reported and snapshot.reported_servers == 0:
                 message = "UrBackup reports Internet connectivity but an empty server list. Verify the client is online in the server console; backups are not confirmed."
             elif snapshot.reported_servers == 0 and snapshot.internet_status == "connecting_failed":
-                message = "UrBackup Internet mode failed to connect. If you are setting up a remote client, check the server name, TCP port 55415, firewall and generated key in Advanced pairing. Existing configuration is not overwritten here."
+                message = "UrBackup Internet mode failed to connect. For a new VPN client, create a fresh one-time code in the Nexus console and check the server address, TCP port and firewall. Existing configuration is not overwritten here."
             elif snapshot.reported_servers == 0 and snapshot.internet_status in ("no_server", "wait_local"):
-                message = "No server reported yet. On the same subnet with UrBackup discovery enabled, UrBackup should discover this computer automatically without a key. Check the server service, wait about a minute and Refresh. Use Advanced pairing only for Internet mode."
+                message = "No server reported yet. On the same subnet, UrBackup should discover this computer without a key. For a VPN or another subnet, create a one-time setup code in the Nexus console. Check the server service, wait about a minute and Refresh."
             elif snapshot.reported_servers == 0:
                 message = f"No servers listed, connection state {snapshot.internet_status or 'unknown'}. Wait for client startup or inspect its settings before pairing."
             elif snapshot.connected_reported and snapshot.internet_status == "connected":

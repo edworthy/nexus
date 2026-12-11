@@ -2,7 +2,7 @@
 
 This single Debian package combines the current Nexus Core, Recovery, HTTPS Auth, Secure Helper, compiled Classic Glass Console and Welcome into a genuine dpkg-owned `.deb`, without installing nested packages or preconfigured credentials.
 
-**Current source revision:** Suite `0.1.0~alpha3-71`, Web `0.1.0-54`, Auth `0.1.0-41`, Core `0.1.0-28`; Linux Client `0.1.0-9` is rebuilt and bundled with each Suite release. Applications adds optional owner-mediated Docker/Compose and OwnTone service management. OwnTone indexes one explicitly selected mounted music folder, reports provider-observed counts and scan state, and supports an owner-opt-in DAAP/Bonjour share bound to one selected private IPv4 address with separate generated DAAP and web-admin passwords. Sharing remains off by default; Nexus makes no firewall changes. The listener uses unencrypted HTTP, so only use a trusted LAN. The Shared Folders page can now start or stop a locally provisioned SMB service after owner-password reauthentication; Samba installation, account creation, ACL grants and share configuration remain explicit local steps. SMB client access is not verified. Nexus browsing/playback and Spotify setup are not included. Spotify downloads and DRM removal are not supported. The selected music source must already be readable by `owntone`; Nexus mounts it read-only and does not alter permissions. Storage prepares local ext4/XFS formatting and layout commands; B023 can record independent mounted volumes or configure an optional mergerfs file-level pool from persistent ext4/XFS mounts. It never imports or formats disks during pool setup. Storage disposable-disk, mergerfs failure/reboot, OwnTone install/index/discovery/client playback, and VM acceptance remain open; this is not a production-ready storage, music or backup system.
+**Current source revision:** Suite `0.1.0~alpha3-72`, Web `0.1.0-55`, Auth `0.1.0-42`, Core `0.1.0-28`; Linux Client `0.1.0-10` is rebuilt and bundled with each Suite release. The Linux Client now guides installation of the official UrBackup client and can redeem a one-use, ten-minute Nexus setup code for VPN or routed-subnet pairing. The owner confirms client creation in the console; the target computer checks the Nexus TLS certificate pin and asks its local administrator before changing UrBackup settings. Same-subnet discovery remains key-free. Actual Linux desktop, VPN, first-backup and restore acceptance remain open. Applications adds optional owner-mediated Docker/Compose and OwnTone service management. OwnTone indexes one explicitly selected mounted music folder, reports provider-observed counts and scan state, and supports an owner-opt-in DAAP/Bonjour share bound to one selected private IPv4 address with separate generated DAAP and web-admin passwords. Sharing remains off by default; Nexus makes no firewall changes. The listener uses unencrypted HTTP, so only use a trusted LAN. The Shared Folders page can start or stop a locally provisioned SMB service after owner-password reauthentication; Samba installation, account creation, ACL grants and share configuration remain explicit local steps. SMB client access is not verified. Nexus browsing/playback and Spotify setup are not included. Spotify downloads and DRM removal are not supported. The selected music source must already be readable by `owntone`; Nexus mounts it read-only and does not alter permissions. Storage prepares local ext4/XFS formatting and layout commands; B023 can record independent mounted volumes or configure an optional mergerfs file-level pool from persistent ext4/XFS mounts. It never imports or formats disks during pool setup. Storage disposable-disk, mergerfs failure/reboot, OwnTone install/index/discovery/client playback, and VM acceptance remain open; this is not a production-ready storage, music or backup system.
 
 ## Build one DEB locally
 
@@ -12,7 +12,7 @@ On Ubuntu 26.04 or Debian 13 with Node.js 22, npm, Python 3 and `dpkg-deb` avail
 git clone https://github.com/edworthy/nexus.git
 cd nexus
 (cd web/nexus-web && npm ci && npm run build)
-bash packages/nexus-suite/build-deb.sh out/nexus-suite-alpha3-71
+bash packages/nexus-suite/build-deb.sh out/nexus-suite-alpha3-72
 ```
 
 This builds the production Web assets, Linux Client package and consolidated Suite archive, then checks package identity, SHA-256 and archive policy. It does not run automated feature tests, install the DEB, change host disks or start Nexus services.
@@ -20,9 +20,9 @@ This builds the production Web assets, Linux Client package and consolidated Sui
 Output after successful local testing:
 
 ```text
-out/nexus-suite-alpha3-71/nexus-suite_0.1.0~alpha3-71_all.deb
-out/nexus-suite-alpha3-71/nexus-suite_0.1.0~alpha3-71_all.deb.sha256
-out/nexus-suite-alpha3-71/nexus-suite_0.1.0~alpha3-71_all.deb.qa.json
+out/nexus-suite-alpha3-72/nexus-suite_0.1.0~alpha3-72_all.deb
+out/nexus-suite-alpha3-72/nexus-suite_0.1.0~alpha3-72_all.deb.sha256
+out/nexus-suite-alpha3-72/nexus-suite_0.1.0~alpha3-72_all.deb.qa.json
 ```
 
 The GitHub Suite CI workflow can be started **manually** if Actions is enabled on the repository. If Actions is disabled, no remote artifact is produced; build locally using the above command.
@@ -33,13 +33,13 @@ From the folder containing the built DEB, after separately backing up any existi
 
 ```bash
 sudo apt update
-sudo apt -s install ./nexus-suite_0.1.0~alpha3-33_all.deb
+sudo apt -s install ./nexus-suite_0.1.0~alpha3-72_all.deb
 ```
 
 Read the simulated APT transaction. The Suite `Conflicts/Replaces` existing modular `nexus-core`, `nexus-auth`, `nexus-web` and other split Nexus DEBs, so APT may propose removing them. **Stop if it would remove unrelated packages.** On an isolated clean test machine, proceed:
 
 ```bash
-sudo apt install ./nexus-suite_0.1.0~alpha3-33_all.deb
+sudo apt install ./nexus-suite_0.1.0~alpha3-72_all.deb
 sudo nexus-suite-setup
 # Open the printed HTTPS URL in your browser, or click Nexus Setup on the desktop.
 ```

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Alpha3-52 standalone endpoint package: never installs/enables services.
+# Standalone endpoint package: never installs/enables services.
 set -euo pipefail
 umask 022
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"
@@ -16,6 +16,7 @@ BASE="$ROOT/packages/nexus-linux-client/src"
 install -D -m 0644 "$BASE/client_core.py" "$STAGE/usr/lib/nexus-linux-client/client_core.py"
 install -D -m 0644 "$BASE/client_presentation.py" "$STAGE/usr/lib/nexus-linux-client/client_presentation.py"
 install -D -m 0644 "$BASE/client_pair.py" "$STAGE/usr/lib/nexus-linux-client/client_pair.py"
+install -D -m 0644 "$BASE/client_enrollment.py" "$STAGE/usr/lib/nexus-linux-client/client_enrollment.py"
 install -D -m 0644 "$BASE/folder_report.py" "$STAGE/usr/lib/nexus-linux-client/folder_report.py"
 install -D -m 0644 "$BASE/tray_config.py" "$STAGE/usr/lib/nexus-linux-client/tray_config.py"
 install -D -m 0644 "$BASE/client_tray.py" "$STAGE/usr/lib/nexus-linux-client/client_tray.py"
@@ -31,6 +32,7 @@ install -D -m 0755 "$BASE/nexus-linux-client" "$STAGE/usr/bin/nexus-linux-client
 install -D -m 0644 "$BASE/org.nexus.LinuxClient.desktop" "$STAGE/usr/share/applications/org.nexus.LinuxClient.desktop"
 install -D -m 0644 "$BASE/org.nexus.linux-client.policy" "$STAGE/usr/share/polkit-1/actions/org.nexus.linux-client.policy"
 install -D -m 0644 "$BASE/org.nexus.linux-client.pair.policy" "$STAGE/usr/share/polkit-1/actions/org.nexus.linux-client.pair.policy"
+install -D -m 0644 "$BASE/org.nexus.linux-client.enroll.policy" "$STAGE/usr/share/polkit-1/actions/org.nexus.linux-client.enroll.policy"
 install -D -m 0644 "$ROOT/packages/nexus-linux-client/README.md" "$STAGE/usr/share/doc/nexus-linux-client/README.md"
 mkdir -p "$STAGE/DEBIAN"
 cat > "$STAGE/DEBIAN/control" <<EOF
@@ -43,10 +45,10 @@ Maintainer: Project Nexus <noreply@github.com>
 Depends: python3 (>= 3.11), python3-gi, gir1.2-gtk-4.0 (>= 4.10), pkexec
 Recommends: gir1.2-gtk-3.0, gir1.2-ayatanaappindicator3-0.1
 Suggests: gnome-shell-extension-appindicator
-Description: Nexus GTK4 UrBackup folder setup and local server pairing (alpha)
- A local, desktop-only GTK4 wizard for choosing personal backup folders.
- Optional PolicyKit approval applies one bounded local UrBackup folder change.
- Locally approved UrBackup internet-client pairing with a server-generated key.
+Description: Nexus GTK4 UrBackup folder setup and local server enrollment (alpha)
+ A local GTK4 wizard for installing, pairing and configuring backup folders.
+ One-time server enrollment is pinned to the Nexus HTTPS certificate and
+ requires local administrator approval before changing UrBackup client settings.
  Does not start backup jobs or certify a restore.
 EOF
 # Do not ship maintainer scripts, postinst service starts or privileged files.

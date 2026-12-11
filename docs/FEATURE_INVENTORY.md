@@ -105,7 +105,7 @@
 | F050 | Schedules, retention, policies and per-client exclusions | B016 | Core | Planned |
 | F051 | Backup repository space, error alerts and verification | B016 | Core | Planned |
 | F052 | Browse/restore files with ownership/metadata tests | B016 | Core | Planned |
-| F053 | Client enrolment, approval and version-aware updates | B013,B014,B015 | Core | Planned |
+| F053 | Client enrolment, approval and version-aware updates | B013,B014,B015 | Core | Alpha3-72 adds one-use, TLS-pinned Nexus enrollment for the Linux client with owner approval and local administrator consent; broader client updates, real backup and restore validation remain planned |
 
 ### Network and bare-metal recovery
 

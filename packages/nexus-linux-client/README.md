@@ -4,16 +4,16 @@ Standalone GTK4 desktop endpoint package for Debian 13 / Ubuntu; it is **not**
 installed on the headless Nexus server. The official UrBackup Linux client
 must already be installed and running. Nexus does not install UrBackup.
 
-## Linux Client 0.1.0-9 — simpler LAN setup
+## Linux Client 0.1.0-10 — guided VPN enrollment
 
-The first Connect page now explains that a same-LAN client is discovered automatically and does not need an authentication key. Internet-client pairing and the server-generated key form are hidden under an advanced section. For a VPN or another routed subnet, open the Nexus server address through the VPN; the server accepts private routed/VPN source addresses when its private HTTPS listener is enabled. UrBackup LAN discovery itself does not cross subnets, so use the server's IP/hostname hint for that mode. The compact layout and viewport fixes from 0.1.0-8 and 0.1.0-7 remain.
+The Connect page now links to the official UrBackup download and explains the order of setup. On the same subnet, the UrBackup client is discovered without a key. For a VPN or routed subnet, an owner can create a one-use setup code from the Nexus console; the target client verifies the exact Nexus HTTPS certificate fingerprint, then obtains the generated UrBackup key and applies the settings only after a local administrator approves. Setup codes expire after ten minutes and are consumed once. Nexus keeps the UrBackup session in memory only until redemption and never returns the generated key to the console. The compact layout and viewport fixes remain.
 
 Build and install the standalone endpoint package:
 
 ```bash
 cd ~/Git/nexus
 bash packages/nexus-linux-client/build-deb.sh "$PWD/out/nexus-client"
-sudo apt install ./out/nexus-client/nexus-linux-client_0.1.0-9_all.deb
+sudo apt install ./out/nexus-client/nexus-linux-client_0.1.0-10_all.deb
 ```
 
 ## Linux Client 0.1.0-7 — blank window layout regression fix
@@ -53,18 +53,10 @@ regressions.
 
 ## Use the GUI
 
-1. Install the updated client package on the computer to protect:
-       sudo apt install ./nexus-linux-client_0.1.0-9_all.deb
-2. Start **Nexus Linux Client** from the applications menu.
-3. If both computers are on the same subnet, wait about a minute and
-   click **Refresh**. No client authentication key is needed for this route.
-4. Use **Advanced: Internet client pairing** only for a computer outside
-   the LAN. Start the UrBackup service first, then in its web administration
-   console choose **Status > Add new client > Internet client**. UrBackup
-   generates the client name and authentication key there. Enter those in
-   Nexus Linux Client with the server hostname/IP and Internet-client TCP
-   port **55415** (not web port **55414**), review the details, approve the
-   local PolicyKit prompt and connect. The key is cleared from the GUI input.
+1. Install the standalone Nexus Linux Client package from its DEB.
+2. Install the official UrBackup client from the link shown in Nexus Linux Client, then return and click **Refresh**. Nexus does not install third-party software for you.
+3. If both computers are on the same subnet, wait about a minute and click **Refresh**. No client authentication key is needed for this route.
+4. For a VPN or another subnet, open the Nexus console directly over the private network. In **Computer backups**, create a one-time Linux setup code with an UrBackup account that can add clients. Enter the code in Nexus Linux Client, review the Nexus certificate, server address, port and client name, tick the approval box, then approve the local PolicyKit prompt.
 5. Click **Refresh** and inspect UrBackup's reported connection status.
    A submitted configuration is not a confirmed connection, backup or restore.
 6. Choose a non-hidden subfolder of your home and approve its addition.
@@ -77,10 +69,12 @@ retried.
 
 ## Security and limitations
 
-The GUI runs without root. Pairing uses a separate fixed PolicyKit helper
-which only accepts an allowlisted server, port, client name and auth key from
-standard input, not from the pkexec command line. It verifies the client state
-before invoking the local official UrBackup CLI with these settings:
+The GUI runs without root. Both manual pairing and one-time enrollment use a
+separate fixed PolicyKit helper with bounded input from standard input, not
+the pkexec command line. Enrollment requires the typed setup code to match an
+exact SHA-256 certificate pin before exchanging it with Nexus over HTTPS. The
+helper checks that no UrBackup server is already configured before applying
+settings through the official UrBackup CLI:
 internet_mode_enabled, internet_server, internet_server_port, computername,
 internet_authkey. No arbitrary shell, remote command, service restart,
 default config file edit or remote client installation.
@@ -88,9 +82,9 @@ default config file edit or remote client installation.
 The helper never logs or echoes the auth key. The **upstream UrBackup CLI**
 temporarily includes it in its own set-settings process arguments, and the
 UrBackup client may persist it to maintain the connection. This is an
-upstream-interface limitation. Treat the generated key as a credential and
-do not use a Nexus login password. A future hardened interface should avoid
-exposure in child argv entirely.
+upstream-interface limitation. Do not use a Nexus login password as a client
+key. If setup times out after code redemption, refresh status and create a
+new code; the original is one-use.
 
 UrBackup Internet mode has its own authenticated encrypted transport. A
 client-reported Internet connection is still not independent verification
@@ -109,7 +103,7 @@ From the Nexus repository root:
 
     python3 -m unittest discover -s packages/nexus-linux-client/tests -v
     bash packages/nexus-linux-client/build-deb.sh out/nexus-client
-    python3 packages/nexus-linux-client/qa/verify_client.py out/nexus-client/nexus-linux-client_0.1.0-9_all.deb
+    python3 packages/nexus-linux-client/qa/verify_client.py out/nexus-client/nexus-linux-client_0.1.0-10_all.deb
 
 Headless tests require no root, UrBackup or GTK installation.
 Disposable Debian/Ubuntu desktop and actual connection tests remain required.

@@ -9,6 +9,7 @@ import WindowsFirstBackup from './WindowsFirstBackup';
 import BackupPolicyWizard from './BackupPolicyWizard';
 import BackupManagementPanel from './BackupManagementPanel';
 import BackupFleetOverview from './BackupFleetOverview';
+import LinuxClientEnrollment from './LinuxClientEnrollment';
 import { buildBackupFleetOverview } from './backupFleetOverview';
 import GlassIcon from './GlassIcon';
 import ServerClock from './ServerClock';
@@ -309,6 +310,7 @@ function UrBackupDiscoveryPanel({owner,csrf}:{owner:boolean;csrf:string}) {
         <p className="small-muted">Across NAT/the Internet, create an Internet client on the UrBackup server, then use <strong>Connect this computer</strong> in Nexus Linux Client with its server-generated name and key. The default Internet client TCP port is <code>55415</code> (web administration is <code>55414</code>). Never trust an unknown server automatically.</p>
         <p className="small-muted">Allow the applicable trusted-network traffic: UrBackup's discovery on UDP 35622, and client file/command traffic on TCP 35621 and 35623; route and firewall rules depend on the chosen mode.</p>
       </details>
+      <LinuxClientEnrollment csrf={csrf} serverActive={report?.service_status==='active'}/>
       {clientError&&<ErrorMessage message={clientError}/>}
       <BackupFleetOverview report={clientStatus}
         selectedClientId={selectedClientId} onSelectClient={setSelectedClientId}/>

@@ -392,6 +392,8 @@ Optional, permission-aware Docker engine and curated apps; no Docker dependency 
 
 **Optional native media-service lane:** [Nexus Music Server](MUSIC_SERVER.md) is planned as **Alpha3-56–60** after the Alpha3-53–55 backup priorities. Alpha3-68 adds owner-confirmed OwnTone service management; alpha3-69 adds a read-only approved library and live index status; alpha3-70 adds opt-in DAAP/Bonjour sharing bound to one selected private IPv4 address, with separate generated passwords. Its independent service does **not require Docker** and preserves B006/B007 authentication and B005 privileged-action controls. **Status: implemented in source / unverified; DAAP client, Avahi, playback and B033 acceptance gates remain open.**
 
+**Linux client setup slice (Alpha3-72):** the Nexus console can prepare a one-use, ten-minute UrBackup client enrollment code after owner reauthentication and typed confirmation. The Linux Client checks the Nexus certificate fingerprint, preflights existing client configuration and requires local PolicyKit approval before applying the generated settings. Same-subnet discovery stays automatic. This does not complete B014: official-client installation remains operator initiated, and real VPN, first backup, file restore and supported-distribution acceptance are open.
+
 ### 0.6 Virtualisation
 
 Optional KVM/libvirt guest lifecycle and tested VM restore, without public VM consoles.

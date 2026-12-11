@@ -136,6 +136,14 @@ _urbackup_policy_guard = threading.Lock()
 _urbackup_policy_last = [0.0]
 
 _urbackup_lookup_slots = threading.BoundedSemaphore(2)
+# Linux client enrollment tickets are short lived, one use and process-memory
+# only. Auth/listener restarts deliberately invalidate them.
+URBACKUP_ENROLLMENT_TTL = 10 * 60
+URBACKUP_ENROLLMENT_MAX_PENDING = 16
+_urbackup_enrollment_lock = threading.Lock()
+_urbackup_enrollment_create_lock = threading.Lock()
+_urbackup_enrollments: dict[str, dict] = {}
+_urbackup_enrollment_failures: dict[str, tuple[float, int]] = {}
 # B013: one confirmed start at a time. The cooldown also covers ambiguous
 # network outcomes, preventing repeated starts after a lost response.
 urbackup_start_full_file = _ub_clients.request_full_file_backup
@@ -881,6 +889,48 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=(),
         allowed_hosts = {f'{name}:{port}' for name in (lan_policy['address'], *lan_names)}
         allowed_origins = {'https://' + item for item in allowed_hosts}
 
+    def enrollment_tls_identity(host_header):
+        """Return this listener's exact HTTPS origin and certificate pin."""
+        if local_http or not isinstance(host_header, str):
+            return None
+        try:
+            parsed = urlsplit('https://' + host_header)
+            hostname = parsed.hostname
+            if (parsed.scheme != 'https' or parsed.username is not None or
+                    parsed.password is not None or parsed.path or parsed.query or
+                    parsed.fragment or host_header not in allowed_hosts or not hostname):
+                return None
+            if lan_policy is None:
+                cert_path = store.dir / 'https.crt'
+            else:
+                address = str(ipaddress.IPv4Address(lan_policy['address']))
+                if hostname in lan_names and lan_names:
+                    cert_path = store.dir / ('lan-' + address + '-' + lan_names[0]) / 'https.crt'
+                else:
+                    cert_path = store.dir / ('lan-' + address) / 'https.crt'
+            if cert_path.is_symlink():
+                return None
+            flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_CLOEXEC', 0)
+            fd = os.open(cert_path, flags)
+            try:
+                info = os.fstat(fd)
+                if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or
+                        info.st_nlink != 1 or info.st_mode & 0o022 or
+                        info.st_size > 65536):
+                    return None
+                pem = os.read(fd, 65537)
+            finally:
+                os.close(fd)
+            if len(pem) != info.st_size:
+                return None
+            der = ssl.PEM_cert_to_DER_cert(pem.decode('ascii'))
+            digest = hashlib.sha256(der).digest()
+            fingerprint = ':'.join(f'{byte:02X}' for byte in digest)
+            return {'nexus_url': 'https://' + host_header,
+                    'tls_fingerprint': fingerprint}
+        except (OSError, ValueError, UnicodeError, KeyError, TypeError, ssl.SSLError):
+            return None
+
     class Handler(BaseHTTPRequestHandler):
         server_version = 'NexusAuth/' + VERSION
         sys_version = ''
@@ -1072,6 +1122,53 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=(),
 
         def post(self, path, payload):
             peer = self.client_address[0]
+            if path == '/api/v1/client-setup/redeem':
+                # Native client only: no browser origin, cookies or CORS. The
+                # helper separately pins this exact server certificate.
+                if (local_http or not isinstance(self.connection, ssl.SSLSocket) or
+                        self.headers.get('Origin') is not None or set(payload) != {'token'} or
+                        not isinstance(payload.get('token'), str) or
+                        not re.fullmatch(r'[A-Za-z0-9_-]{43}', payload['token'])):
+                    return self.respond(400, {'error': 'invalid_setup_code'})
+                now = time.monotonic()
+                with _urbackup_enrollment_lock:
+                    for key in list(_urbackup_enrollments):
+                        if _urbackup_enrollments[key]['expires_monotonic'] <= now:
+                            _urbackup_enrollments.pop(key, None)
+                    for address, (started, _count) in list(_urbackup_enrollment_failures.items()):
+                        if now - started >= 300:
+                            _urbackup_enrollment_failures.pop(address, None)
+                    failure = _urbackup_enrollment_failures.get(peer)
+                    if failure is not None and failure[1] >= 5:
+                        return self.respond(429, {'error': 'setup_code_rate_limited'})
+                    code_hash = hashlib.sha256(payload['token'].encode('ascii')).hexdigest()
+                    ticket = _urbackup_enrollments.pop(code_hash, None)
+                    if ticket is None or ticket['expires_monotonic'] <= now:
+                        started, count = failure if failure is not None else (now, 0)
+                        _urbackup_enrollment_failures[peer] = (started, count + 1)
+                        return self.respond(410, {'error': 'setup_code_unavailable'})
+                try:
+                    result = _ub_clients.create_enrolled_client(
+                        ticket['session'], ticket['client_name'],
+                        ticket['urbackup_server'], ticket['urbackup_port'])
+                except _ub_clients.ClientAuthenticationError:
+                    return self.respond(403, {'error': 'urbackup_enrollment_login_expired'})
+                except (_ub_clients.ClientStatusError, OSError, TimeoutError, ValueError):
+                    return self.respond(503, {'error': 'urbackup_enrollment_unavailable'})
+                with _urbackup_enrollment_lock:
+                    _urbackup_enrollment_failures.pop(peer, None)
+                return self.respond(200, {
+                    'api_version': 'v1',
+                    'source': 'urbackup_one_time_client_enrollment',
+                    'client_name': result['client_name'],
+                    'urbackup_server': result['urbackup_server'],
+                    'urbackup_port': result['urbackup_port'],
+                    'auth_key': result['auth_key'],
+                    'credentials_stored': False,
+                    'server_identity_independently_verified': False,
+                    'backup_completed': False,
+                    'restore_verified': False,
+                })
             if path == '/api/v1/auth/enroll':
                 if set(payload) != {'username', 'password', 'bootstrap'}:
                     return self.respond(400, {'error': 'invalid_fields'})
@@ -1409,6 +1506,72 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=(),
                     return self.respond(503, {'error': 'urbackup_clients_unavailable'})
                 finally:
                     _urbackup_lookup_slots.release()
+            if path == '/api/v1/private/backup/urbackup/enroll-linux-client':
+                if user['role'] != 'owner':
+                    return self.respond(403, {'error': 'owner_required'})
+                expected = {'username', 'password', 'client_name', 'urbackup_server',
+                            'urbackup_port', 'current_password', 'confirmation'}
+                if (set(payload) != expected or
+                        not all(isinstance(payload[k], str) for k in
+                                ('username', 'password', 'client_name', 'urbackup_server',
+                                 'current_password', 'confirmation')) or
+                        type(payload['urbackup_port']) is not int or
+                        payload['confirmation'] != 'CREATE ONE-TIME LINUX SETUP'):
+                    return self.respond(400, {'error': 'invalid_enrollment_request'})
+                identity = enrollment_tls_identity(self.headers.get('Host', '').lower())
+                if identity is None:
+                    return self.respond(503, {'error': 'direct_https_identity_unavailable'})
+                try:
+                    store.authorize_setup_action(user, payload['current_password'], peer,
+                                                 'urbackup_linux_client_enrollment')
+                except AuthError:
+                    return self.respond(403, {'error': 'owner_reauthentication_required'})
+                observed = core_urbackup_status()
+                if (not isinstance(observed, dict) or
+                        observed.get('package_status') != 'installed' or
+                        observed.get('service_status') != 'active' or
+                        observed.get('local_web_port', {}).get('status') != 'reachable_unverified'):
+                    return self.respond(503, {'error': 'urbackup_local_service_unverified'})
+                if not _urbackup_enrollment_create_lock.acquire(blocking=False):
+                    return self.respond(429, {'error': 'urbackup_enrollment_busy'})
+                try:
+                    try:
+                        prepared = _ub_clients.prepare_client_enrollment(
+                            payload['username'], payload['password'], payload['client_name'],
+                            payload['urbackup_server'], payload['urbackup_port'])
+                    except _ub_clients.ClientAuthenticationError:
+                        return self.respond(403, {'error': 'urbackup_login_denied'})
+                    except (_ub_clients.ClientStatusError, OSError, TimeoutError, ValueError):
+                        return self.respond(503, {'error': 'urbackup_enrollment_unavailable'})
+                    token = secrets.token_urlsafe(32)
+                    token_hash = hashlib.sha256(token.encode('ascii')).hexdigest()
+                    now = time.monotonic()
+                    expires_epoch = int(time.time()) + URBACKUP_ENROLLMENT_TTL
+                    with _urbackup_enrollment_lock:
+                        for key in list(_urbackup_enrollments):
+                            if _urbackup_enrollments[key]['expires_monotonic'] <= now:
+                                _urbackup_enrollments.pop(key, None)
+                        if len(_urbackup_enrollments) >= URBACKUP_ENROLLMENT_MAX_PENDING:
+                            return self.respond(429, {'error': 'urbackup_enrollment_capacity'})
+                        _urbackup_enrollments[token_hash] = {
+                            **prepared,
+                            'expires_monotonic': now + URBACKUP_ENROLLMENT_TTL,
+                        }
+                    return self.respond(201, {
+                        'api_version': 'v1',
+                        'source': 'nexus_one_time_urbackup_enrollment',
+                        'token': token,
+                        **identity,
+                        'client_name': prepared['client_name'],
+                        'urbackup_server': prepared['urbackup_server'],
+                        'urbackup_port': prepared['urbackup_port'],
+                        'expires_epoch': expires_epoch,
+                        'expires_in_seconds': URBACKUP_ENROLLMENT_TTL,
+                        'credentials_stored': False,
+                        'auth_key_created': False,
+                    })
+                finally:
+                    _urbackup_enrollment_create_lock.release()
             if path == '/api/v1/auth/logout':
                 if payload:
                     return self.respond(400, {'error': 'invalid_fields'})

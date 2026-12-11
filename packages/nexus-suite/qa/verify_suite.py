@@ -275,6 +275,13 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
         raise ValueError("OwnTone package pin, loopback default, authenticated private LAN sharing, read-only library, lifecycle or APT safeguards missing")
     broker = data["usr/lib/nexus-suite/nexus_setup_broker.py"][1].decode()
     auth = data["usr/lib/nexus-auth/nexus_auth.py"][1].decode()
+    urbackup_clients = data["usr/lib/nexus-auth/nexus_urbackup_clients.py"][1].decode()
+    if ("enroll-linux-client" not in auth or "/api/v1/client-setup/redeem" not in auth or
+            "CREATE ONE-TIME LINUX SETUP" not in auth or
+            "URBACKUP_ENROLLMENT_TTL = 10 * 60" not in auth or
+            "prepare_client_enrollment" not in urbackup_clients or
+            "create_enrolled_client" not in urbackup_clients):
+        raise ValueError("Linux setup-code enrollment is missing its bounded owner and one-use server paths")
     if ("music-sharing-enable" not in broker or "music-sharing-disable" not in broker or
             "optional_owntone_loopback_or_private_lan_daap" not in broker or
             "music-sharing-enable" not in auth or "music-sharing-disable" not in auth):
@@ -290,6 +297,11 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
     if ("Enable SMB sharing" not in web_assets or "Disable SMB sharing" not in web_assets or
             "Current owner password" not in web_assets or "smb-enable" not in web_assets):
         raise ValueError("SMB owner controls are missing from the compiled Glass console")
+    if ("Set up a Linux computer over VPN or another subnet" not in web_assets or
+            "Create one-time setup code" not in web_assets or
+            "NEXUS-SETUP-1:" not in web_assets or
+            "Cloudflare Access is not supported" not in web_assets):
+        raise ValueError("Guided Linux enrollment form is missing from the compiled Glass console")
     if ("/usr/bin/nexus-music disable 'STOP AND DISABLE OWNTONE'" not in control["prerm"][1].decode() or
             "owntone" in deps.lower()):
         raise ValueError("Suite removal must disable its separately managed OwnTone service")

@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 REQUIRED = {
     "usr/lib/nexus-linux-client/client_core.py",
     "usr/lib/nexus-linux-client/client_pair.py",
+    "usr/lib/nexus-linux-client/client_enrollment.py",
     "usr/lib/nexus-linux-client/folder_report.py",
     "usr/lib/nexus-linux-client/tray_config.py",
     "usr/lib/nexus-linux-client/client_tray.py",
@@ -26,6 +27,7 @@ REQUIRED = {
     "usr/share/applications/org.nexus.LinuxClient.desktop",
     "usr/share/polkit-1/actions/org.nexus.linux-client.policy",
     "usr/share/polkit-1/actions/org.nexus.linux-client.pair.policy",
+    "usr/share/polkit-1/actions/org.nexus.linux-client.enroll.policy",
 }
 
 
@@ -110,7 +112,34 @@ def verify(deb: Path) -> None:
         raise ValueError("Pairing policy not scoped to the local helper")
     if pairing_annotations.get("org.freedesktop.policykit.exec.argv1") != "--pair":
         raise ValueError("Pairing policy does not match the fixed operation")
-    print("Nexus Client package audit passed: GTK4 + bounded folder/pairing PolicyKit helpers")
+    enrollment = archive.extractfile(entries["usr/share/polkit-1/actions/org.nexus.linux-client.enroll.policy"])
+    if enrollment is None:
+        raise ValueError("Cannot read enrollment policy")
+    enrollment_action = ET.fromstring(enrollment.read()).find("./action[@id='org.nexus.linux-client.enroll-server']")
+    if (enrollment_action is None or
+            enrollment_action.findtext("./defaults/allow_active") != "auth_admin" or
+            enrollment_action.findtext("./defaults/allow_any") != "no" or
+            enrollment_action.findtext("./defaults/allow_inactive") != "no"):
+        raise ValueError("Enrollment requires active-session administrator authorisation")
+    enrollment_annotations = {a.get("key"): a.text for a in enrollment_action.findall("annotate")}
+    if (enrollment_annotations.get("org.freedesktop.policykit.exec.path") != "/usr/lib/nexus-linux-client/pair_server.py" or
+            enrollment_annotations.get("org.freedesktop.policykit.exec.argv1") != "--enroll"):
+        raise ValueError("Enrollment policy must be scoped to the fixed local helper operation")
+    gui = archive.extractfile(entries["usr/lib/nexus-linux-client/client_gui.py"])
+    helper = archive.extractfile(entries["usr/lib/nexus-linux-client/pair_server.py"])
+    enroll_module = archive.extractfile(entries["usr/lib/nexus-linux-client/client_enrollment.py"])
+    if gui is None or helper is None or enroll_module is None:
+        raise ValueError("Cannot audit Linux client enrollment files")
+    gui_text = gui.read().decode("utf-8")
+    helper_text = helper.read().decode("utf-8")
+    enrollment_text = enroll_module.read().decode("utf-8")
+    if ("https://www.urbackup.org/download.html" not in gui_text or
+            "Set up and connect" not in gui_text or "['--enroll']" not in helper_text or
+            "enroll_and_pair" not in helper_text or
+            "hmac.compare_digest(actual, expected)" not in enrollment_text or
+            "/api/v1/client-setup/redeem" not in enrollment_text):
+        raise ValueError("Guided, pinned server enrollment flow is incomplete")
+    print("Nexus Client package audit passed: GTK4 + bounded folder, pairing and pinned enrollment PolicyKit helpers")
 
 
 def main() -> None:

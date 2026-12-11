@@ -12,6 +12,7 @@ import argparse
 import getpass
 import hashlib
 import http.client
+import ipaddress
 import json
 import re
 import sys
@@ -24,7 +25,7 @@ MAX_REPLY = 131072
 MAX_CLIENTS = 128
 USERNAME = re.compile(r"[A-Za-z0-9_.@-]{1,64}\Z", re.ASCII)
 SESSION = re.compile(r"[A-Za-z0-9_-]{1,128}\Z", re.ASCII)
-ALLOWED_ACTIONS = {"salt", "login", "status", "progress", "lastacts", "logs", "settings"}
+ALLOWED_ACTIONS = {"salt", "login", "status", "progress", "lastacts", "logs", "settings", "add_client"}
 
 
 class ClientStatusError(ValueError):
@@ -107,6 +108,11 @@ def _api(action: str, values: dict[str, str], *, method: str = "GET",
                 raise ClientStatusError("Unreviewed exclusions")
             if "image_letters" in values and values["image_letters"] != "C":
                 raise ClientStatusError("Only reviewed Windows C volume is allowed")
+    if action == "add_client":
+        name = values.get("clientname", "")
+        if (method != "POST" or set(values) != {"ses", "clientname"} or
+                not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", name)):
+            raise ClientStatusError("Only one validated new client can be added")
     # UrBackup /x?a=logs supports a logid mode that returns raw log lines.
     # NEVER request that mode. ll=1 selects warning-or-error summaries.
     if action == "logs" and (method != "GET" or
@@ -260,6 +266,69 @@ def fetch_clients(username: str, password: str, *, api=_api, clock=time.time) ->
         "restore_verified": False, "privileged_actions": False,
         "note": "UrBackup-reported backup state; no files or restores checked by Nexus.",
     }
+
+
+def _valid_internet_server(value: object) -> str:
+    """Validate the endpoint an off-subnet client will contact."""
+    if (not isinstance(value, str) or not 1 <= len(value) <= 253 or
+            value != value.strip() or any(c in value for c in (":", "/", "\\", "@"))):
+        raise ClientStatusError("Enter a hostname or IPv4 address without a URL or port")
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        if value.lower() in ("localhost", "localhost.localdomain"):
+            raise ClientStatusError("Use the Nexus server address, not localhost")
+        labels = value.split(".")
+        if not all(0 < len(part) <= 63 and re.fullmatch(
+                r"[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?", part)
+                for part in labels):
+            raise ClientStatusError("Enter a valid server hostname")
+        return value.lower()
+    if (address.version != 4 or address.is_loopback or address.is_unspecified or
+            address.is_multicast or address.is_reserved):
+        raise ClientStatusError("Enter a usable IPv4 server address")
+    return str(address)
+
+
+def prepare_client_enrollment(username: str, password: str, client_name: str,
+                              urbackup_server: str, urbackup_port: int,
+                              *, api=_api, clock=time.time) -> dict[str, object]:
+    """Authenticate a narrowly scoped account and keep its session for one use."""
+    if (not isinstance(client_name, str) or
+            not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", client_name)):
+        raise ClientStatusError("Enter a simple, unique client name")
+    endpoint = _valid_internet_server(urbackup_server)
+    if type(urbackup_port) is not int or not 1024 <= urbackup_port <= 65535 or urbackup_port == 55414:
+        raise ClientStatusError("Enter the UrBackup client port, normally 55415")
+    session = _login_session(username, password, api)
+    visible = _clients(api("status", {"ses": session}), int(clock()))
+    if any(row["name"].casefold() == client_name.casefold() for row in visible):
+        raise ClientStatusError("That client name already exists; choose a unique name")
+    return {"session": session, "client_name": client_name,
+            "urbackup_server": endpoint, "urbackup_port": urbackup_port}
+
+
+def create_enrolled_client(session: str, client_name: str, urbackup_server: str,
+                           urbackup_port: int, *, api=_api) -> dict[str, object]:
+    """Create exactly the client bound to a redeemed setup ticket."""
+    session = _session(session)
+    if (not isinstance(client_name, str) or
+            not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", client_name)):
+        raise ClientStatusError("Invalid client enrollment")
+    endpoint = _valid_internet_server(urbackup_server)
+    if type(urbackup_port) is not int or not 1024 <= urbackup_port <= 65535 or urbackup_port == 55414:
+        raise ClientStatusError("Invalid client enrollment")
+    report = api("add_client", {"ses": session, "clientname": client_name}, method="POST")
+    if not isinstance(report, dict) or report.get("already_exists") is not None:
+        raise ClientStatusError("UrBackup did not create a new client")
+    client_id = report.get("new_clientid")
+    auth_key = report.get("new_authkey")
+    if (type(client_id) is not int or not 0 < client_id <= 2147483647 or
+            not isinstance(auth_key, str) or not 8 <= len(auth_key) <= 256 or
+            not auth_key.isascii() or not auth_key.isprintable()):
+        raise ClientStatusError("UrBackup client creation could not be verified")
+    return {"client_name": client_name, "urbackup_server": endpoint,
+            "urbackup_port": urbackup_port, "auth_key": auth_key}
 
 
 def _file_actions(payload: object, selected_id: int) -> list[dict]:
