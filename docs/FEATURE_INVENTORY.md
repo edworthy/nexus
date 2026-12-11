@@ -11,7 +11,7 @@
 | Debian 13.8 installer | GNOME/Calamares live-build source + Ubuntu 26.04 Docker builder; package tests | Full ISO successfully assembled, installed and booted on UEFI/BIOS |
 | Nexus Recovery | Debian DEB and local-only read-only host metrics + safe sample iPXE HTTP menu | Bootloader/TFTP/PXE, ReaR rescue, Windows restore |
 | Classic Glass | Standalone interactive HTML views for overview, backups, networking, storage, Guardian, recovery, apps and VMs | Connected production UI, authentication or live third-party adapters |
-| Guardian | Sample-inventory, dry-run Python replica planner; unit/CI tests | Real inventory, actual copies, hash verification, self-healing |
+| Guardian and Suite formatter | Sample-inventory, dry-run Python replica planner; alpha3-65 adds an owner-visible command for local, explicitly confirmed ext4/XFS formatting | Formatter remains unverified on disposable disks/VMs; no filesystem import, mount management, pool creation or independent verified replicas |
 | GitHub | Documentation, issues and CI checks for early packages/planner | Proven product integration, signed APT releases, recovery tests |
 
 ## Status terminology
@@ -129,7 +129,7 @@
 | F064 | Independent per-disk storage, UUID/WWN identity | B010,B022 | Core | Planned |
 | F065 | New-write placement policy pfrd/mfs with test fixtures | B022 | Core | Planned |
 | F066 | Add formatted mixed-size drives without reformatting others | B023 | Core | Simulated in Glass prototype |
-| F067 | Explicit optional disk formatting with verified disk identity | B023 | Core | Planned; never automatic |
+| F067 | Explicit optional disk formatting with verified disk identity | B022 | Core | Implemented / unverified in alpha3-65: owner page copies a local command; exact-ID terminal confirmation; no web or automatic writes; disposable-disk acceptance and existing-filesystem import remain open |
 | F068 | Safely remove/evacuate disks using free-space validation | B024 | Core | Planned |
 | F069 | Existing-file balance (not automatic new-write placement) | B024 | Core | Simulated in Glass prototype |
 | F070 | Samba shares over the Drive Extender namespace | B025 | Core | Planned |

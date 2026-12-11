@@ -55,7 +55,7 @@ The first Windows USB recovery slice may start after B013's Windows backup and f
 | **B019** | 0.3 | Linux ReaR network rescue and recovery | B014,B018 | Wired PXE boot -> authorised blank-disk restore -> reboot and checksum/data checks pass. | [#7](https://github.com/edworthy/nexus/issues/7) |
 | **B020** | 0.3 | Windows iPXE restore proof or clear fallback | B017,B018 | If full network restore passes, enable named test profile; otherwise keep PXE choice disabled and documented USB path. | [#7](https://github.com/edworthy/nexus/issues/7) |
 | **B021** | 0.3 | Recovery Centre and restore rehearsal records | B017,B019,B020 | Unsupported/unverified modes stay disabled; destructive restore requires on-target disk serial and explicit consent. | [#7](https://github.com/edworthy/nexus/issues/7) |
-| **B022** | 0.4 | Safe data-disk preparation | B010,B005 | Import existing ext4/XFS or explicitly format one stable-ID-selected disposable data disk; system disks and unconfirmed writes are blocked. | [#14](https://github.com/edworthy/nexus/issues/14) |
+| **B022** | 0.4 | Safe data-disk preparation | B010,B005 | Owner-only console command prepares ext4/XFS formatting on one stable-ID-selected disk; no browser writes, and disposable-disk acceptance remains open. | [#14](https://github.com/edworthy/nexus/issues/14) |
 | **B023** | 0.4 | Storage layout and pool configuration | B022 | Configure independent volumes or a mergerfs file-level pool; explain capacity and failure semantics, and keep ZFS profiles behind their own acceptance gates. | [#14](https://github.com/edworthy/nexus/issues/14) |
 | **B024** | 0.4 | Balancing, evacuation and safe drive removal | B022,B023 | Interrupted jobs resume safely; no detach while files/copies remain or target is too full. | [#14](https://github.com/edworthy/nexus/issues/14) |
 | **B025** | 0.4 | Full Samba shares, permissions and quotas | B011,B022 | Windows/Linux ACL tests pass, no unauthorized read/write, pooled path ownership survives remount. | [#8](https://github.com/edworthy/nexus/issues/8) |
@@ -278,13 +278,15 @@ Deliver honest network rescue and proven blank-disk restoration; unverified Wind
 
 ### 0.4 Drive Extender
 
-Deliver safe disk preparation first, then the WHS-inspired mixed-capacity pool and its safe drive lifecycle. Follow with balancing, verified folder replicas and optional parity/protected volume models. Docker/Compose follows the storage programme; KVM/libvirt follows Docker.
+The requested feature order is storage preparation and pool configuration first, then optional Docker/Compose, then KVM/libvirt. Keep each slice implemented/unverified until its original acceptance gate passes. Storage begins with the local ext4/XFS command below; import, independent volumes and pool profiles remain next.
 
 #### B022 — Safe data-disk preparation
 
-**Depends on:** B010,B005 · **Tracking:** [#14](https://github.com/edworthy/nexus/issues/14) · **Status:** Planned
+**Depends on:** B010,B005 · **Tracking:** [#14](https://github.com/edworthy/nexus/issues/14) · **Status:** Implemented / unverified (alpha3-65)
 
-**Deliver:** Optional nexus-storage package that identifies non-system disks by stable hardware identity, imports recognized ext4/XFS filesystems, or formats a specifically selected data disk as ext4/XFS only after explicit destructive confirmation; mount by UUID/PARTUUID.
+**Implemented slice:** The authenticated owner Storage page prepares a command for a selected disk with a unique reported serial/WWID and ext4 or XFS. The packaged local CLI independently rechecks identity, root-device ancestry, mounts, active swap and block-device holders, then requires the operator to type the exact `ERASE <stable ID>` in a local root terminal before writing a GPT and filesystem. It never runs from the browser, setup service or package maintainer scripts; it does not mount the disk or add it to a pool.
+
+**Still outstanding:** Import and verify existing ext4/XFS filesystems, mount by UUID/PARTUUID, and disposable-disk/VM acceptance. The UI inventory filter is advisory; the local CLI is authoritative and refuses incomplete or ambiguous observations.
 
 **Pass gate:** Disposable-disk tests prove the OS disk and unselected devices cannot be written, erase confirmation is explicit, and existing filesystems can be imported without formatting.
 
@@ -472,8 +474,10 @@ Signed deliverables, migration support and full acceptance matrix for only the c
 1. **B001–B007:** Complete the install, package, secure Core, owner-auth and connected-console foundation. B001 remains the formal release gate.
 2. **B008–B013:** Deliver basic truthful host/storage visibility, a safe shared-folder planning slice and one real Windows backup/file restore.
 3. **B017:** Start the first Windows USB image-recovery path after B013, while B014–B016 broaden clients and backup operations.
-4. **B022–B023:** Advance the basic pool/add-drive slice in a disposable-storage lane once B005/B010 are ready.
-5. **B024–B041:** Deepen storage, backup, recovery, apps, VMs and connected operations section-by-section, then complete B040–B041 release proof.
+4. **B022–B023:** Continue the requested storage-first work: complete B022 import/VM acceptance, then implement independent volumes and a validated mergerfs pool. ZFS profiles stay behind separate recovery gates.
+5. **B032:** Follow storage with optional Docker/Compose management in a disposable VM.
+6. **B034:** Follow Docker with optional KVM/libvirt guest management and a private console.
+7. **B024–B041:** Deepen storage, backup, recovery, apps, VMs and connected operations section-by-section, then complete B040–B041 release proof.
 
 ## Build changes and planning updates
 

@@ -1,0 +1,378 @@
+#!/usr/bin/python3 -I
+"""B022: manually format one explicitly selected data disk as ext4 or XFS.
+
+This is never called by the web console or setup broker. It requires a root-run
+interactive local terminal, re-discovers the disk by reported hardware ID, and
+requires the operator to type that ID before writing a fresh GPT and filesystem.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "LANG": "C"}
+SAFE_ID = re.compile(r"[A-Za-z0-9_.:+-]{1,133}\Z")
+SAFE_HARDWARE_ID = re.compile(r"[A-Za-z0-9_.:+-]{1,128}\Z")
+KNAME = re.compile(r"[A-Za-z0-9_.+-]{1,64}\Z")
+MAX_LSBLK = 1_048_576
+
+
+class Refused(ValueError):
+    pass
+
+
+def run(argv, *, input_text=None, timeout=15, check=True):
+    try:
+        result = subprocess.run(argv, input=input_text, env=ENV, text=True,
+                                capture_output=True, timeout=timeout, check=False)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise Refused("A required storage utility is unavailable or failed to start.") from exc
+    if check and result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip().splitlines()
+        message = detail[-1][:240] if detail else "command failed"
+        raise Refused(f"Storage command failed ({result.returncode}): {message}")
+    return result
+
+
+def read_text(path, limit=256):
+    try:
+        with Path(path).open("r", encoding="utf-8", errors="replace") as stream:
+            value = stream.read(limit + 1).strip()
+        return value if len(value) <= limit else None
+    except OSError:
+        return None
+
+
+def valid_hardware_id(value):
+    if not isinstance(value, str) or not SAFE_HARDWARE_ID.fullmatch(value):
+        return None
+    lowered = value.lower()
+    if lowered in {"unknown", "none", "null", "na", "not_available", "not-available", "not_specified", "default"}:
+        return None
+    bare = re.sub(r"^(?:wwn-(?:0x)?|0x|eui\.|naa\.|uuid\.)", "", lowered)
+    if bare and set(bare) <= set("0f-_."):
+        return None
+    return value
+
+
+def wwid_key(value):
+    lowered = value.lower()
+    match = re.fullmatch(r"(?:0x|eui\.|naa\.|wwn-(?:0x)?)?([0-9a-f]{16}|[0-9a-f]{32})", lowered)
+    return match.group(1) if match else lowered
+
+
+def flatten(rows, parent=None):
+    output = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise Refused("Block-device inventory is incomplete.")
+        output.append((row, parent))
+        children = row.get("children") or []
+        if not isinstance(children, list):
+            raise Refused("Block-device inventory is incomplete.")
+        output.extend(flatten(children, row))
+    return output
+
+
+def inventory():
+    fields = "NAME,KNAME,TYPE,PKNAME,WWN,SERIAL,MODEL,SIZE,RO,RM,FSTYPE,MOUNTPOINTS,PARTN"
+    result = run(["lsblk", "--json", "--tree", "--bytes", "--paths", "--output", fields], timeout=20)
+    if len(result.stdout.encode("utf-8")) > MAX_LSBLK:
+        raise Refused("Block-device inventory is too large to authorize a write.")
+    try:
+        data = json.loads(result.stdout)
+        rows = data["blockdevices"]
+        if not isinstance(rows, list):
+            raise ValueError
+        flat = flatten(rows)
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise Refused("Block-device inventory could not be validated.") from exc
+    if len(flat) > 1024:
+        raise Refused("Block-device inventory is too large to authorize a write.")
+    return rows, flat
+
+
+def device_identity(row):
+    kname = row.get("kname")
+    if not isinstance(kname, str) or not KNAME.fullmatch(kname):
+        return None, None, None
+    sysfs = Path("/sys/class/block") / kname
+    props = {}
+    name = row.get("name")
+    if isinstance(name, str) and name.startswith("/dev/"):
+        result = run(["udevadm", "info", "--query=property", "--name", name], timeout=5, check=False)
+        if result.returncode == 0 and len(result.stdout) <= 32768:
+            for line in result.stdout.splitlines():
+                key, separator, value = line.partition("=")
+                if separator and key in {"ID_WWN_WITH_EXTENSION", "ID_WWN", "ID_SERIAL_SHORT"}:
+                    props[key] = value
+    wwid = next((valid_hardware_id(value) for value in (
+        read_text(sysfs / "wwid"), read_text(sysfs / "device/wwid"),
+        props.get("ID_WWN_WITH_EXTENSION"), props.get("ID_WWN")) if valid_hardware_id(value)), None)
+    serial = next((valid_hardware_id(value) for value in (
+        read_text(sysfs / "device/serial"), props.get("ID_SERIAL_SHORT")) if valid_hardware_id(value)), None)
+    stable = "wwid:" + wwid if wwid else "serial:" + serial if serial else None
+    return stable, wwid, serial
+
+
+def disk_records(flat):
+    records = []
+    for row, _parent in flat:
+        if row.get("type") != "disk":
+            continue
+        stable, wwid, serial = device_identity(row)
+        records.append({"row": row, "stable_id": stable, "wwid": wwid, "serial": serial})
+    return records
+
+
+def id_conflicts(records):
+    wwids = Counter(wwid_key(d["wwid"]) for d in records if d["wwid"])
+    serials = Counter(d["serial"].lower() for d in records if d["serial"])
+    conflicts = set()
+    for disk in records:
+        if ((disk["wwid"] and wwids[wwid_key(disk["wwid"])] > 1) or
+                (disk["serial"] and serials[disk["serial"].lower()] > 1)):
+            conflicts.add(disk["stable_id"])
+    return conflicts
+
+
+def block_path(row):
+    name = row.get("name")
+    if not isinstance(name, str) or not name.startswith("/dev/"):
+        raise Refused("A device path from the kernel inventory is invalid.")
+    path = os.path.realpath(name)
+    try:
+        info = os.stat(path)
+    except OSError as exc:
+        raise Refused("The selected block device is unavailable.") from exc
+    if not stat.S_ISBLK(info.st_mode):
+        raise Refused("The selected path is not a block device.")
+    size_output = run(["blockdev", "--getsize64", path], timeout=5).stdout.strip()
+    if not size_output.isdecimal():
+        raise Refused("The selected device capacity could not be verified.")
+    return path, info.st_rdev, int(size_output)
+
+
+def major_minor(device_number):
+    return (os.major(device_number), os.minor(device_number))
+
+
+def mountpoints(row):
+    values = row.get("mountpoints")
+    if values is None:
+        return []
+    if isinstance(values, str):
+        values = [values]
+    if not isinstance(values, list):
+        raise Refused("Mount-state inventory is incomplete.")
+    return [value for value in values if isinstance(value, str) and value]
+
+
+def sysfs_has_holders(row):
+    kname = row.get("kname")
+    if not isinstance(kname, str) or not KNAME.fullmatch(kname):
+        return True
+    try:
+        return any((Path("/sys/class/block") / kname / "holders").iterdir())
+    except OSError as exc:
+        raise Refused("Could not verify whether the device is in use.") from exc
+
+
+def active_swap_devices():
+    result = run(["swapon", "--show", "--noheadings", "--raw", "--output", "NAME"], timeout=10)
+    active = set()
+    for name in result.stdout.splitlines():
+        name = name.strip()
+        if not name.startswith("/dev/"):
+            # Swap files reside on a mounted filesystem, which is rejected below.
+            continue
+        try:
+            info = os.stat(os.path.realpath(name))
+        except OSError as exc:
+            raise Refused("An active swap device could not be checked; formatting is disabled.") from exc
+        if not stat.S_ISBLK(info.st_mode):
+            raise Refused("An active swap path could not be checked; formatting is disabled.")
+        active.add(major_minor(info.st_rdev))
+    return active
+
+
+def source_ancestor_paths(source):
+    source = source.split("[", 1)[0].strip()
+    if not source.startswith("/dev/"):
+        raise Refused("The operating-system root device could not be identified; formatting is disabled.")
+    result = run(["lsblk", "--json", "--inverse", "--paths", "--output", "NAME,TYPE", source], timeout=10)
+    try:
+        rows = json.loads(result.stdout)["blockdevices"]
+        flat = flatten(rows)
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+        raise Refused("The operating-system root device chain could not be validated.") from exc
+    physical = {os.path.realpath(row["name"]) for row, _ in flat
+                if row.get("type") == "disk" and isinstance(row.get("name"), str)}
+    if not physical:
+        raise Refused("The operating-system root device chain is incomplete; formatting is disabled.")
+    return physical
+
+
+def in_use_reason(record, flat, root_devices):
+    row = record["row"]
+    path, _devnum, _size = block_path(row)
+    if path in root_devices:
+        return "This disk contains the active operating-system root."
+    children = descendants({"row": row, "flat": flat})
+    swap_devices = active_swap_devices()
+    for child in children:
+        if mountpoints(child):
+            return "The disk or one of its partitions is mounted."
+        if str(child.get("fstype") or "").lower() == "swap":
+            return "The disk or one of its partitions is configured as swap."
+        _child_path, child_devnum, _child_size = block_path(child)
+        if major_minor(child_devnum) in swap_devices:
+            return "The disk or one of its partitions is active swap."
+        if sysfs_has_holders(child):
+            return "The disk is in active use by another block-device mapping."
+    return None
+
+
+def selected_disk(stable_id, *, original=None, root_devices=None):
+    rows, flat = inventory()
+    records = disk_records(flat)
+    matches = [record for record in records if record["stable_id"] == stable_id]
+    if len(matches) != 1:
+        raise Refused("The selected hardware ID is missing or ambiguous; refresh disk inventory.")
+    record = matches[0]
+    if stable_id in id_conflicts(records):
+        raise Refused("The selected serial or WWID is duplicated; resolve the identity conflict first.")
+    row = record["row"]
+    path, devnum, byte_size = block_path(row)
+    size = row.get("size")
+    if (type(size) is not int or size <= 0 or size != byte_size or
+            row.get("ro") not in (0, "0", False) or row.get("rm") not in (0, "0", False)):
+        raise Refused("The selected device is read-only, removable, or has inconsistent size metadata.")
+    if original and (major_minor(devnum) != original["major_minor"] or size != original["size"]):
+        raise Refused("The selected hardware changed after confirmation; nothing further was written.")
+    if root_devices is not None:
+        reason = in_use_reason(record, flat, root_devices)
+        if reason:
+            raise Refused(reason)
+    return {**record, "path": path, "devnum": devnum, "major_minor": major_minor(devnum), "size": size,
+            "model": str(row.get("model") or "Unknown model").strip()[:128],
+            "flat": flat, "rows": rows}
+
+
+def descendants(selected):
+    parent = selected["row"]
+    names = set()
+    output = []
+    for row, ancestor in selected["flat"]:
+        if row is parent or (ancestor is not None and ancestor.get("kname") in names):
+            output.append(row)
+            if isinstance(row.get("kname"), str):
+                names.add(row["kname"])
+    return output
+
+
+def human_size(value):
+    units = ("B", "KiB", "MiB", "GiB", "TiB", "PiB")
+    amount = float(value)
+    for unit in units:
+        if amount < 1024 or unit == units[-1]:
+            return f"{amount:.1f} {unit}"
+        amount /= 1024
+
+
+def format_disk(stable_id, filesystem):
+    root_source = run(["findmnt", "--evaluate", "--noheadings", "--output", "SOURCE", "--target", "/"], timeout=5).stdout.strip()
+    if not root_source:
+        raise Refused("The operating-system root device could not be identified; formatting is disabled.")
+    root_devices = source_ancestor_paths(root_source)
+    selected = selected_disk(stable_id, root_devices=root_devices)
+    for program in ("lsblk", "sfdisk", "udevadm", "blkid", "findmnt", "swapon", "blockdev"):
+        if shutil.which(program, path=ENV["PATH"]) is None:
+            raise Refused(f"Required system utility is missing: {program}.")
+    mkfs = "mkfs.ext4" if filesystem == "ext4" else "mkfs.xfs"
+    if shutil.which(mkfs, path=ENV["PATH"]) is None:
+        package = "e2fsprogs" if filesystem == "ext4" else "xfsprogs"
+        raise Refused(f"{mkfs} is not installed. Install {package} locally, then retry.")
+
+    children = descendants(selected)
+    old_layout = ", ".join(
+        f"{item.get('kname')} ({item.get('fstype') or 'no filesystem'}"
+        f"{'; mounted at ' + ', '.join(mountpoints(item)) if mountpoints(item) else ''})"
+        for item in children if item is not selected["row"]
+    ) or "no partitions observed"
+    print("\nDESTRUCTIVE DISK FORMAT")
+    print(f"Disk: {selected['model']} · {selected['path']} · {human_size(selected['size'])}")
+    print(f"Verified ID: {stable_id}")
+    print(f"Observed layout: {old_layout}")
+    print(f"New layout: GPT · one Linux partition · {filesystem.upper()} · label NXS-<unique>")
+    print("All existing partition tables, filesystems and data on this disk will be erased.")
+    expected = "ERASE " + stable_id
+    try:
+        response = input(f"Type exactly {expected!r} to continue: ")
+    except EOFError as exc:
+        raise Refused("Interactive confirmation was not received.") from exc
+    if response != expected:
+        raise Refused("Confirmation did not match; nothing was written.")
+
+    # Re-discover the root chain and target after the human confirmation.
+    root_source = run(["findmnt", "--evaluate", "--noheadings", "--output", "SOURCE", "--target", "/"], timeout=5).stdout.strip()
+    root_devices = source_ancestor_paths(root_source) if root_source else set()
+    selected = selected_disk(stable_id, original=selected, root_devices=root_devices)
+    script = "label: gpt\nunit: sectors\n\n, , L\n"
+    run(["sfdisk", "--wipe", "always", "--wipe-partitions", "always", selected["path"]],
+        input_text=script, timeout=180)
+    run(["udevadm", "settle", "--timeout=20"], timeout=25)
+    selected = selected_disk(stable_id, original=selected, root_devices=root_devices)
+    parts = [row for row in descendants(selected)
+             if row is not selected["row"] and row.get("type") == "part" and str(row.get("partn")) == "1"]
+    all_parts = [row for row in descendants(selected) if row is not selected["row"] and row.get("type") == "part"]
+    if len(parts) != 1 or len(all_parts) != 1:
+        raise Refused("The new partition table could not be verified. The disk may now be partially prepared.")
+    partition = parts[0]
+    part_path, _part_devnum, _part_size = block_path(partition)
+    if filesystem == "ext4":
+        label = "NXS" + hashlib.sha256(stable_id.encode("ascii")).hexdigest()[:8]
+        run(["mkfs.ext4", "-F", "-L", label, part_path], timeout=3600)
+    else:
+        label = "NXS" + hashlib.sha256(stable_id.encode("ascii")).hexdigest()[:8]
+        run(["mkfs.xfs", "-f", "-L", label, part_path], timeout=3600)
+    result = run(["blkid", "--probe", "--output", "export", part_path], timeout=10)
+    observed = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+    if observed.get("TYPE") != filesystem or not observed.get("UUID"):
+        raise Refused("Filesystem creation completed, but its UUID/type could not be verified.")
+    print("\nFormat completed and filesystem identity observed.")
+    print(f"Device: {selected['path']} → {part_path}")
+    print(f"Filesystem: {observed['TYPE']} · label {label} · UUID {observed['UUID']}")
+    print("The filesystem is not mounted or added to a pool. Existing data has been erased.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Format one explicitly selected Nexus data disk as ext4 or XFS")
+    parser.add_argument("--stable-id", required=True, help="Exact WWID/serial ID shown by Nexus disk inventory")
+    parser.add_argument("--filesystem", required=True, choices=("ext4", "xfs"))
+    args = parser.parse_args()
+    if not SAFE_ID.fullmatch(args.stable_id) or not (args.stable_id.startswith("wwid:") or args.stable_id.startswith("serial:")):
+        parser.error("stable ID must be an exact WWID or serial from the Nexus inventory")
+    if os.geteuid() != 0:
+        parser.error("run this command locally with sudo; the console never executes it")
+    if not sys.stdin.isatty():
+        parser.error("an interactive local terminal is required; non-interactive formatting is disabled")
+    try:
+        format_disk(args.stable_id, args.filesystem)
+    except (Refused, OSError, ValueError, subprocess.SubprocessError) as exc:
+        print(f"Refused or stopped: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

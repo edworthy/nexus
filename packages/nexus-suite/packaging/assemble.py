@@ -362,6 +362,8 @@ def assemble(components: Path, staging: Path, repo: Path, versions: dict[str, st
         (assets / "assets/nexus-suite-setup").read_bytes(), 0o755)
     put(staging, "usr/bin/nexus-console",
         (assets / "assets/nexus-console").read_bytes(), 0o755)
+    put(staging, "usr/bin/nexus-storage-format",
+        (assets / "assets/nexus-storage-format").read_bytes(), 0o755)
     put(staging, "usr/share/doc/nexus-suite/README.Debian",
         (assets / "README.Debian").read_bytes())
     put(staging, "usr/share/doc/nexus-suite/component-versions.json",
@@ -381,15 +383,15 @@ Priority: optional
 Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
 Depends: python3 (>= 3.11), openssl, systemd, init-system-helpers, xdg-utils, bash, iproute2, passwd, systemd-timesyncd | time-daemon, util-linux-extra, ca-certificates
-Recommends: firefox-esr | firefox, avahi-daemon, libnss-mdns, ethtool, pci.ids
-Suggests: samba, samba-common-bin, acl, util-linux, xrdp, xorgxrdp, xfce4, dbus-x11, xfonts-base, smartmontools, gnome-remote-desktop, nftables, power-profiles-daemon
+Recommends: firefox-esr | firefox, avahi-daemon, libnss-mdns, ethtool, pci.ids, fdisk, e2fsprogs
+Suggests: samba, samba-common-bin, acl, util-linux, xrdp, xorgxrdp, xfce4, dbus-x11, xfonts-base, smartmontools, gnome-remote-desktop, nftables, power-profiles-daemon, xfsprogs
 Provides: {provides}
 Conflicts: {conflicts}
 Replaces: {conflicts}
 Description: Nexus all-in-one local server console (pre-alpha)
  Integrates Core, Recovery, HTTPS owner Auth, compiled Classic Glass,
  diagnostics, network metrics and read-only disk monitoring.
- Core/Recovery run locally; private LAN HTTPS defaults on for fresh installs; owner enrolment requires a local one-time code. Root storage tools remain off.
+ Core/Recovery run locally; private LAN HTTPS defaults on for fresh installs; owner enrolment requires a local one-time code. Disk formatting is only an owner-visible command for a local root terminal; it never runs from the web console or package setup.
  This is not a finished backup, disk pooling or verified recovery server.
 """
     put(staging, "DEBIAN/control", control.encode())

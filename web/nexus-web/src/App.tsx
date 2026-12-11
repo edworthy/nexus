@@ -593,10 +593,13 @@ function DiskActivity({activity,name}:{activity:DiskInventory['disks'][number]['
     <p>{hint}</p>
   </div>;
 }
-function DiskInventoryPage({report,error,targets,targetError,smb,smbError}:{report:DiskInventory|null;error:string|null;targets:BackupTargets|null;targetError:string|null;smb:SmbServiceStatus|null;smbError:string|null}) {
+function DiskInventoryPage({report,error,targets,targetError,smb,smbError,owner}:{report:DiskInventory|null;error:string|null;targets:BackupTargets|null;targetError:string|null;smb:SmbServiceStatus|null;smbError:string|null;owner:boolean}) {
   const [selectedMount,setSelectedMount] = useState('');
   const [minimumFreeGiB,setMinimumFreeGiB] = useState('100');
   const [diskFilter,setDiskFilter] = useState('');
+  const [formatStableId,setFormatStableId] = useState('');
+  const [formatFilesystem,setFormatFilesystem] = useState<'ext4'|'xfs'>('ext4');
+  const [formatCopyState,setFormatCopyState] = useState<'idle'|'copied'|'failed'>('idle');
   // A mount disappearing during refresh must never remain a selectable target.
   const currentMount = targets?.mounts.some(mount => mount.mountpoint === selectedMount) ? selectedMount : '';
   const review = reviewObservedTarget(targets,currentMount,minimumFreeGiB);
@@ -616,13 +619,22 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError}:{repo
   const normalizedDiskFilter=diskFilter.trim().toLocaleLowerCase();
   const filteredDisks=observed?.filter(d=>!normalizedDiskFilter ||
     [d.model || '',d.name,d.media,d.filesystem,role(d.assignment),smartLabel(d)].join(' ').toLocaleLowerCase().includes(normalizedDiskFilter)) ?? [];
+  const formatCandidates=owner&&!report?.inventory_truncated?observed?.filter(d=>d.identity_status==='unique_reported'&&!!d.stable_id&&d.read_only===false&&d.removable===false&&(d.assignment==='candidate_unassigned_unverified'||d.assignment==='partitioned_or_formatted'))??[]:[];
+  const currentFormatDisk=formatCandidates.find(d=>d.stable_id===formatStableId);
+  const formatCommand=currentFormatDisk?.stable_id
+    ? `sudo /usr/bin/nexus-storage-format --filesystem ${formatFilesystem} --stable-id ${shellQuote(currentFormatDisk.stable_id)}` : '';
+  async function copyFormatCommand(){
+    if(!formatCommand)return;
+    try{await navigator.clipboard.writeText(formatCommand);setFormatCopyState('copied');}
+    catch{setFormatCopyState('failed');}
+  }
   const jumpToBackupPreflight=()=>{
     const target=document.getElementById('backup-destination-preflight');
     target?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
     target?.focus({preventScroll:true});
   };
   return <div className="content-stack disk-management-page">
-    <div className="section-top"><div><span className="eyebrow">DISK INVENTORY</span><h2>Manage server disks</h2></div><div className="disk-top-actions"><span className="tag">Read-only · no disk actions</span><button type="button" className="btn btn-primary disk-review-button" aria-controls="backup-destination-preflight" onClick={jumpToBackupPreflight}>Review backup destinations</button></div></div>
+    <div className="section-top"><div><span className="eyebrow">DISK INVENTORY</span><h2>Manage server disks</h2></div><div className="disk-top-actions"><span className="tag">Read-only inventory · local format command</span><button type="button" className="btn btn-primary disk-review-button" aria-controls="backup-destination-preflight" onClick={jumpToBackupPreflight}>Review backup destinations</button></div></div>
     <Tile>
       <div className="tile-title"><span><Icon name="storage"/> Host disk inventory</span><span className="tag">{report?.device_count ?? '—'}{report?.inventory_truncated ? '+' : ''} disks</span></div>
       <ErrorMessage message={error}/>
@@ -671,8 +683,27 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError}:{repo
         {observed && observed.length>0 && filteredDisks.length===0 && <p className="disk-empty-state" role="status">No disks match “{diskFilter}”. Clear the filter to show all disks.</p>}
       </div>
       {report?.status==='available' && report.disks.length===0 && <p className="small-muted">No supported physical-looking block disks were reported by the host.</p>}
-      <p className="small-muted">Read and write rates are averages of completed host block-device I/O between observations, refreshed about every 30 seconds. They do not measure filesystem cache activity. A reported WWID or UUID can be missing, duplicated or stale. Possible unused drives are never automatically approved for Drive Extender or formatting. The optional SMART probe runs outside Core and does not perform self-tests.</p>
+      <p className="small-muted">Read and write rates are averages of completed host block-device I/O between observations, refreshed about every 30 seconds. They do not measure filesystem cache activity. A reported WWID or UUID can be missing, duplicated or stale. Inventory never approves a drive for formatting. The optional SMART probe runs outside Core and does not perform self-tests.</p>
     </Tile>
+    {owner&&<Tile>
+      <div className="tile-title"><span><Icon name="storage"/> Prepare a data disk</span><span className="tag">B022 · local confirmation required</span></div>
+      <p>Select a verified reported identity and choose ext4 or XFS. Nexus prepares a command for a local terminal; the browser never formats, mounts or changes a disk.</p>
+      {report?.inventory_truncated?<p className="disk-identity-warning">The inventory is incomplete, so disk formatting commands are unavailable.</p>:
+        formatCandidates.length===0?<p className="small-muted">No disk with a unique reported identity and writable, non-removable status is available for a command. This does not establish that any other disk is safe.</p>:
+        <div className="storage-format-controls">
+          <label htmlFor="format-disk-select">Disk identity<select id="format-disk-select" value={currentFormatDisk?.stable_id||''} onChange={event=>{setFormatStableId(event.target.value);setFormatCopyState('idle');}}>
+            <option value="">Choose a disk</option>{formatCandidates.map(d=><option key={d.stable_id} value={d.stable_id!}>{d.model||d.name} · {d.name} · {size(d.capacity_bytes)} · {d.stable_id}</option>)}
+          </select></label>
+          <label htmlFor="format-disk-filesystem">Filesystem<select id="format-disk-filesystem" value={formatFilesystem} onChange={event=>{setFormatFilesystem(event.target.value as 'ext4'|'xfs');setFormatCopyState('idle');}}>
+            <option value="ext4">ext4</option><option value="xfs">XFS</option>
+          </select></label>
+          {formatCommand&&<div className="storage-format-command"><strong>Local command to review</strong><code>{formatCommand}</code>
+            <button type="button" className="btn btn-primary" onClick={()=>void copyFormatCommand()}>{formatCopyState==='copied'?'Copied command':formatCopyState==='failed'?'Copy failed — select the command':'Copy local command'}</button>
+          </div>}
+        </div>}
+      <p className="storage-format-warning"><strong>Formatting erases all existing data and replaces the disk's partition table.</strong> Run the copied command in a terminal on Nexus. It rechecks the live disk identity, root/swap/mount use and active mappings, then requires you to type <code>ERASE &lt;stable ID&gt;</code>. It creates one GPT partition; it does not mount the disk or add it to a pool. A unique ID or SMART result alone is not proof that the disk is safe or healthy.</p>
+      {formatFilesystem==='xfs'&&<p className="small-muted">If XFS tools are not installed, the local command will stop before writing and tell you that `xfsprogs` is required.</p>}
+    </Tile>}
     <Tile>
       <div className="tile-title" id="backup-destination-preflight" tabIndex={-1}><span><Icon name="backup"/> Backup destination preflight</span><span className="tag">B011 · Read-only</span></div>
       <ErrorMessage message={targetError}/>
@@ -1105,7 +1136,7 @@ export default function App(){
     })}</nav></header>
     <div className="workspace"><div className="console-toolbar"><button className="btn btn-light btn-small" disabled={refreshing} onClick={()=>{void refresh();liveRefresh.current();buildRefresh.current();}}><Icon name="refresh" size={15}/><span>{refreshing?'Checking…':'Refresh'}</span></button><span><Icon name="lock" size={13}/> Nexus console</span></div>
       <main id="main-content" tabIndex={-1} className="main-content"><header className="topbar"><div className="topbar-text"><span className="eyebrow">NEXUS CONSOLE / {page==='overview'?'DASHBOARD':current.group}</span><h1>{current.name}</h1>{page==='overview'&&<p>Everything at home. All in one place.</p>}</div><span className="last-checked"><Icon name="clock" size={14}/> Last checked {timeLabel(checked)}</span></header>
-        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} disks={disks} diskError={disksError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError}/>:page==='shares'?<SharedFoldersPage smb={smbStatus} error={smbStatusError} targets={backupTargets} targetsError={backupTargetsError} onOpenStorage={()=>setPage('storage')}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='server-setup'?<ServerSetup me={session} targets={backupTargets} onDashboard={()=>setPage('overview')}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap} owner={session.role==='owner'} csrf={session.csrf}/></>}
+        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} disks={disks} diskError={disksError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError} owner={session.role==='owner'}/>:page==='shares'?<SharedFoldersPage smb={smbStatus} error={smbStatusError} targets={backupTargets} targetsError={backupTargetsError} onOpenStorage={()=>setPage('storage')}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='server-setup'?<ServerSetup me={session} targets={backupTargets} onDashboard={()=>setPage('overview')}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap} owner={session.role==='owner'} csrf={session.csrf}/></>}
       </main><footer className="footer"><span><Icon name="shield" size={15}/> Project Nexus · Local console · No sample data presented as live</span><span>Installed {buildLabel(installedBuild)} · Connection {checked?'checked':'unverified'}</span></footer>
     </div>
   </div>;

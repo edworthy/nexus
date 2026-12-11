@@ -83,6 +83,7 @@ REQUIRED_FILES = {
     "usr/lib/nexus-suite/nexus-rdp-session",
     "usr/share/applications/nexus-first-run.desktop",
     "usr/bin/nexus-console",
+    "usr/bin/nexus-storage-format",
     "usr/bin/nexus-auth-setup",
     "usr/share/nexus-web/index.html",
     "usr/share/applications/nexus-console.desktop",
@@ -223,7 +224,7 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
         raise ValueError("First-run setup must recover local read-only services after modular replacement")
     if data["usr/bin/nexus-suite-setup"][0].mode & 0o111 == 0:
         raise ValueError("Setup helper not executable")
-    for name in ("usr/bin/nexus-first-run", "usr/bin/nexus-doctor", "usr/bin/nexus-power", "usr/bin/nexus-hardware", "usr/bin/nexus-gnome-rdp", "usr/bin/nexus-rdp", "usr/lib/nexus-suite/nexus-rdp-session"):
+    for name in ("usr/bin/nexus-first-run", "usr/bin/nexus-doctor", "usr/bin/nexus-power", "usr/bin/nexus-hardware", "usr/bin/nexus-gnome-rdp", "usr/bin/nexus-rdp", "usr/lib/nexus-suite/nexus-rdp-session", "usr/bin/nexus-storage-format"):
         if not data[name][0].mode & 0o111:
             raise ValueError("Missing executable setup/RDP asset: " + name)
     if "--browser" not in setup or "exec /usr/bin/nexus-auth-setup" not in setup:
@@ -250,6 +251,12 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
         raise ValueError("Console launcher must choose Firefox ESR or Firefox")
     if not data["usr/bin/nexus-console"][0].mode & 0o111:
         raise ValueError("Console launcher must be executable")
+    formatter = data["usr/bin/nexus-storage-format"][1].decode()
+    if (not formatter.startswith("#!/usr/bin/python3 -I\n") or
+            "os.geteuid() != 0" not in formatter or "sys.stdin.isatty()" not in formatter or
+            'expected = "ERASE " + stable_id' not in formatter or
+            'choices=("ext4", "xfs")' not in formatter or "shell=True" in formatter):
+        raise ValueError("Local storage formatter is missing its root, TTY, exact-ID, filesystem or no-shell guard")
     shortcut = data["usr/share/applications/nexus-console.desktop"][1].decode()
     if "Exec=/usr/bin/nexus-console" not in shortcut:
         raise ValueError("Console desktop shortcut must use portable launcher")

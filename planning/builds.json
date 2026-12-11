@@ -450,27 +450,28 @@
     {
       "id": "B022",
       "train": "0.4 Drive Extender",
-      "title": "Mergerfs mixed-drive pool foundation",
+      "title": "Safe data-disk preparation",
       "depends_on": [
         "B010",
         "B005"
       ],
-      "deliverable": "Optional nexus-storage package, per-disk ext4/XFS, stable UUID mounts, mergerfs namespace and pfrd/mfs test fixtures.",
-      "acceptance_gate": "Disposable 4/8/12 GiB drives combine as one path; files remain individually readable on underlying disks.",
+      "deliverable": "Owner-only console command for local, explicitly confirmed formatting of one stable-ID-selected data disk as ext4 or XFS; subsequent work imports existing filesystems and configures mounts.",
+      "acceptance_gate": "Disposable-disk tests prove the OS disk and unselected devices cannot be written, exact erase confirmation is required, ext4/XFS are verified and existing filesystems can be imported without formatting.",
       "tracking_issue": 14,
-      "status": "planned",
-      "evidence_url": null,
-      "artifact_url": null
+      "status": "implemented_unverified",
+      "evidence_url": "https://github.com/edworthy/nexus/blob/main/docs/DRIVE_EXTENDER.md",
+      "artifact_url": null,
+      "implementation_note": "alpha3-65 packages /usr/bin/nexus-storage-format and adds the owner-only command generator. The formatter rechecks root ancestry, stable ID, mounted filesystems, active swap and block-device holders and asks for exact typed confirmation; it creates one GPT partition and filesystem but does not mount, import or pool. Disposable-disk and VM acceptance remains open."
     },
     {
       "id": "B023",
       "train": "0.4 Drive Extender",
-      "title": "Drive-add wizard with safe format option",
+      "title": "Storage layout and pool configuration",
       "depends_on": [
         "B022"
       ],
-      "deliverable": "Detect spare disk, inspect SMART/serial, import preformatted disk or request an explicitly consented format/mount.",
-      "acceptance_gate": "Adding 8 GiB increases pool capacity without moving old files; wrong device/write attempts blocked.",
+      "deliverable": "Configure independent volumes or a mergerfs file-level pool with truthful capacity/failure semantics; evaluate ZFS only behind separate recovery gates.",
+      "acceptance_gate": "Disposable mixed-size drives combine into one mergerfs path while files remain individually readable; failed member, unmount and reboot states are accurately reported. No ZFS profile is offered before its own recovery gates pass.",
       "tracking_issue": 14,
       "status": "planned",
       "evidence_url": null,

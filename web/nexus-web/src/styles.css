@@ -129,3 +129,14 @@
 .cloudflare-disable{margin-top:18px}
 .cloudflare-disable .btn{margin-top:8px}
 @media(max-width:650px){.cloudflare-steps{gap:10px;padding-left:19px}.cloudflare-status p{overflow-wrap:anywhere}}
+
+/* B022 · local, owner-only storage preparation command. */
+.storage-format-controls{display:grid;grid-template-columns:minmax(0,2fr) minmax(150px,1fr);gap:13px;margin:15px 0}
+.storage-format-controls>label{display:grid;gap:6px;min-width:0;color:var(--ink);font-size:11px;font-weight:750}
+.storage-format-controls select{width:100%;min-width:0;min-height:40px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--input);color:var(--ink);font:inherit;font-size:12px}
+.storage-format-command{grid-column:1/-1;min-width:0;padding:12px;border:1px solid var(--border);border-radius:9px;background:var(--pale)}
+.storage-format-command>strong{display:block;font-size:11px}
+.storage-format-command code{display:block;max-width:100%;margin:8px 0;padding:10px;border:1px solid var(--border);border-radius:7px;background:var(--panel-solid);color:var(--ink);font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
+.storage-format-warning{margin:10px 0 0;padding:12px;border:1px solid #d5a84f;border-radius:8px;background:color-mix(in srgb,#d5a84f 12%,var(--panel));color:var(--ink);font-size:11px;line-height:1.65}
+.storage-format-warning code{overflow-wrap:anywhere}
+@media(max-width:580px){.storage-format-controls{grid-template-columns:1fr}.storage-format-command{grid-column:auto}.storage-format-command .btn{white-space:normal}}

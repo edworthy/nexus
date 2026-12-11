@@ -568,7 +568,7 @@ See [Guardian design](GUARDIAN_PROTECTION.md) and [issue #15](https://github.com
 - [ ] Samba share create/edit/remove with ACL rights, no hidden writable pools.
 - [ ] Install `nexus-storage` optional Debian package without formatting or mounting unapproved disks.
 - [ ] Mixed 4/8/12 GiB disposable fixtures and mergerfs pool with pfrd/mfs new-write placement.
-- [ ] Wizard: add formatted drive; explicit destructive formatting path only after selecting verified device ID.
+- [ ] Wizard: import existing filesystems and add formatted drives; B022 has an implemented/unverified local ext4/XFS formatting command with exact stable-ID confirmation, but does not mount or pool the disk.
 - [ ] Wizard: capacity-checked disk evacuation, checksum verification and safe removal.
 - [ ] Separate existing-file rebalance job with plan, bandwidth limits, progress, interrupted-job recovery and parity-staleness reporting.
 - [ ] Dedicated 1x/2x/3x per-share duplication **evaluation**: Greyhole vs validated Nexus replication worker; do not claim protection before hard failure tests.

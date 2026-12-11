@@ -24,4 +24,6 @@ Inputs are in **GiB**, not TB. Drives require stable IDs and a *physical* identi
 
 Future backend integration needs physical disk inventory, a verified-copy catalogue, constrained privileged worker, crash-safe copy queues, and separate off-site backup status. **Never represent this output as proof of protection.**
 
+The Nexus Suite alpha3-65 also includes a separate `nexus-storage-format` local command. The owner-only web page can prepare its command for ext4 or XFS, but does not execute it. The CLI requires a local root terminal, revalidates unique stable identity and active use, and asks for the exact `ERASE <stable ID>` before creating a GPT partition and filesystem. It does not mount, import, or pool disks. This formatter is implemented but still needs disposable-disk and VM acceptance; it is not part of this policy planner.
+
 [Design and safety requirements](../../docs/DRIVE_EXTENDER.md)
