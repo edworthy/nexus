@@ -6,6 +6,8 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
+**Feature priority after the foundation gates:** (1) storage: safely import or format selected data disks as ext4/XFS, then configure independent volumes or validated pooling profiles; (2) optional Docker/Compose management; (3) optional KVM/libvirt virtual machines. Disk identity, explicit erase consent and tested recovery remain prerequisites for every destructive storage action.
+
 ## Linux Client 0.1.0-7 — GTK4 viewport regression
 
 **Source fix ready, real desktop verification pending.** The 0.1.0-6 GTK
@@ -351,7 +353,7 @@ Keep the secure install, package, Core, authentication and console foundation (B
 | Shared folders | B011: review an observed mount; plan, stage, observe and locally clean up one inactive SMB preview. No browser-side privileged action or active-share claim. | B025: real Samba activation, multiple shares, ACLs, quotas, rollback, and Windows/Linux access tests. |
 | Backup | B012–B013: detect/manage one compatible server and prove one Windows file backup plus file restore. | B014–B016: broaden client OS support, then scheduling, exclusions, retention, quotas and restore workflows. |
 | Recovery | B017: prove one Windows image restore from USB on a blank UEFI/GPT test disk as soon as B013 passes. | B018–B021: network boot, Linux rescue, Windows PXE evaluation and recorded restore rehearsals. |
-| Drive Extender | B022–B023: mount a small mixed-size test pool and add one explicitly selected disposable disk. | B024–B031: evacuation, balancing, full share permissions, verified duplication, repair and parity options. |
+| Drive Extender | B022: safely import or format a selected disk as ext4/XFS. B023: configure independent volumes or a validated mergerfs file-level pool; evaluate ZFS profiles behind separate gates. | B024–B031: evacuation, balancing, full share permissions, verified duplication, repair and parity options. |
 | Applications | B032: manage one sample container with persistent data in a disposable VM, after B025; separately plan an opt-in native Music Server. | B033: reviewed catalogue, multiple apps, upgrades, rollback and data restore; Music Server Alpha3-56–60 follows its own service, library, DAAP, web player and output acceptance gates. |
 | Virtualisation | B034: create, start and stop one Linux guest with a private console, after B031. | B035: snapshots, backup and tested VM recovery. |
 | Connected operations | Start with one truthful local alert for an observed failure after B008, B016 and B029. | B036–B039: gateway flows, broader alert rules/UPS, offsite recovery and opt-in VPN management. |
