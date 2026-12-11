@@ -4,6 +4,18 @@ Standalone GTK4 desktop endpoint package for Debian 13 / Ubuntu; it is **not**
 installed on the headless Nexus server. The official UrBackup Linux client
 must already be installed and running. Nexus does not install UrBackup.
 
+## Linux Client 0.1.0-8 — more compact Classic Glass layout
+
+This revision reduces banner and card padding, workflow-tab height, form-field height and vertical gaps. The viewport fix from 0.1.0-7 remains; text and approval controls stay readable. Backup, pairing and optional tray behavior are unchanged.
+
+Build and install the standalone endpoint package:
+
+```bash
+cd ~/Git/nexus
+bash packages/nexus-linux-client/build-deb.sh "$PWD/out/nexus-client"
+sudo apt install ./out/nexus-client/nexus-linux-client_0.1.0-8_all.deb
+```
+
 ## Linux Client 0.1.0-7 — blank window layout regression fix
 
 The 0.1.0-6 GTK4 Classic Glass GUI can show only the *Backup setup*
@@ -42,7 +54,7 @@ regressions.
 ## Use the GUI
 
 1. Install the updated client package on the computer to protect:
-       sudo apt install ./nexus-linux-client_0.1.0-6_all.deb
+       sudo apt install ./nexus-linux-client_0.1.0-8_all.deb
 2. Start **Nexus Linux Client** from the applications menu.
 3. In the **UrBackup web administration** console on the Nexus server, choose
    Status > Add new client > Internet client. Copy the exact client name
@@ -97,7 +109,7 @@ From the Nexus repository root:
 
     python3 -m unittest discover -s packages/nexus-linux-client/tests -v
     bash packages/nexus-linux-client/build-deb.sh out/nexus-client
-    python3 packages/nexus-linux-client/qa/verify_client.py out/nexus-client/nexus-linux-client_0.1.0-6_all.deb
+    python3 packages/nexus-linux-client/qa/verify_client.py out/nexus-client/nexus-linux-client_0.1.0-8_all.deb
 
 Headless tests require no root, UrBackup or GTK installation.
 Disposable Debian/Ubuntu desktop and actual connection tests remain required.
