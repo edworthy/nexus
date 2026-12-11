@@ -22,7 +22,7 @@
 - **Planned:** no working integrated feature exists yet.
 - **Experimental:** a supported upstream capability may need a version-specific recovery test before Nexus can advertise it.
 
-## Feature register (107 requirements)
+## Feature register (108 requirements)
 
 ### Platform and installation
 
@@ -159,7 +159,7 @@
 | F084 | Optional Docker Engine + Compose module | B032 | Optional | Implemented / unverified in alpha3-67: owner-mediated Debian 13 install and one constrained Compose sample; VM lifecycle acceptance pending |
 | F085 | Curated Jellyfin/Home Assistant/Immich/Nextcloud catalogue | B033 | Optional | Simulated prototype |
 | F086 | Application persistence, updates, logs and isolation | B033 | Optional | Planned |
-| F087 | KVM/QEMU/libvirt VM inventory and lifecycle | B034 | Optional | Simulated prototype |
+| F087 | KVM/QEMU/libvirt VM inventory and lifecycle | B034 | Optional | Alpha3-74 adds read-only QEMU/libvirt/KVM host prerequisite detection; guest inventory and lifecycle remain planned |
 | F088 | Windows/Linux VM create/start/stop/console | B034 | Optional | Planned |
 | F089 | VM snapshots, restore and backup workflow | B035 | Optional | Planned |
 | F090 | Safe VNC/SPICE access and guest resource constraints | B034,B035 | Optional | Planned |
@@ -192,6 +192,12 @@ These requirements track a native OwnTone-based Applications lane. Alpha3-68 imp
 | F105 | Supported AirPlay and Chromecast playback/output management | Alpha3-60 / B033 | Optional | Planned; receiver-specific compatibility testing |
 | F106 | Optional separate Gerbera DLNA/UPnP serving | Alpha3-60 / B033 | Optional | Planned; default disabled; explicit LAN access |
 | F107 | Least-privilege packaging, path/role/network controls and regression tests | Alpha3-56–60 / B033 | Core gate for optional feature | Alpha3-70 adds explicit private-IPv4 binding, separate random DAAP/admin passwords, localhost-only trust and a disabled websocket; unencrypted HTTP, Avahi advertisement, disposable VM and playback acceptance remain unverified |
+
+### Operational status and updates
+
+| ID | Feature | Target build(s) | Priority | Present state / boundary |
+|---|---|---|---|---|
+| F108 | Unified installed-component status and refresh | Alpha3-74 | Core | Implemented / unverified: live observations for Nexus, UrBackup, Docker/Compose, OwnTone, QEMU, libvirt/KVM and SMB; package update candidates and host package upgrades are not included |
 
 ## Invariants that every build must maintain
 

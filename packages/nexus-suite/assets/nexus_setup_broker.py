@@ -378,6 +378,94 @@ def observe_smb():
         return fallback
 
 
+def observe_virtualisation():
+    """Read-only inventory of the optional QEMU/libvirt host prerequisites."""
+    package_names = ("qemu-system-x86", "qemu-utils", "libvirt-daemon-system", "libvirt-clients")
+    version_pattern = re.compile(r"[0-9A-Za-z.+:~_-]{1,96}\Z")
+
+    def package(name):
+        if name not in package_names:
+            return {"status": "unavailable", "version": None}
+        try:
+            result = subprocess.run(
+                ["/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}\t${Version}\n", name],
+                env=ENV, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                check=False, timeout=2)
+            if len(result.stdout) > 256 or len(result.stderr) > 256:
+                return {"status": "unavailable", "version": None}
+            if result.returncode == 1 and not result.stdout.strip():
+                return {"status": "not_installed", "version": None}
+            fields = result.stdout.strip().split("\t")
+            if (result.returncode != 0 or len(fields) != 2 or fields[0] != "installed" or
+                    not version_pattern.fullmatch(fields[1])):
+                return {"status": "unavailable", "version": None}
+            return {"status": "installed", "version": fields[1]}
+        except (OSError, subprocess.SubprocessError):
+            return {"status": "unavailable", "version": None}
+
+    def group_status(items, required):
+        states = [items[name]["status"] for name in required]
+        if all(state == "installed" for state in states):
+            return "installed"
+        if any(state == "installed" for state in states):
+            return "partial"
+        if all(state == "not_installed" for state in states):
+            return "not_installed"
+        return "unavailable"
+
+    packages = {name: package(name) for name in package_names}
+    qemu_version = packages["qemu-system-x86"]["version"] or packages["qemu-utils"]["version"]
+    libvirt_version = packages["libvirt-daemon-system"]["version"] or packages["libvirt-clients"]["version"]
+    units = ("virtqemud.service", "virtqemud.socket", "libvirtd.service", "libvirtd.socket")
+    observed_units = {unit: system_state(unit) for unit in units}
+    loaded_units = [(unit, state) for unit, state in observed_units.items()
+                    if state["load"] not in ("not-found", "unknown")]
+    active_unit = next((unit for unit, state in loaded_units if state["active"] == "active"), None)
+    failed_unit = next((unit for unit, state in loaded_units if state["active"] == "failed"), None)
+    service_state = ("active" if active_unit else "failed" if failed_unit else
+                     "inactive" if loaded_units else
+                     "not_installed" if all(state["load"] == "not-found"
+                                             for state in observed_units.values()) else "unavailable")
+    try:
+        kvm_info = Path("/dev/kvm").stat()
+        kvm_device = "present" if stat.S_ISCHR(kvm_info.st_mode) else "unavailable"
+    except FileNotFoundError:
+        kvm_device = "not_present"
+    except OSError:
+        kvm_device = "unavailable"
+    try:
+        architecture = command("/usr/bin/dpkg", "--print-architecture", timeout=2).strip()
+        if not re.fullmatch(r"[a-z0-9-]{1,32}", architecture):
+            architecture = None
+    except (OSError, subprocess.SubprocessError):
+        architecture = None
+    try:
+        debian_release = Path("/etc/debian_version").read_text(encoding="ascii").strip()
+    except (OSError, UnicodeError):
+        debian_release = ""
+    install_supported = bool(re.match(r"13(?:\.|$)", debian_release) and architecture in ("amd64", "arm64"))
+    return {
+        "available": True,
+        "source": "local_dpkg_systemd_read_only",
+        "scope": "qemu_libvirt_host_only",
+        "data_simulated": False,
+        "packages": packages,
+        "qemu": {"status": packages["qemu-system-x86"]["status"],
+                 "version": qemu_version,
+                 "binary_present": Path("/usr/bin/qemu-system-x86_64").is_file()},
+        "libvirt": {"status": group_status(packages, ("libvirt-daemon-system", "libvirt-clients")),
+                    "version": libvirt_version,
+                    "virsh_present": Path("/usr/bin/virsh").is_file(),
+                    "service_state": service_state,
+                    "service_unit": active_unit or failed_unit or (loaded_units[0][0] if loaded_units else None)},
+        "kvm_device": kvm_device,
+        "architecture": architecture,
+        "install_supported": install_supported,
+        "guest_management_available": False,
+        "guest_lifecycle_verified": False,
+    }
+
+
 def validate_request(raw):
     if not isinstance(raw, dict) or set(raw) != {"action", "arguments", "confirm"}:
         raise Refused("invalid_request")
@@ -670,6 +758,7 @@ class Controller:
                 "cloudflare": observe_cloudflare(),
                 "applications": {**observe_containers(), "music": observe_music(),
                                  "smb": observe_smb()},
+                "virtualisation": observe_virtualisation(),
                 "storage_approved": False, "client_login_verified": False}
 
     def submit(self, action, args):

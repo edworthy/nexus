@@ -569,6 +569,27 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .disk-management-page .tile-title{margin-bottom:10px}
 .container-status-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:16px}
 .container-status-card,.container-metrics>div{display:grid;gap:5px;min-width:0;border:1px solid var(--border);border-radius:9px;padding:12px;background:var(--pale)}
+.component-overview{scroll-margin-top:16px}
+.component-last-checked{display:block;margin-top:8px;color:var(--muted);font-size:10px}
+.component-summary-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:9px;margin-top:12px}
+.component-summary-card{display:grid;align-content:start;gap:8px;min-width:0;padding:12px;border:1px solid var(--border);border-radius:10px;background:linear-gradient(145deg,var(--panel-solid),var(--pale))}
+.component-summary-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0}
+.component-summary-heading>strong{font-size:12px;line-height:1.4}
+.component-summary-card>small{min-height:28px;color:var(--muted);font-size:10px;line-height:1.45;overflow-wrap:anywhere}
+.component-summary-card>.text-action{display:inline-flex;align-items:center;gap:4px;justify-self:start;padding:0;border:0;background:transparent;color:var(--accent);font-size:10px;font-weight:750}
+.component-state{display:inline-flex;align-items:center;max-width:60%;padding:3px 6px;border-radius:99px;font-size:9px;font-weight:800;line-height:1.3;text-align:center}
+.component-state-good{color:#137653;background:#e1f5ea}
+.component-state-attention{color:#8a5a06;background:#fff0cd}
+.component-state-bad{color:#a12f36;background:#fde4e4}
+.component-state-unknown{color:#526b82;background:#e7edf3}
+.component-state-planned{color:#47627a;background:#dfeaf3}
+.theme-dark .component-state-good{color:#a9e6c7;background:#164b3b}
+.theme-dark .component-state-attention{color:#f3d18a;background:#5a421e}
+.theme-dark .component-state-bad{color:#ffb0ae;background:#5a292f}
+.theme-dark .component-state-unknown{color:#c6d4e0;background:#34495c}
+.theme-dark .component-state-planned{color:#b6d2e8;background:#2c465d}
+.component-summary-note{margin:12px 0 0}
+.component-overview+.tile{scroll-margin-top:16px}
 .container-status-card small,.container-metrics small{font-size:10px;color:var(--muted)}
 .container-status-card strong,.container-metrics strong{font-size:12px;overflow-wrap:anywhere}
 .container-status-card span{font-size:10px;color:var(--muted);overflow-wrap:anywhere}
@@ -593,6 +614,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .music-library-status strong{font-size:13px;overflow-wrap:anywhere}
 @media(max-width:900px){.container-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.container-status-grid{grid-template-columns:1fr}.container-metrics,.music-library-status{grid-template-columns:repeat(2,minmax(0,1fr))}.container-action-list .btn{white-space:normal}}
+@media(max-width:600px){.component-summary-grid{grid-template-columns:1fr}.component-state{max-width:64%}}
 .disk-top-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 .disk-top-actions .tag{font-size:10px;padding:6px 9px}
 .disk-review-button{padding:8px 12px;font-size:11px}

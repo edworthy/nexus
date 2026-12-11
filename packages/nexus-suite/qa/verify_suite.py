@@ -294,8 +294,16 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
             "smb-enable" not in auth or "smb-disable" not in auth or
             "def observe_smb()" not in broker or "filesystem_access_verified\": False" not in broker):
         raise ValueError("SMB activation must use the bounded owner-authenticated controller and preserve unverified access claims")
+    if ("def observe_virtualisation()" not in broker or
+            '"qemu-system-x86"' not in broker or '"libvirt-daemon-system"' not in broker or
+            '"/dev/kvm"' not in broker or '"guest_lifecycle_verified": False' not in broker):
+        raise ValueError("QEMU/libvirt status must be observed read-only and must not claim guest lifecycle verification")
     web_assets = "\n".join(item.decode("utf-8", "replace") for name, (kind, item) in data.items()
                             if name.startswith("usr/share/nexus-web/assets/") and name.endswith(".js"))
+    if ("Installed component summary" not in web_assets or "Refresh all status" not in web_assets or
+            "QEMU" not in web_assets or "UrBackup" not in web_assets or
+            "does not yet check package update candidates" not in web_assets):
+        raise ValueError("Unified component status page is missing its live component summary or update boundary")
     if ("Enable SMB sharing" not in web_assets or "Disable SMB sharing" not in web_assets or
             "Current owner password" not in web_assets or "smb-enable" not in web_assets):
         raise ValueError("SMB owner controls are missing from the compiled Glass console")

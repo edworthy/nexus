@@ -116,6 +116,16 @@ export type UrBackupStatus = {
   client_backups_verified: false; restore_verified: false; privileged_actions: false;
   note: string;
 };
+export type VirtualisationStatus = {
+  available:boolean;source:'local_dpkg_systemd_read_only';scope:'qemu_libvirt_host_only';data_simulated:false;
+  packages:Record<'qemu-system-x86'|'qemu-utils'|'libvirt-daemon-system'|'libvirt-clients',
+    {status:'installed'|'not_installed'|'unavailable';version:string|null}>;
+  qemu:{status:'installed'|'partial'|'not_installed'|'unavailable';version:string|null;binary_present:boolean};
+  libvirt:{status:'installed'|'partial'|'not_installed'|'unavailable';version:string|null;virsh_present:boolean;
+    service_state:'active'|'inactive'|'failed'|'not_installed'|'unavailable';service_unit:string|null};
+  kvm_device:'present'|'not_present'|'unavailable';architecture:string|null;install_supported:boolean;
+  guest_management_available:false;guest_lifecycle_verified:false;
+};
 export type UrBackupLinuxEnrollment = {
   api_version:'v1'; source:'nexus_one_time_urbackup_enrollment'; token:string;
   nexus_url:string; tls_fingerprint:string; client_name:string;
@@ -262,7 +272,7 @@ export type SetupStatus = {ok:true;hostname:string;
   network:{available:boolean;interfaces:{name:string;state:string;addresses:string[];default_gateway:string|null}[]};
   rdp:{state:'busy'|'unmanaged'|'not_installed'|'disabled'|'active_loopback'|'active_lan'|'review_required';managed:boolean;unit:UnitState;listeners:string[];client_login_verified:false;certificate_fingerprint?:string;lan_address?:string|null;lan_subnet?:string|null};
   gnome_rdp?:{gnome:boolean;installed?:boolean;nft_available?:boolean;managed?:boolean;prepared?:boolean;guard_verified?:boolean;state:string;unit?:string;port?:number|null;credentials_configured?:boolean;certificate_fingerprint?:string|null;lan_address?:string|null;lan_subnet?:string|null;client_login_verified:false};
-  health?:SystemHealth|null; applications:ApplicationsStatus;
+  health?:SystemHealth|null; applications:ApplicationsStatus; virtualisation?:VirtualisationStatus;
   power?:PowerStatus|null;
   smart:{tools_installed:boolean;timer:UnitState};cloudflare:CloudflareTunnelStatus;storage_approved:false;client_login_verified:false};
 

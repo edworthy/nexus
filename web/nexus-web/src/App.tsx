@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   api, ApiError, confidence, capabilityLabel,
-  type ActivityRecord, type Capability, type Me, type UserRecord, type HostTelemetry, type NetworkLive, type NetworkHistory, type DiskInventory, type BackupTargets, type SmbServiceStatus, type SmbManagementStatus, type InstalledBuild, type UrBackupStatus, type UrBackupClientsReply, type SetupAction, type SetupJob, type SetupStatus
+  type ActivityRecord, type Capability, type Me, type UserRecord, type HostTelemetry, type NetworkLive, type NetworkHistory, type DiskInventory, type BackupTargets, type SmbServiceStatus, type SmbManagementStatus, type InstalledBuild, type UrBackupStatus, type UrBackupClientsReply, type SetupAction, type SetupJob, type SetupStatus, type VirtualisationStatus
 } from './api';
 import { reviewObservedTarget } from './backupReview';
 import ServerSetup from './ServerSetup';
@@ -24,7 +24,7 @@ const PAGES: { id: Page; name: string; icon: IconName; group: string }[] = [
   { id: 'storage', name: 'Drive Extender', icon: 'storage', group: 'STORAGE' },
   { id: 'shares', name: 'Shared folders', icon: 'storage', group: 'STORAGE' },
   { id: 'network', name: 'Network insights', icon: 'network', group: 'SERVER' },
-  { id: 'apps', name: 'Applications', icon: 'app', group: 'SERVER' },
+  { id: 'apps', name: 'Components', icon: 'app', group: 'SERVER' },
   { id: 'virtualisation', name: 'Virtual machines', icon: 'vm', group: 'SERVER' },
   { id: 'users', name: 'User accounts', icon: 'users', group: 'SETTINGS' },
   { id: 'server-setup', name: 'Server setup', icon: 'server', group: 'SETTINGS' },
@@ -38,7 +38,7 @@ const MODULE_COPY: Record<string, { title: string; summary: string; milestone: s
   recovery: { title: 'Bare-metal recovery', summary: 'Network and USB recovery with explicit restore verification.', milestone: 'B018–B021', details: ['netboot.xyz and iPXE boot options', 'Linux ReaR recovery profiles', 'Tested blank-disk restore evidence'] },
   storage: { title: 'Drive Extender & Guardian', summary: 'Mixed-capacity drive pooling and per-folder protection targets.', milestone: 'B022–B031', details: ['mergerfs drive pooling and balancing', 'Guardian 1×, 2× and 3× folder policies', 'Verified replicas and disk-loss simulations'] },
   network_flows: { title: 'Network insights', summary: 'Understand host traffic and optional whole-LAN network flows.', milestone: 'B009 / B036', details: ['Live interface RX/TX', 'Historic traffic and data retention', 'Optional gateway source and destinations'] },
-  applications: { title: 'Application centre', summary: 'Manage optional container apps and the native OwnTone music service.', milestone: 'B032–B033', details: ['Docker and Compose lifecycle', 'OwnTone service controls', 'Reviewed home-server templates'] },
+  applications: { title: 'Component status', summary: 'Check installed and running Nexus services and optional server components.', milestone: 'B032–B034', details: ['Docker and OwnTone controls', 'UrBackup package and service status', 'QEMU, libvirt and KVM prerequisites'] },
   virtualisation: { title: 'Virtual machines', summary: 'Manage optional Linux and Windows guests through KVM.', milestone: 'B034–B035', details: ['libvirt guest management', 'Protected local console', 'Verified VM backup and restore'] }
 };
 
@@ -76,8 +76,16 @@ function Status({ cap }: { cap?: Capability }) {
   const state = confidence(cap);
   return <span className={`status status-${state}`}><span className="status-dot"/>{capabilityLabel(cap)}</span>;
 }
-function Tile({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <section className={`tile ${className}`}>{children}</section>;
+function Tile({ children, className = '', id }: { children: ReactNode; className?: string; id?: string }) {
+  return <section id={id} className={`tile ${className}`}>{children}</section>;
+}
+type ComponentTone = 'good'|'attention'|'bad'|'unknown'|'planned';
+function ComponentSummaryCard({name,state,detail,tone,action,onAction}:{name:string;state:string;detail:string;tone:ComponentTone;action?:string;onAction?:()=>void}) {
+  return <section className="component-summary-card">
+    <div className="component-summary-heading"><strong>{name}</strong><span className={`component-state component-state-${tone}`}>{state}</span></div>
+    <small>{detail}</small>
+    {action&&onAction&&<button type="button" className="text-action" onClick={onAction}>{action}<Icon name="arrow" size={13}/></button>}
+  </section>;
 }
 function ErrorMessage({ message }: { message: string | null }) {
   return message ? <div className="error-note" role="alert"><Icon name="alert" size={17}/><span>{message}</span></div> : null;
@@ -384,8 +392,12 @@ function appByteText(value:number|null|undefined):string {
   while(amount>=1024&&index<units.length-1){amount/=1024;index++;}
   return `${amount.toFixed(amount<10?1:0)} ${units[index]}`;
 }
-function ApplicationsPage({owner,csrf}:{owner:boolean;csrf:string}) {
+function ApplicationsPage({owner,csrf,onNavigate}:{owner:boolean;csrf:string;onNavigate:(page:Page)=>void}) {
   const [report,setReport]=useState<SetupStatus|null>(null);
+  const [urbackup,setUrbackup]=useState<UrBackupStatus|null>(null);
+  const [virtualisation,setVirtualisation]=useState<VirtualisationStatus|null>(null);
+  const [build,setBuild]=useState<InstalledBuild|null>(null);
+  const [statusChecked,setStatusChecked]=useState<Date|null>(null);
   const [error,setError]=useState<string|null>(null);
   const [refreshing,setRefreshing]=useState(false);
   const [action,setAction]=useState<ApplicationAction|null>(null);
@@ -401,9 +413,30 @@ function ApplicationsPage({owner,csrf}:{owner:boolean;csrf:string}) {
   const load=useCallback(async()=>{
     if(!owner)return;
     setRefreshing(true);
-    try{const next=await api.setupStatus();setReport(next);setJob(next.progress?.job??null);setError(null);}
-    catch(e){setError(e instanceof ApiError?`Application status unavailable (${e.code}).`:'Application status unavailable.');}
-    finally{setRefreshing(false);}
+    const [setupResult,backupResult,buildResult]=await Promise.allSettled([
+      api.setupStatus(),api.urbackupStatus(),api.buildInfo()
+    ]);
+    if(setupResult.status==='fulfilled'&&setupResult.value?.ok===true){
+      const next=setupResult.value;setReport(next);setJob(next.progress?.job??null);setError(null);
+      const observed=next.virtualisation;
+      setVirtualisation(observed?.source==='local_dpkg_systemd_read_only'&&
+        observed.scope==='qemu_libvirt_host_only'&&observed.data_simulated===false?observed:null);
+    }else{
+      const reason=setupResult.status==='rejected'?setupResult.reason:null;
+      setReport(null);setVirtualisation(null);setError(reason instanceof ApiError?
+        `Component status unavailable (${reason.code}).`:'Component status unavailable.');
+    }
+    if(backupResult.status==='fulfilled'&&backupResult.value?.source==='local_dpkg_systemd_read_only'&&
+       backupResult.value.scope==='nexus_host_only'&&backupResult.value.data_simulated===false){
+      setUrbackup(backupResult.value);
+    }else setUrbackup(null);
+    if(buildResult.status==='fulfilled'&&buildResult.value?.source==='dpkg_database')setBuild(buildResult.value);
+    else setBuild(null);
+    setStatusChecked(new Date());
+    if([setupResult,backupResult,buildResult].some(item=>item.status==='rejected'&&item.reason instanceof ApiError&&item.reason.status===401)){
+      setUrbackup(null);setBuild(null);
+    }
+    setRefreshing(false);
   },[owner]);
   useEffect(()=>{void load();},[load]);
   useEffect(()=>{
@@ -421,6 +454,42 @@ function ApplicationsPage({owner,csrf}:{owner:boolean;csrf:string}) {
   const engine=app?.engine;
   const sample=app?.sample;
   const music=app?.music;
+  const nexusState=build?.status==='installed'?
+    (report?.health?.core?.ready===true?'Running':'Installed'):'Status unavailable';
+  const nexusTone:ComponentTone=nexusState==='Running'?'good':nexusState==='Installed'?'attention':'unknown';
+  const urbackupState: string = !urbackup?'Status unavailable':urbackup.package_status==='not_installed'?'Not installed':
+    urbackup.package_status!=='installed'?'Status unavailable':urbackup.service_status==='active'?'Running':
+    urbackup.service_status==='failed'?'Failed':`Installed · ${urbackup.service_status.replaceAll('_',' ')}`;
+  const urbackupTone:ComponentTone=urbackupState==='Running'?'good':urbackupState==='Failed'?'bad':
+    urbackupState==='Status unavailable'?'unknown':'attention';
+  const dockerState: string = app?.available!==true?'Status unavailable':!engine?.installed?
+    (app.install_available?'Not installed · install available':'Not installed'):
+    engine.service.active==='active'?'Running':engine.service.active==='failed'?'Failed':
+    `Installed · ${engine.service.active.replaceAll('_',' ')}`;
+  const dockerTone:ComponentTone=dockerState==='Running'?'good':dockerState==='Failed'?'bad':
+    dockerState==='Status unavailable'?'unknown':app?.install_available?'attention':'planned';
+  const musicState: string = music?.available!==true?'Status unavailable':!music.installed?
+    (music.install_available?'Not installed · install available':'Not installed'):
+    music.service.active==='active'?'Running':music.service.active==='failed'?'Failed':
+    `Installed · ${music.service.active.replaceAll('_',' ')}`;
+  const musicTone:ComponentTone=musicState==='Running'?'good':musicState==='Failed'?'bad':
+    musicState==='Status unavailable'?'unknown':music?.install_available?'attention':'planned';
+  const qemuState: string = !virtualisation?'Status unavailable':virtualisation.qemu.status==='installed'?
+    `Installed · ${virtualisation.qemu.version??'version unavailable'}`:
+    virtualisation.qemu.status==='partial'?'Partial install':virtualisation.qemu.status==='not_installed'?
+    'Not installed · setup planned':'Status unavailable';
+  const qemuTone:ComponentTone=qemuState.startsWith('Installed')?'good':qemuState==='Status unavailable'?'unknown':'planned';
+  const libvirtState: string = !virtualisation?'Status unavailable':
+    virtualisation.libvirt.service_state==='active'?'Running':
+    virtualisation.libvirt.status==='installed'?`Installed · ${virtualisation.libvirt.service_state.replaceAll('_',' ')}`:
+    virtualisation.libvirt.status==='partial'?'Partial install':
+    virtualisation.libvirt.status==='not_installed'?'Not installed · setup planned':'Status unavailable';
+  const libvirtTone:ComponentTone=libvirtState==='Running'?'good':libvirtState==='Status unavailable'?'unknown':
+    libvirtState.startsWith('Installed')?'attention':'planned';
+  const smbState: string = app?.smb?.available!==true?'Status unavailable':app.smb.active===true?'Running':
+    app.smb.active===false?'Installed · stopped':'Status unavailable';
+  const smbTone:ComponentTone=smbState==='Running'?'good':smbState==='Installed · stopped'?'attention':'unknown';
+  const jumpTo=(id:string)=>document.getElementById(id)?.scrollIntoView({behavior:'smooth',block:'start'});
   const engineReady=Boolean(app?.available&&engine?.service.active==='active'&&app.compose.available);
   const configNeedsReview=sample?.state==='review_required';
   const chooseAction=(next:ApplicationAction)=>{setAction(next);setPhrase('');setPassword('');setNotice(null);};
@@ -441,7 +510,7 @@ function ApplicationsPage({owner,csrf}:{owner:boolean;csrf:string}) {
     }catch(e){setError(e instanceof ApiError?`Action could not be started (${e.code}).`:'Action could not be started.');}
     finally{setSaving(false);}
   };
-  if(!owner)return <div className="content-stack"><Tile className="module-hero"><span className="eyebrow">OPTIONAL SERVICES · B032–B033</span><h2>Applications</h2><p>Only the server owner can inspect or manage optional services.</p><div className="notice"><Icon name="lock"/><div>Application controls require an owner account and password reauthentication.</div></div></Tile></div>;
+  if(!owner)return <div className="content-stack"><Tile className="module-hero"><span className="eyebrow">SERVER COMPONENTS</span><h2>Components</h2><p>Only the server owner can inspect or manage optional services.</p><div className="notice"><Icon name="lock"/><div>Component status and management require an owner account.</div></div></Tile></div>;
   const actionButtons:Array<{id:ApplicationAction;disabled?:boolean;danger?:boolean}> = [];
   const musicButtons:Array<{id:ApplicationAction;danger?:boolean}> = [];
   if(engine?.installed&&engine.service.load!=='not-found'&&engine.service.active!=='active')actionButtons.push({id:'docker-engine-start'});
@@ -462,11 +531,37 @@ function ApplicationsPage({owner,csrf}:{owner:boolean;csrf:string}) {
     if(!music.enabled&&music.service.active==='active')musicButtons.push({id:'music-disable',danger:true});
   }
   return <div className="content-stack applications-page">
-    <Tile className="module-hero"><div className="module-hero-top"><span className="eyebrow">OPTIONAL SERVICES · B032–B033</span><button className="btn btn-light btn-small" type="button" onClick={()=>void load()} disabled={refreshing}><Icon name="refresh" size={14}/>{refreshing?'Checking…':'Refresh status'}</button></div><h2>Applications</h2><p>Manage the optional Docker sample and OwnTone music server. Music sharing stays disabled until you enable it for a private LAN address. All changes require owner password reauthentication.</p>
+    <Tile className="module-hero"><div className="module-hero-top"><span className="eyebrow">SERVER COMPONENTS · STATUS &amp; MANAGEMENT</span><button className="btn btn-light btn-small" type="button" onClick={()=>void load()} disabled={refreshing}><Icon name="refresh" size={14}/>{refreshing?'Checking…':'Refresh all status'}</button></div><h2>Components</h2><p>Check what is installed and running, then open the relevant setup or management controls. Refresh reads the host package and service state; it does not change the server.</p>
+      <small className="component-last-checked">{statusChecked?`Last checked ${timeLabel(statusChecked)}`:'Status has not been checked yet'}</small>
       {error&&<div className="error-note"><Icon name="alert"/><span>{error}</span></div>}
       {notice&&<div className="notice"><Icon name="check"/><div>{notice}</div></div>}
     </Tile>
-    <Tile><div className="tile-title"><span><Icon name="app"/> Docker &amp; Compose</span><span className="tag">B032</span></div><p className="small-muted">The optional Engine manages a constrained loopback sample. Nexus does not expose Docker socket access to the web process.</p>
+    <Tile className="component-overview"><div className="tile-title"><span><Icon name="server"/> Installed component summary</span><span className="tag">Live observations</span></div>
+      <div className="component-summary-grid">
+        <ComponentSummaryCard name="Nexus Suite" state={nexusState} tone={nexusTone}
+          detail={build?.version?`${build.package} ${build.version} · Core ${report?.health?.core?.ready===true?'ready':'not confirmed'}`:'Package version unavailable'} />
+        <ComponentSummaryCard name="UrBackup" state={urbackupState} tone={urbackupTone}
+          detail={urbackup?.service_unit??(urbackup?.package_status==='not_installed'?'Server package not installed':'Package/service check unavailable')}
+          action="Open backup setup" onAction={()=>onNavigate('backups')} />
+        <ComponentSummaryCard name="Docker Engine" state={dockerState} tone={dockerTone}
+          detail={engine?.server_version??engine?.cli_version??(app?.install_available?'Install is available on this host':'Engine version unavailable')}
+          action="Docker controls" onAction={()=>jumpTo('docker-component')} />
+        <ComponentSummaryCard name="OwnTone" state={musicState} tone={musicTone}
+          detail={music?.package_version??(music?.install_available?'Install is available on this host':'Package version unavailable')}
+          action="OwnTone controls" onAction={()=>jumpTo('owntone-component')} />
+        <ComponentSummaryCard name="QEMU" state={qemuState} tone={qemuTone}
+          detail={virtualisation?.qemu.binary_present?'qemu-system-x86_64 detected':virtualisation?.install_supported?'Debian 13 install support · setup not available yet':'QEMU package check unavailable'}
+          action="Virtual machine setup" onAction={()=>onNavigate('virtualisation')} />
+        <ComponentSummaryCard name="libvirt / KVM" state={libvirtState} tone={libvirtTone}
+          detail={virtualisation?`KVM device ${virtualisation.kvm_device.replaceAll('_',' ')}${virtualisation.libvirt.service_unit?` · ${virtualisation.libvirt.service_unit}`:''}`:'Libvirt/KVM check unavailable'}
+          action="Virtual machine setup" onAction={()=>onNavigate('virtualisation')} />
+        <ComponentSummaryCard name="SMB sharing" state={smbState} tone={smbTone}
+          detail={app?.smb?.configured===true?'Share configured · client access not verified':'No configured share or status unavailable'}
+          action="Shared folders" onAction={()=>onNavigate('shares')} />
+      </div>
+      <p className="small-muted component-summary-note">“Running” reflects the observed local service or Core readiness. QEMU is a per-guest process, so its binary is shown as installed; the libvirt service and KVM device are checked separately. This page reports installed versions and service state; it does not yet check package update candidates or perform system package upgrades. A package being present does not mean backups, guest access or restore have been verified.</p>
+    </Tile>
+    <Tile id="docker-component"><div className="tile-title"><span><Icon name="app"/> Docker &amp; Compose</span><span className="tag">B032</span></div><p className="small-muted">The optional Engine manages a constrained loopback sample. Nexus does not expose Docker socket access to the web process.</p>
       <div className="container-status-grid">
         <div className="container-status-card"><small>Docker Engine</small><strong>{engine?.service.load==='not-found'&&engine.cli_version?'CLI found · no Engine service':engine?.service.active==='active'?(engine.server_version?`Running · ${engine.server_version}`:'Running · version unavailable'):engine?.installed?`Installed · ${engine.service.active}`:'Not installed'}</strong><span>{engine?.cli_version??app?.distribution??'Status not loaded'}</span></div>
         <div className="container-status-card"><small>Docker Compose</small><strong>{app?.compose.available?'Available':'Unavailable'}</strong><span>{app?.compose.version??'Compose v2 required'}</span></div>
@@ -486,7 +581,7 @@ function ApplicationsPage({owner,csrf}:{owner:boolean;csrf:string}) {
     </Tile>
     {app?.available&&app.install_available&&!engine?.installed&&<Tile><div className="tile-title"><span><Icon name="app"/> Optional runtime</span><span className="tag">Owner action</span></div><p className="small-muted">Nexus installs only the Debian 13 <code>docker.io</code> and Compose packages, without removing packages or adding an account to the Docker group.</p><button type="button" className="btn btn-primary" disabled={Boolean(job?.state==='running')} onClick={()=>chooseAction('docker-install')}>Install and enable Docker</button></Tile>}
     {actionButtons.length>0&&<Tile><div className="tile-title"><span><Icon name="app"/> Sample service controls</span><span className="tag">Owner only</span></div><p className="small-muted">The sample has a read-only container filesystem, CPU and memory limits, and a loopback-only port. Its persistent files stay at <code>{app?.persistent_data_path??'the Nexus sample data directory'}</code>, including after container removal.</p><div className="container-action-list">{actionButtons.map(({id,disabled,danger})=><button key={id} type="button" className={`btn ${danger?'btn-danger':'btn-light'}`} disabled={disabled||Boolean(job?.state==='running')} onClick={()=>chooseAction(id)}>{APPLICATION_ACTIONS[id].label}</button>)}</div></Tile>}
-    <Tile className="music-server-card"><div className="tile-title"><span><Icon name="app"/> OwnTone music server</span><span className="tag">B033 · Music Server</span></div>
+    <Tile id="owntone-component" className="music-server-card"><div className="tile-title"><span><Icon name="app"/> OwnTone music server</span><span className="tag">B033 · Music Server</span></div>
       <div className="container-status-grid">
         <div className="container-status-card"><small>Service</small><strong>{music?.state?music.state.replaceAll('_',' '):'Not checked'}</strong><span>{music?.managed?(music.enabled?'Enabled by Nexus':'Disabled by Nexus'):music?.service.enabled&&music.service.enabled!=='disabled'?`Systemd ${music.service.enabled}`:'Not managed'}</span></div>
         <div className="container-status-card"><small>OwnTone package</small><strong>{music?.package_version??(music?.installed?'Version unavailable':'Not installed')}</strong><span>{music?.architecture??music?.distribution??'Status not loaded'}</span></div>
@@ -1231,7 +1326,7 @@ function Overview({ modules, checked, error, telemetry, telemetryError, network,
     </div><div className="overview-column overview-main-column"><Tile className="overview-history"><div className="tile-title"><span><Icon name="network"/> Historic network traffic</span><div className="net-periods" role="group" aria-label="History timeframe"><button type="button" aria-pressed={period==='24h'} onClick={()=>onPeriod('24h')}>24 hours</button><button type="button" aria-pressed={period==='7d'} onClick={()=>onPeriod('7d')}>7 days</button></div></div><HistoryBars history={history?.period===period?history:null}/><p className="small-muted">Physical host interfaces only. Gaps mean not measured.</p></Tile>
       <Tile className="overview-breakdown"><div className="tile-title"><span><Icon name="network"/> Web traffic breakdown</span><button type="button" className="overview-link" onClick={()=>onNavigate('network')}>Collection scope <Icon name="arrow" size={14}/></button></div><div className="overview-breakdown-grid"><div><strong>Top sources</strong><p>Not connected</p></div><div><strong>Top destinations</strong><p>Not connected</p></div></div><p className="small-muted">No client attribution or destination URLs are available from host counters.</p></Tile>
     </div><div className="overview-column"><Tile className="overview-platform"><div className="tile-title"><span><Icon name="shield"/> Network health</span><button type="button" className="overview-link" onClick={()=>onNavigate('network')}>View network <Icon name="arrow" size={14}/></button></div><div className="overview-health-summary"><Icon name="network" size={25}/><div><strong>{networkAvailable(network)?'Host network counters':'Network counters unavailable'}</strong><small>{networkAvailable(network)?'Host interfaces observed; connection health is not verified.':'No verified host network sample.'}</small></div></div><div className="overview-status-list">{highlights.map(item=><button type="button" key={item.id} className="overview-status-row" onClick={()=>onNavigate(item.page)}><span><Icon name={item.icon} size={15}/>{item.title}</span><Status cap={get(item.id)}/></button>)}</div><p className="small-muted">Last checked {timeLabel(checked)}</p></Tile>
-      <Tile><div className="tile-title"><span><Icon name="app"/> Applications</span><button type="button" className="overview-link" onClick={()=>onNavigate('apps')}>Open app centre <Icon name="arrow" size={14}/></button></div><p className="small-muted">Optional Docker/Compose controls and the first loopback-only OwnTone service slice are available in the Application centre.</p><Status cap={get('applications')}/></Tile>
+      <Tile><div className="tile-title"><span><Icon name="app"/> Components</span><button type="button" className="overview-link" onClick={()=>onNavigate('apps')}>Open component status <Icon name="arrow" size={14}/></button></div><p className="small-muted">Check Nexus, Docker, OwnTone, UrBackup, SMB and QEMU/libvirt installation and service state in one place.</p><Status cap={get('applications')}/></Tile>
       <Tile><div className="tile-title"><span><Icon name="clock"/> Recent activity</span></div><p className="small-muted">No server activity feed is connected on this page.</p></Tile></div></div>
     </HostSnapshot>
     <Tile><div className="tile-title"><span><Icon name="grid"/> All Nexus capabilities</span><span className="tag">From Core API</span></div><div className="capability-rows">{modules?.length ? modules.map(cap=><div className="capability-row" key={cap.id}><div><strong>{cap.name}</strong><small>{cap.description}</small></div><Status cap={cap}/></div>) : <div className="empty-state">No verified Core capabilities available. Check the local service and refresh.</div>}</div></Tile>
@@ -1446,14 +1541,14 @@ export default function App(){
     </div><nav className="top-nav" aria-label="Main navigation">{([
       ['overview','Overview','overview'], ['backups','Computers & Backup','backups'], ['recovery','Recovery','recovery'],
       ['users','User Accounts','users'], ['shares','Shared Folders','shares'], ['storage','Server Storage','storage'],
-      ['apps','Applications','docker'], ['virtualisation','Virtual Machines','vms'], ['network','Network Health','health']
+      ['apps','Components','docker'], ['virtualisation','Virtual Machines','vms'], ['network','Network Health','health']
     ] as [Page,string,string][]).map(([id,label,art])=>{
       const item=PAGES.find(entry=>entry.id===id)!;
       return <button type="button" key={id} className={`top-nav-button ${page===id?'selected':''}`} aria-label={label===item.name?label:`${label} (${item.name})`} aria-current={page===id?'page':undefined} onClick={()=>setPage(id)}><GlassIcon name={art}/><span>{label}</span></button>;
     })}</nav></header>
     <div className="workspace"><div className="console-toolbar"><button className="btn btn-light btn-small" disabled={refreshing} onClick={()=>{void refresh();liveRefresh.current();buildRefresh.current();}}><Icon name="refresh" size={15}/><span>{refreshing?'Checking…':'Refresh'}</span></button><span><Icon name="lock" size={13}/> Nexus console</span></div>
       <main id="main-content" tabIndex={-1} className="main-content"><header className="topbar"><div className="topbar-text"><span className="eyebrow">NEXUS CONSOLE / {page==='overview'?'DASHBOARD':current.group}</span><h1>{current.name}</h1>{page==='overview'&&<p>Everything at home. All in one place.</p>}</div><span className="last-checked"><Icon name="clock" size={14}/> Last checked {timeLabel(checked)}</span></header>
-        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} disks={disks} diskError={disksError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError} owner={session.role==='owner'}/>:page==='shares'?<SharedFoldersPage smb={smbStatus} error={smbStatusError} targets={backupTargets} targetsError={backupTargetsError} onOpenStorage={()=>setPage('storage')} owner={session.role==='owner'} csrf={session.csrf}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='server-setup'?<ServerSetup me={session} targets={backupTargets} onDashboard={()=>setPage('overview')}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:page==='apps'?<ApplicationsPage owner={session.role==='owner'} csrf={session.csrf}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap} owner={session.role==='owner'} csrf={session.csrf}/></>}
+        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} disks={disks} diskError={disksError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError} owner={session.role==='owner'}/>:page==='shares'?<SharedFoldersPage smb={smbStatus} error={smbStatusError} targets={backupTargets} targetsError={backupTargetsError} onOpenStorage={()=>setPage('storage')} owner={session.role==='owner'} csrf={session.csrf}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='server-setup'?<ServerSetup me={session} targets={backupTargets} onDashboard={()=>setPage('overview')}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:page==='apps'?<ApplicationsPage owner={session.role==='owner'} csrf={session.csrf} onNavigate={setPage}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap} owner={session.role==='owner'} csrf={session.csrf}/></>}
       </main><footer className="footer"><span><Icon name="shield" size={15}/> Project Nexus · Local console · No sample data presented as live</span><span>Installed {buildLabel(installedBuild)} · Connection {checked?'checked':'unverified'}</span></footer>
     </div>
   </div>;

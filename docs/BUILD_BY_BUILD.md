@@ -2,7 +2,7 @@
 
 **Plan issued:** 2 December 2026 · **Implementation approach updated:** 5 December 2026 · **Format:** 41 numbered, test-gated builds across the existing 0.1–1.0 release trains · **Next build:** **B001**
 
-[Feature inventory (107 requirements)](FEATURE_INVENTORY.md) · [Quality/release gate policy](RELEASE_GATES.md) · [Master architecture](PROJECT_PLAN.md) · [Project issues](https://github.com/edworthy/nexus/issues)
+[Feature inventory (108 requirements)](FEATURE_INVENTORY.md) · [Quality/release gate policy](RELEASE_GATES.md) · [Master architecture](PROJECT_PLAN.md) · [Project issues](https://github.com/edworthy/nexus/issues)
 
 > **This is a delivery plan, not a statement that these features already work.** Each B-number is a development increment (not a promised calendar date or public release number). All B001–B041 work is **planned/not signed off** as of this baseline. A previous prototype or isolated component may be reused, but does not satisfy the end-to-end acceptance test.
 
@@ -395,6 +395,8 @@ Optional, permission-aware Docker engine and curated apps; no Docker dependency 
 **Linux client setup slice (Alpha3-72):** the Nexus console can prepare a one-use, ten-minute UrBackup client enrollment code after owner reauthentication and typed confirmation. The Linux Client checks the Nexus certificate fingerprint, preflights existing client configuration and requires local PolicyKit approval before applying the generated settings. Same-subnet discovery stays automatic. This does not complete B014: official-client installation remains operator initiated, and real VPN, first backup, file restore and supported-distribution acceptance are open.
 
 **Linux Client update slice (Alpha3-73):** the server download page displays its HTTPS origin and certificate fingerprint. The client can pin that origin, check the bundled checksum, compare package versions, download the DEB, verify its SHA-256 and package identity, and install it after local administrator approval. New enrollments store the trusted update origin. Existing clients need one manual install of Client 0.1.0-11 to gain the updater. Direct private HTTPS is required; Cloudflare Access is not supported for the pinned update request. The package checks do not replace live desktop, VPN, upgrade, backup or restore acceptance.
+
+**Component status slice (Alpha3-74):** the owner Components page checks Nexus Suite, UrBackup, Docker/Compose, OwnTone, QEMU, libvirt/KVM and SMB in one refreshable summary. It distinguishes running, installed/stopped, not installed/setup planned and unavailable states, and links to current setup/management sections. The QEMU/libvirt probe reads only dpkg, systemd, binaries, architecture and `/dev/kvm`; it does not create or manage guests. This release does not inspect package update candidates or upgrade host packages. A safe next update slice should show repository freshness and per-component candidate versions, preview package changes/removals, then require an owner-approved update one component at a time.
 
 ### 0.6 Virtualisation
 

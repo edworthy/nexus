@@ -2,7 +2,7 @@
 
 These are **feature gates, not promised release dates**. Existing pre-alpha prototypes/components are recorded separately; a release train becomes complete only after its end-to-end test gate passes.
 
-**Execution plan:** [B001–B041 with dependencies and pass gates](BUILD_BY_BUILD.md) · [107 feature requirements](FEATURE_INVENTORY.md) · [Release QA standards](RELEASE_GATES.md) · [Build tracker JSON](../planning/builds.json) · [Master issue #16](https://github.com/edworthy/nexus/issues/16).
+**Execution plan:** [B001–B041 with dependencies and pass gates](BUILD_BY_BUILD.md) · [108 feature requirements](FEATURE_INVENTORY.md) · [Release QA standards](RELEASE_GATES.md) · [Build tracker JSON](../planning/builds.json) · [Master issue #16](https://github.com/edworthy/nexus/issues/16).
 
 **First active target:** B001 — full ISO build and verified UEFI/BIOS VM clean install. B010/B011 intentionally establish read-only device inventory and a safe backup repository before B012 UrBackup integration, even though advanced Drive Extender ships in the later 0.4 train.
 
@@ -86,7 +86,10 @@ connection state and opens backup setup or a user-configured HTTPS console
 for authenticated backup/restore access. Login autostart is opt-in. Starting
 backup jobs or restoring files directly from the icon is **not yet enabled**.
 
-The roadmap has since advanced to Suite alpha3-73. The Linux Client now has
+The roadmap has since advanced to Suite alpha3-74. The Components page
+summarises live installed/running/setup state for the core, backup, application,
+virtualisation and SMB services; QEMU/libvirt guest management and general
+package updates remain future work. The Linux Client now has
 a guided install path and one-use, certificate-pinned setup codes for VPN or
 routed-subnet enrollment, with local administrator approval before changing
 client settings. Alpha3-73 adds pinned server updates with checksum/package
@@ -107,6 +110,10 @@ backup or restore. See
 [Alpha3-71 SMB lifecycle controls](ALPHA3_71_SMB_CONSOLE.md) and
 [Alpha3-72 Linux client setup](ALPHA3_72_LINUX_CLIENT_SETUP.md) and
 [Alpha3-73 Linux client updates](ALPHA3_73_CLIENT_UPDATES.md).
+
+See [Alpha3-74 component status](ALPHA3_74_COMPONENT_STATUS.md) for its live
+observations, current update boundary and a suggested safe per-component update
+workflow.
 
 [Alpha3-54 scope and QA](ALPHA3_54_ADD_COMPUTER_TRAY.md).
 
