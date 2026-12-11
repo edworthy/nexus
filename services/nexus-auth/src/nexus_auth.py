@@ -43,6 +43,9 @@ MAX_PASSWORD = 1024
 USERNAME = re.compile(r'^[A-Za-z][A-Za-z0-9_.-]{2,31}$')
 SESSION_FORMAT = re.compile(r'^[A-Za-z0-9_-]{32,150}$')
 CONFIG = {'bind_host': '127.0.0.1', 'bind_port': 8768}
+CF_LABEL = re.compile(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$')
+CF_CONFIG = Path('/etc/nexus-auth/cloudflare.json')
+CF_ORIGIN_PORT = 8769
 LOG = logging.getLogger('nexus-auth')
 # No user-supplied executable, URL, command or service target is accepted.
 CORE_HOST, CORE_PORT = '127.0.0.1', 8767
@@ -160,6 +163,44 @@ def load_config(path=None):
     if type(value['bind_port']) is not int or not 1024 <= value['bind_port'] <= 65535:
         raise AuthError('Invalid HTTPS port')
     return value
+
+
+def _unique_json_object(items):
+    result = {}
+    for key, value in items:
+        if key in result:
+            raise AuthError('duplicate Cloudflare config key')
+        result[key] = value
+    return result
+
+
+def load_cloudflare_hostname():
+    """Read the broker-managed exact hostname; never follow links or trust writable files."""
+    try:
+        parent = CF_CONFIG.parent.lstat()
+        if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != 0 or parent.st_mode & 0o022:
+            raise AuthError('unsafe Cloudflare config directory')
+        fd = os.open(CF_CONFIG, os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) |
+                     getattr(os, 'O_CLOEXEC', 0))
+    except FileNotFoundError:
+        return None
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022 or
+                info.st_nlink != 1 or info.st_size > 1024):
+            raise AuthError('unsafe Cloudflare config')
+        with os.fdopen(fd, 'r', encoding='utf-8', closefd=False) as stream:
+            data = json.load(stream, object_pairs_hook=_unique_json_object)
+    finally:
+        os.close(fd)
+    if not isinstance(data, dict) or set(data) != {'hostname', 'access_required'} or data.get('access_required') is not True:
+        raise AuthError('invalid Cloudflare config')
+    hostname = data['hostname']
+    labels = hostname.split('.') if isinstance(hostname, str) else []
+    if (not isinstance(hostname, str) or len(hostname) > 253 or len(labels) < 2 or
+            any(not CF_LABEL.fullmatch(label) for label in labels)):
+        raise AuthError('invalid Cloudflare hostname')
+    return hostname
 
 
 def regular_private(path, *, allow_missing=False):
@@ -807,12 +848,19 @@ def observed_service_fallback(metrics):
     return metrics
 
 
-def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
+def make_server(config, store, *, tls_context, lan_policy=None, lan_names=(),
+                local_http=False, external_origins=()):
     host = config['bind_host']
-    if tls_context is None or (lan_policy is None and host != '127.0.0.1') or (
-            lan_policy is not None and host != lan_policy.get('address')):
-        raise AuthError('Nexus Auth requires an explicitly approved HTTPS address')
     port = config['bind_port']
+    if local_http:
+        if (tls_context is not None or lan_policy is not None or host != '127.0.0.1' or
+                port != CF_ORIGIN_PORT or len(external_origins) != 1 or
+                not all(re.fullmatch(r'https://[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?', origin)
+                        for origin in external_origins)):
+            raise AuthError('Invalid loopback Cloudflare origin listener')
+    elif (tls_context is None or (lan_policy is None and host != '127.0.0.1') or
+          (lan_policy is not None and host != lan_policy.get('address'))):
+        raise AuthError('Nexus Auth requires an explicitly approved HTTPS address')
     if lan_policy is not None:
         policy_module = lan_module()
         if not policy_module.peer_allowed(lan_policy, host):
@@ -823,13 +871,23 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
             return peer == '127.0.0.1'
         return policy_module.management_peer_allowed(lan_policy, peer)
 
+    if local_http:
+        allowed_hosts = {f'127.0.0.1:{port}'}
+        allowed_origins = set(external_origins)
+    elif lan_policy is None:
+        allowed_hosts = {'localhost', '127.0.0.1', f'localhost:{port}', f'127.0.0.1:{port}'}
+        allowed_origins = {f'https://localhost:{port}', f'https://127.0.0.1:{port}'}
+    else:
+        allowed_hosts = {f'{name}:{port}' for name in (lan_policy['address'], *lan_names)}
+        allowed_origins = {'https://' + item for item in allowed_hosts}
+
     class Handler(BaseHTTPRequestHandler):
         server_version = 'NexusAuth/' + VERSION
         sys_version = ''
 
         def log_message(self, fmt, *args):
             # Never log URLs/headers: onboarding tokens and passwords are secrets.
-            LOG.info('local HTTPS request completed from %s', self.client_address[0])
+            LOG.info('local management request completed from %s', self.client_address[0])
 
         def respond(self, code, value, *, cookie=None, clear_cookie=False, head=False):
             body = json.dumps(value, separators=(',', ':'), sort_keys=True).encode('utf-8')
@@ -1368,7 +1426,7 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
                 if user['role'] != 'owner':
                     return self.respond(403, {'error': 'owner_required'})
                 origin = self.headers.get('Origin', '')
-                if origin != 'https://' + self.headers.get('Host', ''):
+                if origin not in allowed_origins:
                     return self.respond(403, {'error': 'invalid_origin'})
                 if set(payload) != {'action', 'arguments', 'confirm', 'current_password'} or not isinstance(payload['action'], str):
                     return self.respond(400, {'error': 'invalid_fields'})
@@ -1376,7 +1434,8 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
                                               'rdp-disable', 'gnome-rdp-install', 'gnome-rdp-prepare', 'gnome-rdp-enable',
                                               'gnome-rdp-disable', 'power-always-on', 'power-allow-os-sleep', 'wol-enable', 'wol-disable',
                                               'hardware-profile', 'hardware-governor',
-                                              'smart-install', 'smart-enable', 'smart-disable', 'finish'}:
+                                              'smart-install', 'smart-enable', 'smart-disable',
+                                              'cloudflare-hostname', 'cloudflare-disable', 'finish'}:
                     return self.respond(400, {'error': 'invalid_action'})
                 if payload['action'] not in {'network-review', 'backup-review', 'finish'}:
                     try:
@@ -1415,15 +1474,11 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
             host = self.headers.get('Host', '').lower()
             if not allowed_peer(self.client_address[0]):
                 return self.respond(403, {'error': 'invalid_peer'}, head=head)
-            allowed = ({'localhost', '127.0.0.1', f'localhost:{port}', f'127.0.0.1:{port}'}
-                       if lan_policy is None else {f'{name}:{port}' for name in (lan_policy['address'], *lan_names)})
-            if host not in allowed:
+            if host not in allowed_hosts:
                 return self.respond(403, {'error': 'invalid_host'}, head=head)
             origin = self.headers.get('Origin')
-            allowed_origins = ({f'https://localhost:{port}', f'https://127.0.0.1:{port}'}
-                               if lan_policy is None else {'https://' + host})
             if ((origin and origin not in allowed_origins) or
-                    (lan_policy is not None and method == 'POST' and origin not in allowed_origins)):
+                    ((lan_policy is not None or local_http) and method == 'POST' and origin not in allowed_origins)):
                 return self.respond(403, {'error': 'invalid_origin'}, head=head)
             location = urlsplit(self.path)
             path = location.path
@@ -1466,7 +1521,8 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
                 if not store.healthy():
                     return self.respond(503, {'error': 'state_unavailable'}, head=head)
                 if path == '/api/v1/auth/status':
-                    return self.respond(200, {'setup_required': store.setup_status(), 'https': True, 'remote_access': lan_policy is not None}, head=head)
+                    return self.respond(200, {'setup_required': store.setup_status(), 'https': not local_http,
+                                              'remote_access': lan_policy is not None or local_http}, head=head)
                 user, _ = self.session()
                 if not user:
                     return self.respond(401, {'error': 'authentication_required'}, head=head)
@@ -1583,7 +1639,7 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
             try:
                 request.settimeout(10)
                 try:
-                    connection = tls_context.wrap_socket(request, server_side=True)
+                    connection = tls_context.wrap_socket(request, server_side=True) if tls_context else request
                 except (OSError, ssl.SSLError):
                     self.shutdown_request(request)
                     return
@@ -1607,6 +1663,24 @@ def main(argv=None):
         logging.basicConfig(level=logging.INFO, format='%(levelname)s %(message)s')
         LOG.info('Nexus Auth loopback HTTPS on port %d.', cfg['bind_port'])
         servers = [server]
+        try:
+            remote_hostname = load_cloudflare_hostname()
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            remote_hostname = None
+            LOG.warning('Cloudflare origin refused; local and LAN consoles remain available: %s',
+                        exc if isinstance(exc, AuthError) else type(exc).__name__)
+        if remote_hostname:
+            try:
+                remote_server = make_server(
+                    {'bind_host': '127.0.0.1', 'bind_port': CF_ORIGIN_PORT}, state,
+                    tls_context=None, local_http=True,
+                    external_origins=(f'https://{remote_hostname}',))
+                servers.append(remote_server)
+                LOG.info('Cloudflare origin available on loopback port %d; Access is operator-managed.',
+                         CF_ORIGIN_PORT)
+            except (ValueError, OSError, KeyError, TypeError) as exc:
+                LOG.warning('Cloudflare origin listener refused; local console remains available: %s',
+                            exc if isinstance(exc, AuthError) else type(exc).__name__)
         try:
             policy = lan_module().read_policy()
             if policy:

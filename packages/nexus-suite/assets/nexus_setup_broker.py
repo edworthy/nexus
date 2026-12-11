@@ -24,6 +24,8 @@ ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
 HOST = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 USER = re.compile(r"[a-z_][a-z0-9_-]{0,31}\Z")
 IFACE = re.compile(r"[A-Za-z0-9_.:-]{1,15}\Z")
+CF_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
+CF_CONFIG = Path("/etc/nexus-auth/cloudflare.json")
 ACTIONS = {"hostname": {"name"}, "network-review": {"interface", "mode"},
            "backup-review": {"mount", "minimum_gib"}, "rdp-install": set(),
            "rdp-enable": {"user"}, "rdp-disable": set(),
@@ -31,7 +33,8 @@ ACTIONS = {"hostname": {"name"}, "network-review": {"interface", "mode"},
            "gnome-rdp-disable": set(), "power-always-on": set(), "power-allow-os-sleep": set(),
            "wol-enable": {"interface"}, "wol-disable": {"interface"},
            "hardware-profile": {"value"}, "hardware-governor": {"value"}, "smart-install": set(),
-           "smart-enable": set(), "smart-disable": set(), "finish": set()}
+           "smart-enable": set(), "smart-disable": set(), "cloudflare-hostname": {"hostname", "access_confirmed"},
+           "cloudflare-disable": set(), "finish": set()}
 SMART = "nexus-disk-probe.timer"
 
 
@@ -167,6 +170,57 @@ def observe_service_status():
         return {"ok": False, "error": "service_observation_unavailable"}
 
 
+def valid_cloudflare_hostname(value):
+    if not isinstance(value, str) or not 1 <= len(value) <= 253 or value != value.lower():
+        return False
+    labels = value.split(".")
+    return len(labels) >= 2 and all(CF_LABEL.fullmatch(label) for label in labels)
+
+
+def unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise Refused("duplicate_cloudflare_config_key")
+        result[key] = value
+    return result
+
+
+def read_cloudflare_config():
+    try:
+        parent = CF_CONFIG.parent.lstat()
+        if (not stat.S_ISDIR(parent.st_mode) or parent.st_uid != 0 or parent.st_mode & 0o022):
+            raise Refused("unsafe_cloudflare_config_directory")
+        fd = os.open(CF_CONFIG, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, "r", encoding="utf-8") as file:
+        info = os.fstat(file.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022 or
+                info.st_nlink != 1 or info.st_size > 1024):
+            raise Refused("unsafe_cloudflare_config")
+        data = json.load(file, object_pairs_hook=unique_json_object)
+    if (not isinstance(data, dict) or set(data) != {"hostname", "access_required"} or
+            not valid_cloudflare_hostname(data["hostname"]) or data["access_required"] is not True):
+        raise Refused("invalid_cloudflare_config")
+    return {"hostname": data["hostname"], "access_required": True}
+
+
+def observe_cloudflare():
+    try:
+        config = read_cloudflare_config()
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        config = False
+    if config is False:
+        return {"state": "review_required", "hostname": None, "access_required": False,
+                "access_operator_confirmed": False, "access_verified": False,
+                "connector": system_state("cloudflared.service")}
+    return {"state": "hostname_enabled" if config else "not_configured",
+            "hostname": config["hostname"] if config else None,
+            "access_required": bool(config), "access_operator_confirmed": bool(config),
+            "access_verified": False, "connector": system_state("cloudflared.service")}
+
+
 def validate_request(raw):
     if not isinstance(raw, dict) or set(raw) != {"action", "arguments", "confirm"}:
         raise Refused("invalid_request")
@@ -179,6 +233,9 @@ def validate_request(raw):
         raise Refused("invalid_action_or_confirmation")
     if action == "hostname" and (not isinstance(args["name"], str) or not HOST.fullmatch(args["name"])):
         raise Refused("invalid_hostname")
+    if action == "cloudflare-hostname" and (
+            not valid_cloudflare_hostname(args["hostname"]) or args["access_confirmed"] != "true"):
+        raise Refused("cloudflare_access_confirmation_required")
     if action == "rdp-enable" and (not isinstance(args["user"], str) or not USER.fullmatch(args["user"])):
         raise Refused("invalid_debian_username")
     if action in ("wol-enable", "wol-disable") and (not isinstance(args["interface"], str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,14}", args["interface"])):
@@ -214,11 +271,11 @@ def verify_peer(conn):
         return False
 
 
-def atomic_write(path, data):
+def atomic_write(path, data, mode=0o600):
     fd, name = tempfile.mkstemp(dir=path.parent, prefix=".setup-")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as file:
-            os.fchmod(file.fileno(), 0o600)
+            os.fchmod(file.fileno(), mode)
             json.dump(data, file, separators=(",", ":"))
             file.flush()
             os.fsync(file.fileno())
@@ -329,6 +386,43 @@ def perform(action, args):
         mutate("/usr/bin/systemctl", "stop", "nexus-disk-probe.service")
         if system_state(SMART)["active"] != "inactive":
             raise Refused("smart_timer_not_verified")
+    elif action == "cloudflare-hostname":
+        previous = read_cloudflare_config()
+        data = {"hostname": args["hostname"], "access_required": True}
+        atomic_write(CF_CONFIG, data, mode=0o644)
+        try:
+            mutate("/usr/bin/systemctl", "restart", "nexus-auth.service")
+            if system_state("nexus-auth.service")["active"] != "active":
+                raise Refused("nexus_auth_restart_not_verified")
+        except (OSError, subprocess.SubprocessError, Refused):
+            if previous:
+                atomic_write(CF_CONFIG, previous, mode=0o644)
+            else:
+                try:
+                    CF_CONFIG.unlink()
+                except FileNotFoundError:
+                    pass
+            try:
+                mutate("/usr/bin/systemctl", "restart", "nexus-auth.service")
+            except (OSError, subprocess.SubprocessError):
+                pass
+            raise
+    elif action == "cloudflare-disable":
+        previous = read_cloudflare_config()
+        if previous is None:
+            return {}
+        CF_CONFIG.unlink()
+        try:
+            mutate("/usr/bin/systemctl", "restart", "nexus-auth.service")
+            if system_state("nexus-auth.service")["active"] != "active":
+                raise Refused("nexus_auth_restart_not_verified")
+        except (OSError, subprocess.SubprocessError, Refused):
+            atomic_write(CF_CONFIG, previous, mode=0o644)
+            try:
+                mutate("/usr/bin/systemctl", "restart", "nexus-auth.service")
+            except (OSError, subprocess.SubprocessError):
+                pass
+            raise
     elif action == "finish":
         return {"finished": True}
     else:
@@ -353,6 +447,7 @@ class Controller:
                 "power": observe_power(),
                 "smart": {"tools_installed": Path("/usr/sbin/smartctl").is_file(),
                           "timer": system_state(SMART)},
+                "cloudflare": observe_cloudflare(),
                 "storage_approved": False, "client_login_verified": False}
 
     def submit(self, action, args):

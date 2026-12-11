@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent, useRef } from 'react';
 import HardwarePerformance from './HardwarePerformance';
+import CloudflareTunnelSetup from './CloudflareTunnelSetup';
 import { api, ApiError, type BackupTargets, type Me, type SetupAction, type SetupStatus } from './api';
 
 type Pending = {action:SetupAction;args:Record<string,string|number>;description:string};
@@ -17,7 +18,7 @@ export default function ServerSetup({me,targets,onDashboard}: {me:Me;targets:Bac
   const [rdpUser,setRdpUser]=useState('');
   const [mount,setMount]=useState('');
   const [minimum,setMinimum]=useState(100);
-  const [section,setSection]=useState<'network'|'services'|'health'|'power'|'hardware'|'storage'|'review'>('network');
+  const [section,setSection]=useState<'network'|'services'|'health'|'power'|'hardware'|'storage'|'remote'|'review'>('network');
   const refreshing=useRef(false);
   const refresh=useCallback(async()=>{
     if(refreshing.current)return;
@@ -72,7 +73,7 @@ export default function ServerSetup({me,targets,onDashboard}: {me:Me;targets:Bac
       <h2>{progress?.finished?'Manage your Nexus':'Make Nexus yours.'}</h2>
       <p>Configure your host, select optional services and review existing storage. Progress is saved on the server; you can close this page and resume later.</p>
       <div className="setup-tabs" aria-label="Setup sections">
-        {(['network','services','health','power','hardware','storage','review'] as const).map((key,i)=><button key={key} type="button" aria-pressed={section===key} className={'btn '+(section===key?'btn-primary':'')} onClick={()=>setSection(key)}>{i+1}. {key==='network'?'Server & network':key==='services'?'Optional services':key==='health'?'System health':key==='power'?'Power management':key==='hardware'?'Hardware & performance':key==='storage'?'Storage review':'Finish'}</button>)}
+        {(['network','services','health','power','hardware','storage','remote','review'] as const).map((key,i)=><button key={key} type="button" aria-pressed={section===key} className={'btn '+(section===key?'btn-primary':'')} onClick={()=>setSection(key)}>{i+1}. {key==='network'?'Server & network':key==='services'?'Optional services':key==='health'?'System health':key==='power'?'Power management':key==='hardware'?'Hardware & performance':key==='storage'?'Storage review':key==='remote'?'Remote access':'Finish'}</button>)}
       </div>
       <button className="text-action" onClick={()=>void refresh()}>Refresh observed status</button>
     </section>
@@ -80,6 +81,7 @@ export default function ServerSetup({me,targets,onDashboard}: {me:Me;targets:Bac
     {!status?<section className="tile"><h3>Waiting for the setup controller</h3><p>Run the Nexus Setup launcher once after upgrading to authorise the local controller. Existing owner credentials are preserved.</p></section>:<>
     {job&&<section className="tile setup-job" aria-live="polite"><strong>Last action: {job.action.replaceAll('-',' ')} · {job.state}</strong><p>{job.message}</p>{job.state==='running'&&<progress aria-label="Setup action running"/>}</section>}
     {section==='hardware'&&<HardwarePerformance busy={!!busy} prepare={prepare}/>}
+    {section==='remote'&&<CloudflareTunnelSetup status={status.cloudflare} busy={!!busy} prepare={prepare}/>}
     {section==='power'&&<>
       <section className="tile"><h3>Server power policy</h3>
         <p>Always on is the Nexus default. Systemd sleep and hibernation are blocked while the display can still blank or lock. Shutdown and restart remain available.</p>
@@ -195,8 +197,9 @@ export default function ServerSetup({me,targets,onDashboard}: {me:Me;targets:Bac
         <button className="btn btn-primary" disabled={!!busy||!existing.some(n=>n.mountpoint===mount)}>Review destination</button>
       </form>}
       {progress?.backup_review&&<div className="notice"><div><strong>Saved observation: {progress.backup_review.selected_mountpoint}</strong><p>{progress.backup_review.status.replaceAll('_',' ')} · {progress.backup_review.warnings.join(' · ')||'No preflight warning observed'}</p><p>Historical review only; never approved for automated backup.</p></div></div>}
-      <button className="btn btn-primary" onClick={()=>setSection('review')}>Next: finish</button>
+      <button className="btn btn-primary" onClick={()=>setSection('remote')}>Next: remote access</button>
     </section>}
+    {section==='remote'&&<button className="btn btn-primary" onClick={()=>setSection('review')}>Next: finish</button>}
     {section==='review'&&<section className="tile"><h3>Review setup</h3><p>Hostname: {status.hostname}</p><p>Network: {progress?.network_review?'Preference saved':'Not reviewed'}</p><p>Remote Desktop (xrdp): {rd?.state.replaceAll('_',' ')}</p>{native?.gnome&&<p>GNOME Remote Login: {native.state.replaceAll('_',' ')}</p>}<p>SMART sampling: {smart?.timer.active}</p><p>Storage: {progress?.backup_review?'Observation saved — not approved':'Skipped — not configured'}</p><p>Finishing setup does not approve backup storage, activate SMB or mark any restore verified.</p>
       {!progress?.finished&&<button className="btn btn-primary" disabled={!!busy} onClick={()=>prepare('finish',{},'Mark the first-run checklist finished. Optional steps may remain incomplete; nothing is automatically enabled.')}>Finish setup</button>}
       <button className="btn" onClick={onDashboard}>Open Glass dashboard</button>

@@ -118,3 +118,14 @@
 .glass-host-panel .host-red{--metric:#b92b48}
 .theme-dark .glass-host-panel .host-red{--metric:#ff8da1}
 @media(max-width:650px){.host-identity{flex-wrap:wrap}.host-team{margin-left:auto;padding:5px 9px}}
+.cloudflare-status{margin:12px 0;background:var(--pale)}
+.cloudflare-status p{margin:5px 0}
+.cloudflare-steps{display:grid;gap:13px;padding-left:22px}
+.cloudflare-steps li{padding-left:3px;font-size:12px;line-height:1.55}
+.cloudflare-steps li>strong,.cloudflare-steps li>span{display:block}
+.cloudflare-steps li>span{margin-top:3px;color:var(--muted)}
+.cloudflare-confirm{display:flex;align-items:flex-start;gap:9px;line-height:1.5}
+.server-setup .field-form .cloudflare-confirm input{width:16px;min-width:16px;height:16px;margin:1px 0 0;accent-color:#1675b9}
+.cloudflare-disable{margin-top:18px}
+.cloudflare-disable .btn{margin-top:8px}
+@media(max-width:650px){.cloudflare-steps{gap:10px;padding-left:19px}.cloudflare-status p{overflow-wrap:anywhere}}
