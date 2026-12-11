@@ -56,7 +56,8 @@ Debian 13 system disk (OS) — not part of Drive Extender
 A **WHS-style storage overview** containing:
 - One large *Nexus Storage Pool* indicator: 24 TB raw in example; available space excludes copies/parity/reserved.
 - Individual drive tiles, model/serial, filesystem, SMART health, temperature, physical capacity, % full and active data.
-- Drive-add wizard → detect unassigned disk, inspect serial / SMART, preserve-or-format choice, test mount and ownership, dry-run capacity change, apply after explicit consent.
+- **Prepare disks first:** detect an unassigned disk by stable identity, inspect SMART and mount state, import existing ext4/XFS or explicitly format the selected disk as ext4/XFS after a clear destructive confirmation; then verify its mount and ownership.
+- **Configure the layout second:** choose independent volumes or a mergerfs file-level pool (JBOD-style at the file layer, not block-level JBOD). Offer ZFS profiles only after their capacity, disk-failure and recovery gates pass. Traditional linear JBOD/RAID0 is not the default.
 - Drive-remove wizard → calculate remaining per-drive space, evacuate files, verify checksums and copy redundancy, remove branch only after success.
 - *Balancing*: default policy on **new writes**, separate **Rebalance existing files** queue with preflight and progress; optional schedule if pool is significantly imbalanced.
 - Folder protection selection: **1 copy (no redundancy), 2 copies, 3 copies**, only if physically distinct devices, capacity and an actually implemented/tested replication backend permit the selection. Until then show "Planned / not enabled" rather than a false healthy indicator.

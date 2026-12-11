@@ -592,6 +592,7 @@ function DiskActivity({activity,name}:{activity:DiskInventory['disks'][number]['
 function DiskInventoryPage({report,error,targets,targetError,smb,smbError}:{report:DiskInventory|null;error:string|null;targets:BackupTargets|null;targetError:string|null;smb:SmbServiceStatus|null;smbError:string|null}) {
   const [selectedMount,setSelectedMount] = useState('');
   const [minimumFreeGiB,setMinimumFreeGiB] = useState('100');
+  const [diskFilter,setDiskFilter] = useState('');
   // A mount disappearing during refresh must never remain a selectable target.
   const currentMount = targets?.mounts.some(mount => mount.mountpoint === selectedMount) ? selectedMount : '';
   const review = reviewObservedTarget(targets,currentMount,minimumFreeGiB);
@@ -608,8 +609,16 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError}:{repo
   const identityConflicts=observed?.filter(d=>d.identity_status==='duplicate_reported_id').length ?? 0;
   const smartFailed=observed?.filter(d=>d.smart.status==='available' && d.smart.health==='failed').length ?? 0;
   const smartUnknown=observed?.filter(d=>d.smart.status!=='available' || d.smart.health==='unknown').length ?? 0;
-  return <div className="content-stack">
-    <div className="section-top"><div><span className="eyebrow">STORAGE / B010</span><h2>Disk inventory</h2></div><span className="tag">Read-only · no disk actions</span></div>
+  const normalizedDiskFilter=diskFilter.trim().toLocaleLowerCase();
+  const filteredDisks=observed?.filter(d=>!normalizedDiskFilter ||
+    [d.model || '',d.name,d.media,d.filesystem,role(d.assignment),smartLabel(d)].join(' ').toLocaleLowerCase().includes(normalizedDiskFilter)) ?? [];
+  const jumpToBackupPreflight=()=>{
+    const target=document.getElementById('backup-destination-preflight');
+    target?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
+    target?.focus({preventScroll:true});
+  };
+  return <div className="content-stack disk-management-page">
+    <div className="section-top"><div><span className="eyebrow">DISK INVENTORY</span><h2>Manage server disks</h2></div><div className="disk-top-actions"><span className="tag">Read-only · no disk actions</span><button type="button" className="btn btn-primary disk-review-button" aria-controls="backup-destination-preflight" onClick={jumpToBackupPreflight}>Review backup destinations</button></div></div>
     <Tile>
       <div className="tile-title"><span><Icon name="storage"/> Host disk inventory</span><span className="tag">{report?.device_count ?? '—'}{report?.inventory_truncated ? '+' : ''} disks</span></div>
       <ErrorMessage message={error}/>
@@ -624,8 +633,13 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError}:{repo
         <div><small>SMART unverified</small><strong>{smartUnknown}</strong></div>
       </div>}
       {observed && <p className="small-muted">Counts describe only the displayed observations. A reported ID or SMART pass does not verify a disk or backup.</p>}
-      <div className="disk-list">
-        {report?.disks.map(d=><article className="disk-item" key={d.name}>
+      {observed && <div className="disk-inventory-toolbar">
+        <label className="disk-search"><span>Find a disk</span><input type="search" value={diskFilter} onChange={event=>setDiskFilter(event.target.value)} placeholder="Model, device, filesystem or status"/></label>
+        <span className="disk-search-count" role="status" aria-live="polite">{filteredDisks.length} of {observed.length} disks shown</span>
+        {diskFilter && <button type="button" className="btn btn-light btn-small" onClick={()=>setDiskFilter('')}>Clear</button>}
+      </div>}
+      <div className="disk-list disk-inventory-list" aria-label="Connected disk inventory">
+        {filteredDisks.map(d=><article className="disk-item" key={d.name}>
           <div className="disk-heading"><div><strong>{d.model || d.name}</strong><div className="small-muted">{d.name} · {d.media.toUpperCase()} · {size(d.capacity_bytes)} · {d.partitions.length} partitions</div></div>
             <span className={d.smart.status==='available' && d.smart.health==='failed'?'disk-state disk-state-failed':
               d.smart.status==='available' && d.smart.health==='passed'?'disk-state disk-state-passed':'disk-state'}>{smartLabel(d)}</span></div>
@@ -650,12 +664,13 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError}:{repo
             </div>
           </details>
         </article>)}
+        {observed && observed.length>0 && filteredDisks.length===0 && <p className="disk-empty-state" role="status">No disks match “{diskFilter}”. Clear the filter to show all disks.</p>}
       </div>
       {report?.status==='available' && report.disks.length===0 && <p className="small-muted">No supported physical-looking block disks were reported by the host.</p>}
       <p className="small-muted">Read and write rates are averages of completed host block-device I/O between observations, refreshed about every 30 seconds. They do not measure filesystem cache activity. A reported WWID or UUID can be missing, duplicated or stale. Possible unused drives are never automatically approved for Drive Extender or formatting. The optional SMART probe runs outside Core and does not perform self-tests.</p>
     </Tile>
     <Tile>
-      <div className="tile-title"><span><Icon name="backup"/> Backup destination preflight</span><span className="tag">B011 · Read-only</span></div>
+      <div className="tile-title" id="backup-destination-preflight" tabIndex={-1}><span><Icon name="backup"/> Backup destination preflight</span><span className="tag">B011 · Read-only</span></div>
       <ErrorMessage message={targetError}/>
       <p className="small-muted">Checks existing Linux mounts under /mnt, /media and /srv. No disks are prepared, mounted, formatted or approved; repository and SMB sharing remain <strong>not configured</strong>. A candidate is only a suggestion to investigate.</p>
       {targets?.status==='incomplete' && <p className="small-muted">The OS root mount could not be identified. Results may be incomplete.</p>}
@@ -721,7 +736,7 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError}:{repo
       </details>
     </Tile>
     <Tile><div className="tile-title"><span><Icon name="shield"/> Drive Extender & Guardian</span><span className="tag">B022–B031 · Planned</span></div>
-      <p>Mixed-size drive pooling, balancing, and independently verified per-folder protection remain future builds. No device is considered protected or safe to erase based on discovery alone.</p></Tile>
+      <p><strong>Priority 1 · Storage:</strong> prepare or import data disks as ext4 or XFS, then choose an independent volume or a file-level pool. ZFS profiles require separate failure and recovery validation; traditional block JBOD is not the default. Formatting and pool actions remain unavailable until disk identity, explicit erase consent and recovery checks are implemented.</p><p className="small-muted"><strong>Priority 2 · Docker:</strong> optional Docker/Compose app management. <strong>Priority 3 · Virtual machines:</strong> optional KVM/libvirt guest management.</p></Tile>
   </div>;
 }
 
