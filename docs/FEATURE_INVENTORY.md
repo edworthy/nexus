@@ -186,12 +186,12 @@ These requirements track a native OwnTone-based Applications lane. Alpha3-68 imp
 |---|---|---|---|---|
 | F100 | Opt-in native OwnTone service lifecycle and honest health in Nexus | Alpha3-56 / B033 | Optional | Implemented / unverified in Suite alpha3-68: pinned Debian 13 package, owner-only install and lifecycle, non-root loopback service; playback and live VM acceptance remain open |
 | F101 | Approved local/SMB music folder selection and read-only indexing | Alpha3-57 / B033 | Optional | Implemented / unverified in alpha3-69: owner-confirmed mounted-path configuration, read-only service bind, live counts and scan status; path, mount-order and media acceptance remain open |
-| F102 | iTunes-compatible DAAP library advertisement via mDNS/Bonjour | Alpha3-58 / B033 | Optional | Planned; client/version and LAN tests required |
+| F102 | iTunes-compatible DAAP library advertisement via mDNS/Bonjour | Alpha3-58 / B033 | Optional | Implemented / unverified in alpha3-70: owner opt-in, one assigned private IPv4 listener, generated DAAP password, Avahi state and configured/unverified discovery status; actual client, VLAN, DHCP-change and playback tests remain open |
 | F103 | Authenticated Nexus music browsing, artwork and browser playback | Alpha3-59 / B033 | Optional | Planned; restricted media proxy, no direct admin API |
 | F104 | Playlist browsing and management without silent tag mutations | Alpha3-59 / B033 | Optional | Planned; metadata editing deferred |
 | F105 | Supported AirPlay and Chromecast playback/output management | Alpha3-60 / B033 | Optional | Planned; receiver-specific compatibility testing |
 | F106 | Optional separate Gerbera DLNA/UPnP serving | Alpha3-60 / B033 | Optional | Planned; default disabled; explicit LAN access |
-| F107 | Least-privilege packaging, path/role/network controls and regression tests | Alpha3-56–60 / B033 | Core gate for optional feature | Foundation implemented / unverified in alpha3-68: owner reauthentication, pinned package, disabled-by-default service, non-root loopback listener and no DAAP/web/RSP announcements; disposable VM and playback acceptance pending |
+| F107 | Least-privilege packaging, path/role/network controls and regression tests | Alpha3-56–60 / B033 | Core gate for optional feature | Alpha3-70 adds explicit private-IPv4 binding, separate random DAAP/admin passwords, localhost-only trust and a disabled websocket; unencrypted HTTP, Avahi advertisement, disposable VM and playback acceptance remain unverified |
 
 ## Invariants that every build must maintain
 

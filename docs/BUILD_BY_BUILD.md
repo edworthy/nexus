@@ -386,7 +386,7 @@ Optional, permission-aware Docker engine and curated apps; no Docker dependency 
 
 **Pass gate:** Each app install/update/rollback and persistent-data restore tested in VM.
 
-**Optional native media-service lane:** [Nexus Music Server](MUSIC_SERVER.md) is planned as **Alpha3-56–60** after the Alpha3-53–55 backup priorities. Alpha3-68 implements its first foundation: owner-confirmed optional OwnTone install/status/start/stop/restart, pinned Debian 13 packages, a non-root systemd service, loopback listener and suppressed DAAP/web/RSP announcements. Music folders, DAAP sharing, authenticated Nexus playback and speaker output remain later slices. Its independent service does **not require Docker** and preserves B006/B007 authentication and B005 privileged-action controls. **Status: foundation implemented / unverified; B033 catalogue and acceptance remain open.**
+**Optional native media-service lane:** [Nexus Music Server](MUSIC_SERVER.md) is planned as **Alpha3-56–60** after the Alpha3-53–55 backup priorities. Alpha3-68 adds owner-confirmed OwnTone service management; alpha3-69 adds a read-only approved library and live index status; alpha3-70 adds opt-in DAAP/Bonjour sharing bound to one selected private IPv4 address, with separate generated passwords. Its independent service does **not require Docker** and preserves B006/B007 authentication and B005 privileged-action controls. **Status: implemented in source / unverified; DAAP client, Avahi, playback and B033 acceptance gates remain open.**
 
 ### 0.6 Virtualisation
 

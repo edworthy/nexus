@@ -367,11 +367,13 @@ const APPLICATION_ACTIONS: Record<ApplicationAction,{label:string;confirmation:s
   'docker-sample-stop': {label:'Stop sample',confirmation:'STOP NEXUS SAMPLE',description:'Stop only the Nexus sample container. Its files remain on disk.'},
   'docker-sample-remove': {label:'Remove sample container',confirmation:'REMOVE NEXUS SAMPLE CONTAINER',description:'Remove only the sample container. The persistent site files and Compose network are kept for a later start.'},
   'music-install': {label:'Install OwnTone',confirmation:'INSTALL OWNTONE MUSIC SERVER',description:'Fetch the pinned OwnTone Debian 13 package from the OwnTone project, verify its SHA-256, and install required dependencies without removing or upgrading packages. The service remains stopped until you enable it.'},
-  'music-enable': {label:'Enable and start OwnTone',confirmation:'ENABLE OWNTONE ON LOOPBACK',description:'Start the hardened OwnTone service on server loopback only. This does not publish DAAP/mDNS or scan a music directory.'},
+  'music-enable': {label:'Enable and start OwnTone',confirmation:'ENABLE OWNTONE MUSIC SERVER',description:'Start OwnTone using its current listener. It stays on loopback unless the separate DAAP sharing setting has been enabled for a selected private LAN address.'},
   'music-disable': {label:'Stop and disable OwnTone',confirmation:'STOP AND DISABLE OWNTONE',description:'Stop OwnTone and prevent it from starting at boot. Its package and service data remain installed.'},
   'music-restart': {label:'Restart OwnTone',confirmation:'RESTART OWNTONE MUSIC SERVER',description:'Restart the managed loopback-only OwnTone service and confirm its local API responds.'},
   'music-library-set': {label:'Use this folder and scan',confirmation:'USE THIS FOLDER AS OWNTONE MUSIC LIBRARY',description:'Use the exact mounted server folder shown below. Nexus checks the mount and read access, exposes it read-only inside OwnTone, and starts a scan if the service is enabled.'},
-  'music-rescan': {label:'Rescan music folder',confirmation:'RESCAN OWNTONE MUSIC LIBRARY',description:'Ask OwnTone to rescan the configured folder. The service reports whether a scan is in progress and the current indexed counts.'}
+  'music-rescan': {label:'Rescan music folder',confirmation:'RESCAN OWNTONE MUSIC LIBRARY',description:'Ask OwnTone to rescan the configured folder. The service reports whether a scan is in progress and the current indexed counts.'},
+  'music-sharing-enable': {label:'Enable or update DAAP sharing',confirmation:'ENABLE DAAP AND BONJOUR SHARING',description:'Bind OwnTone to the selected private server address and advertise the DAAP library using Bonjour. Nexus creates separate strong DAAP and web-admin passwords. TCP 3689 and UDP 5353 may need to be allowed on your trusted LAN; Nexus does not change firewall rules.'},
+  'music-sharing-disable': {label:'Disable LAN sharing',confirmation:'DISABLE DAAP AND BONJOUR SHARING',description:'Stop DAAP/Bonjour advertising and return OwnTone to loopback-only service. The library stays configured.'}
 };
 function appByteText(value:number|null|undefined):string {
   if(typeof value!=='number'||!Number.isFinite(value)||value<0)return 'Unavailable';
@@ -386,6 +388,9 @@ function ApplicationsPage({owner,csrf}:{owner:boolean;csrf:string}) {
   const [refreshing,setRefreshing]=useState(false);
   const [action,setAction]=useState<ApplicationAction|null>(null);
   const [musicPath,setMusicPath]=useState('');
+  const [musicShareAddress,setMusicShareAddress]=useState('');
+  const [musicShareName,setMusicShareName]=useState('Nexus Music');
+  const [showDaapPassword,setShowDaapPassword]=useState(false);
   const [phrase,setPhrase]=useState('');
   const [password,setPassword]=useState('');
   const [saving,setSaving]=useState(false);
@@ -417,12 +422,17 @@ function ApplicationsPage({owner,csrf}:{owner:boolean;csrf:string}) {
   const engineReady=Boolean(app?.available&&engine?.service.active==='active'&&app.compose.available);
   const configNeedsReview=sample?.state==='review_required';
   const chooseAction=(next:ApplicationAction)=>{setAction(next);setPhrase('');setPassword('');setNotice(null);};
+  useEffect(()=>{
+    if(music?.sharing.enabled&&music.sharing.address){setMusicShareAddress(music.sharing.address);if(music.sharing.name)setMusicShareName(music.sharing.name);}
+    else if(!musicShareAddress&&music?.lan_addresses[0])setMusicShareAddress(music.lan_addresses[0].address);
+  },[music?.sharing.enabled,music?.sharing.address,music?.sharing.name,music?.lan_addresses,musicShareAddress]);
   const actionInfo=action?APPLICATION_ACTIONS[action]:null;
   const submitAction=async()=>{
     if(!action||phrase!==APPLICATION_ACTIONS[action].confirmation||password.length===0)return;
     setSaving(true);setError(null);setNotice(null);
     try{
-      const args:Record<string,string|number>=action==='music-library-set'?{path:musicPath.trim()}:{};
+      const args:Record<string,string|number>=action==='music-library-set'?{path:musicPath.trim()}:
+        action==='music-sharing-enable'?{address:musicShareAddress,name:musicShareName.trim()}:{};
       const result=await api.setupAction(csrf,action,args,password,APPLICATION_ACTIONS[action].confirmation);
       setJob(result.job);setAction(null);setPhrase('');setPassword('');
       setNotice('Action accepted. Nexus will show the observed status when it finishes.');
@@ -450,7 +460,7 @@ function ApplicationsPage({owner,csrf}:{owner:boolean;csrf:string}) {
     if(!music.enabled&&music.service.active==='active')musicButtons.push({id:'music-disable',danger:true});
   }
   return <div className="content-stack applications-page">
-    <Tile className="module-hero"><div className="module-hero-top"><span className="eyebrow">OPTIONAL SERVICES · B032–B033</span><button className="btn btn-light btn-small" type="button" onClick={()=>void load()} disabled={refreshing}><Icon name="refresh" size={14}/>{refreshing?'Checking…':'Refresh status'}</button></div><h2>Applications</h2><p>Manage the optional Docker sample and native OwnTone foundation. All changes require owner password reauthentication through the local setup broker.</p>
+    <Tile className="module-hero"><div className="module-hero-top"><span className="eyebrow">OPTIONAL SERVICES · B032–B033</span><button className="btn btn-light btn-small" type="button" onClick={()=>void load()} disabled={refreshing}><Icon name="refresh" size={14}/>{refreshing?'Checking…':'Refresh status'}</button></div><h2>Applications</h2><p>Manage the optional Docker sample and OwnTone music server. Music sharing stays disabled until you enable it for a private LAN address. All changes require owner password reauthentication.</p>
       {error&&<div className="error-note"><Icon name="alert"/><span>{error}</span></div>}
       {notice&&<div className="notice"><Icon name="check"/><div>{notice}</div></div>}
     </Tile>
@@ -474,7 +484,7 @@ function ApplicationsPage({owner,csrf}:{owner:boolean;csrf:string}) {
     </Tile>
     {app?.available&&app.install_available&&!engine?.installed&&<Tile><div className="tile-title"><span><Icon name="app"/> Optional runtime</span><span className="tag">Owner action</span></div><p className="small-muted">Nexus installs only the Debian 13 <code>docker.io</code> and Compose packages, without removing packages or adding an account to the Docker group.</p><button type="button" className="btn btn-primary" disabled={Boolean(job?.state==='running')} onClick={()=>chooseAction('docker-install')}>Install and enable Docker</button></Tile>}
     {actionButtons.length>0&&<Tile><div className="tile-title"><span><Icon name="app"/> Sample service controls</span><span className="tag">Owner only</span></div><p className="small-muted">The sample has a read-only container filesystem, CPU and memory limits, and a loopback-only port. Its persistent files stay at <code>{app?.persistent_data_path??'the Nexus sample data directory'}</code>, including after container removal.</p><div className="container-action-list">{actionButtons.map(({id,disabled,danger})=><button key={id} type="button" className={`btn ${danger?'btn-danger':'btn-light'}`} disabled={disabled||Boolean(job?.state==='running')} onClick={()=>chooseAction(id)}>{APPLICATION_ACTIONS[id].label}</button>)}</div></Tile>}
-    <Tile className="music-server-card"><div className="tile-title"><span><Icon name="app"/> OwnTone music server</span><span className="tag">B033 · first slice</span></div>
+    <Tile className="music-server-card"><div className="tile-title"><span><Icon name="app"/> OwnTone music server</span><span className="tag">B033 · Music Server</span></div>
       <div className="container-status-grid">
         <div className="container-status-card"><small>Service</small><strong>{music?.state?music.state.replaceAll('_',' '):'Not checked'}</strong><span>{music?.managed?(music.enabled?'Enabled by Nexus':'Disabled by Nexus'):music?.service.enabled&&music.service.enabled!=='disabled'?`Systemd ${music.service.enabled}`:'Not managed'}</span></div>
         <div className="container-status-card"><small>OwnTone package</small><strong>{music?.package_version??(music?.installed?'Version unavailable':'Not installed')}</strong><span>{music?.architecture??music?.distribution??'Status not loaded'}</span></div>
@@ -484,7 +494,7 @@ function ApplicationsPage({owner,csrf}:{owner:boolean;csrf:string}) {
       {music?.available&&music.install_available&&<div className="notice"><Icon name="alert"/><div>Optional upstream package for Debian 13 amd64/arm64. Installing may also install the required Avahi service. Nexus checks the pinned package hash and prevents APT removals, upgrades and extra recommended packages. OwnTone stays stopped until you enable it.</div></div>}
       {music?.available&&music.installed&&!music.managed&&<div className="error-note"><Icon name="alert"/><span>An OwnTone package, configuration or service override already exists and is not managed by Nexus. No automatic changes are available.</span></div>}
       {music?.available&&music.supported_for_install&&!music.installed&&!music.install_available&&<div className="error-note"><Icon name="alert"/><span>Nexus could not verify a clean OwnTone install target. An existing package, service, configuration, account or data path may need manual review.</span></div>}
-      {music?.available&&music.managed&&<div className="music-server-details"><span>Configured listener <strong>{music.configured_listener}</strong></span><span>DAAP/web/RSP announcements <strong>{music.service_announcements?'Suppressed':'Unknown'}</strong></span><span>Music folder <strong>{music.library_configured?music.library.state.replaceAll('_',' '):'Not configured'}</strong></span></div>}
+      {music?.available&&music.managed&&<div className="music-server-details"><span>Configured listener <strong>{music.configured_listener}</strong></span><span>Configured announcements <strong>{music.service_announcements?`${music.service_announcements.daap?'DAAP enabled':'DAAP off'} · web/RSP off`:'Unknown'}</strong></span><span>Music folder <strong>{music.library_configured?music.library.state.replaceAll('_',' '):'Not configured'}</strong></span></div>}
       {!music?.supported_for_install&&!music?.installed&&music?.available&&<p className="small-muted">Automatic OwnTone installation is limited to Debian 13 on amd64 or arm64.</p>}
       {musicButtons.length>0&&<div className="container-action-list music-actions">{musicButtons.map(({id,danger})=><button key={id} type="button" className={`btn ${danger?'btn-danger':'btn-light'}`} disabled={Boolean(job?.state==='running')} onClick={()=>chooseAction(id)}>{APPLICATION_ACTIONS[id].label}</button>)}</div>}
       {music?.installed&&music.managed&&<div className="music-library-setup">
@@ -504,12 +514,43 @@ function ApplicationsPage({owner,csrf}:{owner:boolean;csrf:string}) {
           {music.library_configured&&music.enabled&&music.service.active==='active'&&<button type="button" className="btn btn-light" disabled={Boolean(job?.state==='running')} onClick={()=>chooseAction('music-rescan')}>Rescan folder</button>}
           <button type="button" className="btn btn-light btn-small" disabled={refreshing} onClick={()=>void load()}><Icon name="refresh" size={14}/>{refreshing?'Checking…':'Refresh index status'}</button>
         </div>
-        <div className="notice"><Icon name="lock"/><div>The selected folder is bind-mounted read-only inside the OwnTone service. Library counts and scan state come from OwnTone’s local API. Nexus does not expose the OwnTone admin API or player to the network yet.</div></div>
+        <div className="notice"><Icon name="lock"/><div>The selected folder is bind-mounted read-only inside OwnTone. Library counts and scan state come from its API; Nexus does not expose playback controls in this build.</div></div>
       </div>}
-      <p className="small-muted">This slice sets up and indexes a local music folder. Nexus browsing, playback and DAAP sharing are still planned. Spotify downloads and DRM removal are not supported.</p>
+      {music?.installed&&music.managed&&<div className="music-library-setup">
+        <div className="tile-title"><span><Icon name="network"/> DAAP &amp; Bonjour sharing</span><span className="tag">Alpha3-58 · opt in</span></div>
+        <div className="container-status-grid">
+          <div className="container-status-card"><small>LAN sharing</small><strong>{music.sharing.enabled?music.sharing.state.replaceAll('_',' '):'Disabled'}</strong><span>{music.sharing.enabled&&music.sharing.address?`${music.sharing.address}:3689 · ${music.sharing.interface??'interface unavailable'}`:'Loopback-only listener'}</span></div>
+          <div className="container-status-card"><small>Bonjour</small><strong>{music.sharing.discovery==='configured_unverified'?'Configured · unverified':music.sharing.discovery==='not_configured'?'Not configured':'Unavailable'}</strong><span>Avahi service {music.sharing.avahi}</span></div>
+          <div className="container-status-card"><small>Library name</small><strong>{music.sharing.name??'Not shared'}</strong><span>DAAP port 3689/TCP</span></div>
+        </div>
+        {!music.sharing.enabled&&<>
+          <label htmlFor="music-share-address">Server address on your trusted LAN</label>
+          <select id="music-share-address" value={musicShareAddress} onChange={event=>setMusicShareAddress(event.target.value)}>
+            <option value="">Choose a server address</option>
+            {music.lan_addresses.map(item=><option key={`${item.interface}-${item.address}`} value={item.address}>{item.address} · {item.interface}/{item.prefix_length}</option>)}
+          </select>
+          <label htmlFor="music-share-name">Name shown in music clients</label>
+          <input id="music-share-name" autoComplete="off" maxLength={48} value={musicShareName} onChange={event=>setMusicShareName(event.target.value)} placeholder="Nexus Music" />
+          {music.lan_addresses.length===0&&<div className="notice"><Icon name="alert"/><div>No private IPv4 address is currently available. Connect the server to a private LAN and refresh status.</div></div>}
+          {music.sharing.avahi!=='active'&&<div className="notice"><Icon name="alert"/><div>Avahi is not running. Bonjour discovery requires the Avahi daemon to be active.</div></div>}
+          {!music.library_configured&&<p className="small-muted">Choose and index a music folder first. LAN sharing becomes available after OwnTone is running.</p>}
+          <button type="button" className="btn btn-primary" disabled={!music.library_configured||!music.enabled||music.service.active!=='active'||music.api.state!=='available'||music.sharing.avahi!=='active'||!musicShareAddress||!musicShareName.trim()||Boolean(job?.state==='running')} onClick={()=>chooseAction('music-sharing-enable')}>Enable DAAP sharing</button>
+        </>}
+        {music.sharing.enabled&&<>
+          <label htmlFor="music-daap-password">Password for DAAP music clients</label>
+          <input id="music-daap-password" type={showDaapPassword?'text':'password'} readOnly value={music.sharing.daap_password??''} autoComplete="off" />
+          <div className="container-action-list music-actions">
+            <button type="button" className="btn btn-light" onClick={()=>setShowDaapPassword(value=>!value)}>{showDaapPassword?'Hide password':'Show password'}</button>
+            <button type="button" className="btn btn-light" disabled={!music.sharing.daap_password} onClick={()=>{if(music.sharing.daap_password)void navigator.clipboard.writeText(music.sharing.daap_password).then(()=>setNotice('DAAP password copied to clipboard.')).catch(()=>setError('Could not access the clipboard.'));}}>Copy password</button>
+            <button type="button" className="btn btn-light" disabled={Boolean(job?.state==='running')} onClick={()=>chooseAction('music-sharing-disable')}>Disable LAN sharing</button>
+          </div>
+        </>}
+        <div className="notice"><Icon name="lock"/><div>DAAP sharing is password protected and bound to one private IPv4 address. OwnTone serves its web interface and API on the same TCP port; a separate generated admin password protects those routes and is not shown here. Network traffic is unencrypted, so use only a trusted LAN. Nexus does not open firewall ports or configure the router. Bonjour discovery normally stays on its subnet; across VLANs, allow TCP 3689 and UDP 5353 or connect by the server address. Never forward this service to the public internet.</div></div>
+      </div>}
+      <p className="small-muted">OwnTone shares only locally owned, non-DRM files. Spotify downloads and DRM removal are not supported.</p>
       {music?.package_source&&<a className="text-action music-source-link" href={music.package_source} target="_blank" rel="noreferrer">OwnTone package source</a>}
     </Tile>
-    {action&&actionInfo&&<Tile className="container-confirm"><div className="tile-title"><span><Icon name="shield"/> Confirm {actionInfo.label}</span><button type="button" className="text-action" onClick={()=>setAction(null)}>Cancel</button></div><p className="small-muted">{actionInfo.description}</p>{action==='music-library-set'&&<p>Selected folder: <code>{musicPath.trim()||'No folder entered'}</code></p>}<div className="field-form"><label htmlFor="application-confirm-phrase">Type this phrase to continue: <strong>{actionInfo.confirmation}</strong></label><input id="application-confirm-phrase" autoComplete="off" value={phrase} onChange={event=>setPhrase(event.target.value)}/><label htmlFor="application-owner-password">Current owner password</label><input id="application-owner-password" type="password" autoComplete="current-password" value={password} onChange={event=>setPassword(event.target.value)}/><button type="button" className="btn btn-primary" disabled={saving||phrase!==actionInfo.confirmation||password.length===0||(action==='music-library-set'&&!musicPath.trim())} onClick={()=>void submitAction()}>{saving?'Submitting…':actionInfo.label}</button></div></Tile>}
+    {action&&actionInfo&&<Tile className="container-confirm"><div className="tile-title"><span><Icon name="shield"/> Confirm {actionInfo.label}</span><button type="button" className="text-action" onClick={()=>setAction(null)}>Cancel</button></div><p className="small-muted">{actionInfo.description}</p>{action==='music-library-set'&&<p>Selected folder: <code>{musicPath.trim()||'No folder entered'}</code></p>}{action==='music-sharing-enable'&&<p>Selected address: <code>{musicShareAddress||'No address selected'}</code> · Library name: <code>{musicShareName.trim()||'No name entered'}</code></p>}<div className="field-form"><label htmlFor="application-confirm-phrase">Type this phrase to continue: <strong>{actionInfo.confirmation}</strong></label><input id="application-confirm-phrase" autoComplete="off" value={phrase} onChange={event=>setPhrase(event.target.value)}/><label htmlFor="application-owner-password">Current owner password</label><input id="application-owner-password" type="password" autoComplete="current-password" value={password} onChange={event=>setPassword(event.target.value)}/><button type="button" className="btn btn-primary" disabled={saving||phrase!==actionInfo.confirmation||password.length===0||(action==='music-library-set'&&!musicPath.trim())||(action==='music-sharing-enable'&&(!musicShareAddress||!musicShareName.trim()))} onClick={()=>void submitAction()}>{saving?'Submitting…':actionInfo.label}</button></div></Tile>}
     {job&&<Tile className="setup-job"><div className="tile-title"><span><Icon name={job.state==='failed'?'alert':'clock'}/> Latest action</span><span className="tag">{job.state}</span></div><p>{job.message}</p></Tile>}
     <Tile><div className="notice"><Icon name="lock"/><div><strong>Socket access stays private.</strong> Nexus does not expose Docker’s root-equivalent socket to the web process and does not add users to the Docker group. The sample binds only to server loopback at <code>127.0.0.1:8180</code>; network reachability is not assumed.</div></div></Tile>
   </div>;

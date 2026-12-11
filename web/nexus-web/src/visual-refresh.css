@@ -584,7 +584,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .music-library-setup{display:grid;gap:9px;margin-top:14px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--pale)}
 .music-library-setup>.tile-title{margin:0}
 .music-library-setup>label{font-size:11px;font-weight:650;color:var(--muted)}
-.music-library-setup>input{box-sizing:border-box;width:100%;min-height:38px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--input);color:var(--ink);font:inherit}
+.music-library-setup>input,.music-library-setup>select{box-sizing:border-box;width:100%;min-height:38px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--input);color:var(--ink);font:inherit}
 .music-library-status{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .music-library-status>div{display:grid;gap:4px;min-width:0;padding:9px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
 .music-library-status small{font-size:10px;color:var(--muted)}

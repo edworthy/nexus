@@ -256,13 +256,29 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
             "BindReadOnlyPaths=" not in music or "RequiresMountsFor=" not in music or
             "--mdns-no-daap --mdns-no-web --mdns-no-rsp --mdns-no-cname" not in music or
             '"--no-upgrade", "--no-remove", "--no-install-recommends"' not in music or
-            '"scope": "optional_owntone_loopback_only"' not in music or
+            '"scope": "optional_owntone_loopback_or_private_lan_daap"' not in music or
             '"library_configured": isinstance(directory, str)' not in music or
             '"/api/library/count"' not in music or '"PUT", "/api/update"' not in music or
             '"USE THIS FOLDER AS OWNTONE MUSIC LIBRARY"' not in music or
             '"RESCAN OWNTONE MUSIC LIBRARY"' not in music or
-            '"nexus-storage-pool.service"' not in music):
-        raise ValueError("OwnTone package pin, loopback restriction, read-only library, lifecycle or APT safeguards missing")
+            '"nexus-storage-pool.service"' not in music or
+            '"ENABLE DAAP AND BONJOUR SHARING"' not in music or
+            '"DISABLE DAAP AND BONJOUR SHARING"' not in music or
+            "PRIVATE_IPV4" not in music or "secrets.token_urlsafe(32)" not in music or
+            "websocket_port = 0" not in music or
+            'trusted_networks = { "localhost" }' not in music or
+            'admin_password = "{sharing["admin_password"]}"' not in music or
+            'password = "{sharing["daap_password"]}"' not in music or
+            'ExecStart=/usr/sbin/owntone -f --mdns-no-daap --mdns-no-web --mdns-no-rsp --mdns-no-cname' not in music or
+            'ExecStart=/usr/sbin/owntone -f --mdns-no-web --mdns-no-rsp --mdns-no-cname' not in music or
+            'system_state("avahi-daemon.service")' not in music):
+        raise ValueError("OwnTone package pin, loopback default, authenticated private LAN sharing, read-only library, lifecycle or APT safeguards missing")
+    broker = data["usr/lib/nexus-suite/nexus_setup_broker.py"][1].decode()
+    auth = data["usr/lib/nexus-auth/nexus_auth.py"][1].decode()
+    if ("music-sharing-enable" not in broker or "music-sharing-disable" not in broker or
+            "optional_owntone_loopback_or_private_lan_daap" not in broker or
+            "music-sharing-enable" not in auth or "music-sharing-disable" not in auth):
+        raise ValueError("OwnTone sharing actions must pass the bounded owner-authenticated broker path")
     if ("/usr/bin/nexus-music disable 'STOP AND DISABLE OWNTONE'" not in control["prerm"][1].decode() or
             "owntone" in deps.lower()):
         raise ValueError("Suite removal must disable its separately managed OwnTone service")

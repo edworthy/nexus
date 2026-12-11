@@ -86,12 +86,14 @@ connection state and opens backup setup or a user-configured HTTPS console
 for authenticated backup/restore access. Login autostart is opt-in. Starting
 backup jobs or restoring files directly from the icon is **not yet enabled**.
 
-The roadmap has since advanced to Suite alpha3-69. The current source adds
-optional OwnTone management and an owner-approved, read-only music folder with
-provider-reported scan state and counts; playback and service acceptance remain
+The roadmap has since advanced to Suite alpha3-70. OwnTone now supports
+owner-approved indexing of one read-only music folder and opt-in DAAP/Bonjour
+sharing bound to one selected private IPv4 address with generated credentials.
+Actual discovery, supported-client playback and disposable-VM acceptance remain
 open. The earlier Alpha3-55–58 backup priorities remain separate planned work
 and are not evidence of completed backup or restore. See
-[Alpha3-69 music library](ALPHA3_69_OWNTONE_MUSIC_LIBRARY.md).
+[Alpha3-69 music library](ALPHA3_69_OWNTONE_MUSIC_LIBRARY.md) and
+[Alpha3-70 DAAP sharing](ALPHA3_70_OWNTONE_DAAP_SHARING.md).
 
 [Alpha3-54 scope and QA](ALPHA3_54_ADD_COMPUTER_TRAY.md).
 
@@ -356,7 +358,7 @@ Keep the secure install, package, Core, authentication and console foundation (B
 | Backup | B012–B013: detect/manage one compatible server and prove one Windows file backup plus file restore. | B014–B016: broaden client OS support, then scheduling, exclusions, retention, quotas and restore workflows. |
 | Recovery | B017: prove one Windows image restore from USB on a blank UEFI/GPT test disk as soon as B013 passes. | B018–B021: network boot, Linux rescue, Windows PXE evaluation and recorded restore rehearsals. |
 | Drive Extender | B022: safely import or format a selected disk as ext4/XFS. B023: configure independent volumes or a validated mergerfs file-level pool; evaluate ZFS profiles behind separate gates. | B024–B031: evacuation, balancing, full share permissions, verified duplication, repair and parity options. |
-| Applications | B032: alpha3-67 implements owner-mediated optional Docker/Compose setup and one sample with persistent data; Debian 13 disposable-VM lifecycle acceptance remains open. Alpha3-68 adds OwnTone service management; alpha3-69 adds one read-only music folder and live index status. | B033: reviewed catalogue, multiple apps, upgrades, rollback and data restore; Music Server Alpha3-58–60 continues with DAAP, web player and output acceptance gates. |
+| Applications | B032: alpha3-67 implements owner-mediated optional Docker/Compose setup and one sample with persistent data; Debian 13 disposable-VM lifecycle acceptance remains open. Alpha3-68 adds OwnTone service management; alpha3-69 adds one read-only music folder and live index status; alpha3-70 adds private-IPv4-only opt-in DAAP/Bonjour with separate generated passwords. | B033: reviewed catalogue, multiple apps, upgrades, rollback and data restore; Music Server Alpha3-59–60 continues with Nexus web player and output acceptance gates. DAAP client and discovery acceptance is still open. |
 | Virtualisation | B034: create, start and stop one Linux guest with a private console, after B031. | B035: snapshots, backup and tested VM recovery. |
 | Connected operations | Start with one truthful local alert for an observed failure after B008, B016 and B029. | B036–B039: gateway flows, broader alert rules/UPS, offsite recovery and opt-in VPN management. |
 | Stable release | No partial stable claim. | B040–B041: signed updates, migration/release hardening and the complete cross-platform acceptance matrix. |

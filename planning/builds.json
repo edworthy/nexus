@@ -625,7 +625,7 @@
       "status": "in_progress",
       "evidence_url": null,
       "artifact_url": null,
-      "implementation_note": "Alpha3-68 adds owner-confirmed OwnTone install and service lifecycle with pinned Debian 13 packages, a non-root systemd service, loopback binding and no DAAP/web/RSP announcements. Alpha3-69 adds one owner-confirmed mounted music directory, a read-only service bind, rescan control and provider-reported index counts. Music browsing/playback, the curated Docker catalogue and full B033 VM lifecycle/restore acceptance remain open."
+      "implementation_note": "Alpha3-68 adds owner-confirmed OwnTone install and service lifecycle with pinned Debian 13 packages and a non-root systemd service. Alpha3-69 adds one owner-confirmed mounted music directory, a read-only service bind, rescan control and provider-reported index counts. Alpha3-70 adds owner-opt-in DAAP/Bonjour on one selected private IPv4 address with generated DAAP/admin passwords and no firewall changes. Actual Avahi/client discovery, DAAP playback, the curated Docker catalogue and full B033 VM lifecycle/restore acceptance remain open."
     },
     {
       "id": "B034",

@@ -39,6 +39,7 @@ ACTIONS = {"hostname": {"name"}, "network-review": {"interface", "mode"},
            "docker-sample-remove": set(),
            "music-install": set(), "music-enable": set(), "music-disable": set(),
            "music-restart": set(), "music-library-set": {"path"}, "music-rescan": set(),
+           "music-sharing-enable": {"address", "name"}, "music-sharing-disable": set(),
            "cloudflare-disable": set(), "finish": set()}
 ACTION_CONFIRMATIONS = {
     "docker-install": "INSTALL AND ENABLE DOCKER ENGINE",
@@ -49,11 +50,13 @@ ACTION_CONFIRMATIONS = {
     "docker-sample-stop": "STOP NEXUS SAMPLE",
     "docker-sample-remove": "REMOVE NEXUS SAMPLE CONTAINER",
     "music-install": "INSTALL OWNTONE MUSIC SERVER",
-    "music-enable": "ENABLE OWNTONE ON LOOPBACK",
+    "music-enable": "ENABLE OWNTONE MUSIC SERVER",
     "music-disable": "STOP AND DISABLE OWNTONE",
     "music-restart": "RESTART OWNTONE MUSIC SERVER",
     "music-library-set": "USE THIS FOLDER AS OWNTONE MUSIC LIBRARY",
     "music-rescan": "RESCAN OWNTONE MUSIC LIBRARY",
+    "music-sharing-enable": "ENABLE DAAP AND BONJOUR SHARING",
+    "music-sharing-disable": "DISABLE DAAP AND BONJOUR SHARING",
 }
 SMART = "nexus-disk-probe.timer"
 
@@ -270,7 +273,7 @@ def observe_music():
         if (not isinstance(result, dict) or result.get("available") is not True or
                 result.get("source") != "nexus_owntone_adapter" or
                 result.get("data_simulated") is not False or
-                result.get("scope") != "optional_owntone_loopback_only" or
+                result.get("scope") != "optional_owntone_loopback_or_private_lan_daap" or
                 not isinstance(result.get("library_configured"), bool) or
                 not isinstance(library, dict) or
                 library.get("state") not in {"not_configured", "source_unavailable", "service_stopped",
@@ -278,16 +281,52 @@ def observe_music():
                 (library.get("path") is not None and
                  (not isinstance(library.get("path"), str) or len(library["path"]) > 512))):
             raise Refused("invalid_music_status")
+        sharing = result.get("sharing")
+        addresses = result.get("lan_addresses")
+        if (not isinstance(sharing, dict) or type(sharing.get("enabled")) is not bool or
+                sharing.get("state") not in {"disabled", "configured", "address_unavailable", "review_required", "not_installed"} or
+                sharing.get("discovery") not in {"not_configured", "configured_unverified", "unavailable"} or
+                not isinstance(addresses, list) or len(addresses) > 64):
+            raise Refused("invalid_music_sharing_status")
+        private_networks = tuple(ipaddress.ip_network(net) for net in
+                                 ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+        for item in addresses:
+            if (not isinstance(item, dict) or set(item) != {"address", "interface", "prefix_length"} or
+                    not isinstance(item["interface"], str) or len(item["interface"]) > 15 or
+                    type(item["prefix_length"]) is not int or not 1 <= item["prefix_length"] <= 32):
+                raise Refused("invalid_music_network_address")
+            try:
+                address = ipaddress.ip_address(item["address"])
+            except (ValueError, TypeError):
+                raise Refused("invalid_music_network_address") from None
+            if address.version != 4 or not any(address in network for network in private_networks):
+                raise Refused("invalid_music_network_address")
+        daap_password = sharing.get("daap_password")
+        if (sharing["enabled"] and (not isinstance(daap_password, str) or
+                                     not re.fullmatch(r"[A-Za-z0-9_-]{32,64}", daap_password)) or
+                not sharing["enabled"] and daap_password is not None):
+            raise Refused("invalid_music_sharing_credential")
+        if sharing["enabled"]:
+            try:
+                share_address = ipaddress.ip_address(sharing.get("address", ""))
+            except (ValueError, TypeError):
+                raise Refused("invalid_music_sharing_address") from None
+            if (share_address.version != 4 or not any(share_address in network for network in private_networks) or
+                    not isinstance(sharing.get("name"), str) or len(sharing["name"]) > 48):
+                raise Refused("invalid_music_sharing_address")
         return result
     except (OSError, ValueError, TypeError, subprocess.SubprocessError):
         return {"available": False, "source": "nexus_owntone_adapter", "data_simulated": False,
-                "scope": "optional_owntone_loopback_only", "supported_for_install": False,
+                "scope": "optional_owntone_loopback_or_private_lan_daap", "supported_for_install": False,
                 "install_available": False, "managed": False, "installed": False,
                 "enabled": False, "state": "unknown", "distribution": None,
                 "architecture": None, "package_version": None,
                 "service": {"load": "unknown", "active": "unknown", "enabled": "unknown"},
                 "api": {"state": "not_checked", "version": None},
                 "configured_listener": None, "service_announcements": None,
+                "lan_addresses": [], "sharing": {"enabled": False, "state": "review_required",
+                "address": None, "interface": None, "name": None, "daap_password": None,
+                "avahi": "unknown", "discovery": "unavailable"},
                 "library_configured": False,
                 "library": {"state": "unavailable", "path": None, "filesystem": None,
                             "tracks": None, "artists": None, "albums": None,
@@ -320,6 +359,19 @@ def validate_request(raw):
                 os.path.normpath(path) != path or "\\" in path or
                 any(ord(char) < 32 or ord(char) == 127 for char in path)):
             raise Refused("invalid_music_library_path")
+    if action == "music-sharing-enable":
+        private_networks = (ipaddress.ip_network("10.0.0.0/8"),
+                            ipaddress.ip_network("172.16.0.0/12"),
+                            ipaddress.ip_network("192.168.0.0/16"))
+        try:
+            address = ipaddress.ip_address(args["address"])
+        except (ValueError, TypeError):
+            raise Refused("invalid_music_sharing_address") from None
+        if (address.version != 4 or not any(address in network for network in private_networks) or
+                not isinstance(args["name"], str) or
+                args["name"] != args["name"].strip() or
+                not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,47}", args["name"])):
+            raise Refused("invalid_music_sharing_configuration")
     if action == "rdp-enable" and (not isinstance(args["user"], str) or not USER.fullmatch(args["user"])):
         raise Refused("invalid_debian_username")
     if action in ("wol-enable", "wol-disable") and (not isinstance(args["interface"], str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,14}", args["interface"])):
@@ -470,7 +522,9 @@ def perform(action, args):
         mutate("/usr/bin/systemctl", "stop", "nexus-disk-probe.service")
         if system_state(SMART)["active"] != "inactive":
             raise Refused("smart_timer_not_verified")
-    elif action in ACTION_CONFIRMATIONS:
+    elif action in {"docker-install", "docker-engine-start", "docker-sample-up",
+                    "docker-sample-update", "docker-sample-restart", "docker-sample-stop",
+                    "docker-sample-remove"}:
         operation = {
             "docker-install": "install",
             "docker-engine-start": "engine-start",
@@ -493,6 +547,11 @@ def perform(action, args):
                ACTION_CONFIRMATIONS[action], timeout=240)
     elif action == "music-rescan":
         mutate("/usr/bin/nexus-music", "rescan", ACTION_CONFIRMATIONS[action], timeout=60)
+    elif action == "music-sharing-enable":
+        mutate("/usr/bin/nexus-music", "sharing-enable", args["address"], args["name"],
+               ACTION_CONFIRMATIONS[action], timeout=240)
+    elif action == "music-sharing-disable":
+        mutate("/usr/bin/nexus-music", "sharing-disable", ACTION_CONFIRMATIONS[action], timeout=240)
     elif action == "cloudflare-hostname":
         previous = read_cloudflare_config()
         data = {"hostname": args["hostname"], "access_required": True}
