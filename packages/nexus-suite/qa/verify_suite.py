@@ -85,6 +85,7 @@ REQUIRED_FILES = {
     "usr/bin/nexus-console",
     "usr/bin/nexus-storage-format",
     "usr/bin/nexus-storage-pool",
+    "usr/bin/nexus-containers",
     "usr/bin/nexus-auth-setup",
     "usr/share/nexus-web/index.html",
     "usr/share/applications/nexus-console.desktop",
@@ -170,6 +171,8 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
     recommends = output("dpkg-deb", "-f", str(package), "Recommends").decode()
     if not all(name in recommends and name not in deps for name in ("avahi-daemon", "libnss-mdns", "ethtool", "pci.ids")):
         raise ValueError("LAN name discovery must remain a recommendation")
+    if any(name in deps or name in recommends for name in ("docker.io", "docker-compose", "docker-ce", "docker-ce-cli")):
+        raise ValueError("Docker Engine and Compose must remain optional")
     if "firefox-esr | firefox" not in recommends:
         raise ValueError("Expected Debian ESR or Ubuntu Firefox recommendation")
     suggests = output("dpkg-deb", "-f", str(package), "Suggests").decode()
@@ -225,9 +228,20 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
         raise ValueError("First-run setup must recover local read-only services after modular replacement")
     if data["usr/bin/nexus-suite-setup"][0].mode & 0o111 == 0:
         raise ValueError("Setup helper not executable")
-    for name in ("usr/bin/nexus-first-run", "usr/bin/nexus-doctor", "usr/bin/nexus-power", "usr/bin/nexus-hardware", "usr/bin/nexus-gnome-rdp", "usr/bin/nexus-rdp", "usr/lib/nexus-suite/nexus-rdp-session", "usr/bin/nexus-storage-format", "usr/bin/nexus-storage-pool"):
+    for name in ("usr/bin/nexus-first-run", "usr/bin/nexus-doctor", "usr/bin/nexus-power", "usr/bin/nexus-hardware", "usr/bin/nexus-gnome-rdp", "usr/bin/nexus-rdp", "usr/lib/nexus-suite/nexus-rdp-session", "usr/bin/nexus-storage-format", "usr/bin/nexus-storage-pool", "usr/bin/nexus-containers"):
         if not data[name][0].mode & 0o111:
             raise ValueError("Missing executable setup/RDP asset: " + name)
+    containers = data["usr/bin/nexus-containers"][1].decode()
+    if ("docker.sock:/var/run/docker.sock" in containers or
+            "127.0.0.1:8180:8080" not in containers or
+            "read_only: true" not in containers or "cap_drop:" not in containers or
+            "no-new-privileges:true" not in containers or "mem_limit: 128m" not in containers or
+            "cpus: 0.50" not in containers or "pids_limit: 64" not in containers or
+            'run_compose(["rm", "--stop", "--force", "web"]' not in containers or
+            "--remove-orphans" in containers or "--volumes" in containers or
+            "REMOVE NEXUS SAMPLE CONTAINER" not in containers or
+            "sample-remove" not in containers):
+        raise ValueError("Unsafe Docker sample binding or removal policy")
     if "--browser" not in setup or "exec /usr/bin/nexus-auth-setup" not in setup:
         raise ValueError("Missing browser enrollment path")
     redirect_unit = data["lib/systemd/system/nexus-http-redirect.service"][1].decode()

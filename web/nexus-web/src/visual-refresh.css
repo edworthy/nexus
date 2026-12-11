@@ -565,6 +565,19 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .disk-management-page .section-top{align-items:center;gap:14px}
 .disk-management-page>.tile{padding:15px}
 .disk-management-page .tile-title{margin-bottom:10px}
+.container-status-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:16px}
+.container-status-card,.container-metrics>div{display:grid;gap:5px;min-width:0;border:1px solid var(--border);border-radius:9px;padding:12px;background:var(--pale)}
+.container-status-card small,.container-metrics small{font-size:10px;color:var(--muted)}
+.container-status-card strong,.container-metrics strong{font-size:12px;overflow-wrap:anywhere}
+.container-status-card span{font-size:10px;color:var(--muted);overflow-wrap:anywhere}
+.container-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:12px}
+.container-action-list{display:flex;flex-wrap:wrap;gap:8px}
+.container-confirm .tile-title{margin-bottom:8px}
+.container-confirm .field-form{max-width:520px;margin-top:12px}
+.container-confirm .field-form label{line-height:1.5;overflow-wrap:anywhere}
+.applications-page code{font-size:10px;overflow-wrap:anywhere}
+@media(max-width:900px){.container-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.container-status-grid{grid-template-columns:1fr}.container-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.container-action-list .btn{white-space:normal}}
 .disk-top-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 .disk-top-actions .tag{font-size:10px;padding:6px 9px}
 .disk-review-button{padding:8px 12px;font-size:11px}

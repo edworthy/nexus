@@ -372,9 +372,11 @@ Optional, permission-aware Docker engine and curated apps; no Docker dependency 
 
 **Depends on:** B005,B025 · **Tracking:** [#9](https://github.com/edworthy/nexus/issues/9) · **Status:** Planned
 
-**Deliver:** Optional Docker runtime detection/install, isolated adapter, Compose lifecycle, volumes, ports and resource monitoring.
+**Deliver:** Optional Docker runtime detection/install, isolated adapter, Compose lifecycle, volumes, ports and resource monitoring. Alpha3-67 adds owner-only Debian 13 Engine/Compose installation, a constrained sample web service, observed CPU/memory status and fixed lifecycle actions. See [B032 Docker/Compose module](B032_DOCKER_COMPOSE.md).
 
 **Pass gate:** Create/update/restart/remove sample containers without privileged web socket exposure or data loss.
+
+**Status:** Implemented in alpha3-67; live Debian 13 and disposable-VM lifecycle acceptance is pending.
 
 #### B033 — Reviewed applications catalogue
 

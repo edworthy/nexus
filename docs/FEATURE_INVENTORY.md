@@ -156,7 +156,7 @@
 
 | ID | Feature | Target build(s) | Priority | Present state / boundary |
 |---|---|---|---|---|
-| F084 | Optional Docker Engine + Compose module | B032 | Optional | Planned |
+| F084 | Optional Docker Engine + Compose module | B032 | Optional | Implemented / unverified in alpha3-67: owner-mediated Debian 13 install and one constrained Compose sample; VM lifecycle acceptance pending |
 | F085 | Curated Jellyfin/Home Assistant/Immich/Nextcloud catalogue | B033 | Optional | Simulated prototype |
 | F086 | Application persistence, updates, logs and isolation | B033 | Optional | Planned |
 | F087 | KVM/QEMU/libvirt VM inventory and lifecycle | B034 | Optional | Simulated prototype |

@@ -608,7 +608,7 @@
       "deliverable": "Optional Docker runtime detection/install, isolated adapter, Compose lifecycle, volumes, ports and resource monitoring.",
       "acceptance_gate": "Create/update/restart/remove sample containers without privileged web socket exposure or data loss.",
       "tracking_issue": 9,
-      "status": "planned",
+      "status": "implemented_unverified",
       "evidence_url": null,
       "artifact_url": null
     },

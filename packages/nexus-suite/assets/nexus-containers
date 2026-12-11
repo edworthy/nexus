@@ -1,0 +1,531 @@
+#!/usr/bin/python3 -I
+"""Nexus's narrowly scoped Docker/Compose adapter.
+
+This root-only adapter manages the optional Debian Docker Engine and one fixed
+sample service. It accepts no user-supplied commands, images, paths, ports or
+Compose documents. The web service can call it only through the owner-checked
+Nexus setup broker.
+"""
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+DOCKER_ENV = {**ENV, "HOME": "/var/empty", "DOCKER_CONFIG": "/var/empty/nexus-docker-config"}
+DOCKER = "/usr/bin/docker"
+APT = "/usr/bin/apt-get"
+SYSTEMCTL = "/usr/bin/systemctl"
+BASE = Path("/var/lib/nexus-containers")
+PROJECT = BASE / "sample"
+DATA = PROJECT / "data"
+COMPOSE = PROJECT / "compose.yaml"
+NGINX = PROJECT / "nginx.conf"
+CONTAINER = "nexus-sample-web"
+PROJECT_NAME = "nexus-sample"
+NETWORK_NAME = PROJECT_NAME + "_default"
+DATA_PATH = str(DATA)
+PUBLISHED = "127.0.0.1:8180"
+
+CONFIRMATIONS = {
+    "install": "INSTALL AND ENABLE DOCKER ENGINE",
+    "engine-start": "START DOCKER ENGINE",
+    "sample-up": "CREATE OR START NEXUS SAMPLE",
+    "sample-update": "UPDATE NEXUS SAMPLE IMAGE",
+    "sample-restart": "RESTART NEXUS SAMPLE",
+    "sample-stop": "STOP NEXUS SAMPLE",
+    "sample-remove": "REMOVE NEXUS SAMPLE CONTAINER",
+}
+
+COMPOSE_CONTENT = b"""services:
+  web:
+    image: nginx:stable-alpine
+    container_name: nexus-sample-web
+    restart: unless-stopped
+    entrypoint: [\"/usr/sbin/nginx\"]
+    command: [\"-g\", \"daemon off;\"]
+    user: \"101:101\"
+    ports:
+      - \"127.0.0.1:8180:8080\"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 128m
+    cpus: 0.50
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=8m,mode=1777
+      - /var/cache/nginx:rw,noexec,nosuid,nodev,size=16m,mode=1777
+      - /var/run:rw,noexec,nosuid,nodev,size=8m,mode=1777
+    volumes:
+      - /var/lib/nexus-containers/sample/data:/usr/share/nginx/html:ro
+      - /var/lib/nexus-containers/sample/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: [\"CMD\", \"wget\", \"-q\", \"-O\", \"/dev/null\", \"http://127.0.0.1:8080/\"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+"""
+
+NGINX_CONTENT = b"""server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+    location / {
+        try_files $uri $uri/ =404;
+    }
+}
+"""
+
+INDEX_CONTENT = b"""<!doctype html>
+<html lang=\"en\">
+<meta charset=\"utf-8\">
+<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">
+<title>Nexus sample service</title>
+<body><main><h1>Nexus sample service</h1>
+<p>Docker Compose is running this local sample.</p>
+<p>This site is stored in the persistent Nexus sample data directory.</p>
+</main></body></html>
+"""
+
+
+class Refused(RuntimeError):
+    pass
+
+
+def run(argv, *, timeout=10, capture=True, env=None):
+    if not argv or not Path(argv[0]).is_file():
+        raise Refused("required_command_unavailable")
+    result = subprocess.run(
+        argv, env=env or ENV, stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE if capture else None,
+        stderr=subprocess.PIPE if capture else None,
+        text=True, check=True, timeout=timeout,
+    )
+    return result.stdout.strip() if capture else ""
+
+
+def run_docker(args, *, timeout=10):
+    return run([DOCKER, *args], timeout=timeout, env=DOCKER_ENV)
+
+
+def service_state(unit):
+    try:
+        raw = run([SYSTEMCTL, "show", "-p", "LoadState", "-p", "ActiveState", "-p",
+                   "UnitFileState", unit], timeout=3)
+        fields = dict(line.split("=", 1) for line in raw.splitlines() if "=" in line)
+        return {"load": fields.get("LoadState", "unknown"),
+                "active": fields.get("ActiveState", "unknown"),
+                "enabled": fields.get("UnitFileState", "unknown")}
+    except (OSError, subprocess.SubprocessError, Refused):
+        return {"load": "unknown", "active": "unknown", "enabled": "unknown"}
+
+
+def os_status():
+    values = {}
+    try:
+        for line in Path("/etc/os-release").read_text(encoding="utf-8").splitlines():
+            key, sep, value = line.partition("=")
+            if sep and key in ("ID", "VERSION_ID", "PRETTY_NAME"):
+                values[key] = value.strip().strip('"')
+    except OSError:
+        pass
+    supported = values.get("ID") == "debian" and values.get("VERSION_ID") == "13"
+    return {"supported_for_install": supported,
+            "distribution": values.get("PRETTY_NAME") or values.get("ID") or None}
+
+
+def docker_cli_version():
+    try:
+        return run_docker(["--version"], timeout=3)
+    except (OSError, subprocess.SubprocessError, Refused):
+        return None
+
+
+def compose_version():
+    if not Path(DOCKER).is_file():
+        return None
+    try:
+        value = run_docker(["compose", "version", "--short"], timeout=5)
+        return value[:80] if value else None
+    except (OSError, subprocess.SubprocessError, Refused):
+        return None
+
+
+def docker_info_version():
+    try:
+        value = run_docker(["info", "--format", "{{.ServerVersion}}"], timeout=5)
+        return value[:80] if value else None
+    except (OSError, subprocess.SubprocessError, Refused):
+        return None
+
+
+def owned_directory(path, *, create=False):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        if not create:
+            return False
+        path.mkdir(mode=0o755)
+        info = path.lstat()
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or
+            info.st_mode & 0o022):
+        raise Refused("sample_directory_requires_review")
+    return True
+
+
+def verify_fixed_file(path, expected):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or
+            info.st_mode & 0o022):
+        raise Refused("sample_file_requires_review")
+    try:
+        return path.read_bytes() == expected
+    except OSError as exc:
+        raise Refused("sample_file_unavailable") from exc
+
+
+def create_fixed_file(path, content, mode=0o644):
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    try:
+        fd = os.open(path, flags, mode)
+    except FileExistsError:
+        if not verify_fixed_file(path, content):
+            raise Refused("sample_file_requires_review")
+        return
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(content)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def sample_configuration_state():
+    try:
+        base_ok = owned_directory(BASE)
+        project_ok = owned_directory(PROJECT)
+        data_ok = owned_directory(DATA)
+        if not base_ok or not project_ok or not data_ok:
+            return False
+        return (verify_fixed_file(COMPOSE, COMPOSE_CONTENT) and
+                verify_fixed_file(NGINX, NGINX_CONTENT))
+    except Refused:
+        return False
+
+
+def data_size():
+    if not owned_directory(BASE) or not owned_directory(PROJECT) or not owned_directory(DATA):
+        return None
+    total = 0
+    files = 0
+    try:
+        for directory, names, filenames in os.walk(DATA, followlinks=False):
+            for name in names:
+                info = (Path(directory) / name).lstat()
+                if stat.S_ISLNK(info.st_mode):
+                    return None
+            for name in filenames:
+                info = (Path(directory) / name).lstat()
+                if stat.S_ISLNK(info.st_mode) or not stat.S_ISREG(info.st_mode):
+                    return None
+                total += info.st_size
+                files += 1
+                if files > 10000 or total > 1024 * 1024 * 1024:
+                    return None
+    except (OSError, Refused):
+        return None
+    return total
+
+
+def compose_base():
+    return [DOCKER, "compose", "--project-name", PROJECT_NAME, "--file", str(COMPOSE)]
+
+
+def run_compose(args, *, timeout=600):
+    return run(compose_base() + args, timeout=timeout, capture=False, env=DOCKER_ENV)
+
+
+def container_document(name):
+    raw = run_docker(["inspect", "--format", "{{json .}}", name], timeout=5)
+    value = json.loads(raw)
+    if isinstance(value, list):
+        value = value[0] if len(value) == 1 else None
+    if not isinstance(value, dict):
+        raise Refused("container_identity_requires_review")
+    return value
+
+
+def is_managed_sample(container):
+    try:
+        config = container["Config"]
+        host = container["HostConfig"]
+        labels = config.get("Labels") or {}
+        ports = host.get("PortBindings") or {}
+        published = ports.get("8080/tcp") or []
+        mounts = {mount.get("Destination"): mount for mount in container.get("Mounts", [])}
+        content_mount = mounts.get("/usr/share/nginx/html") or {}
+        config_mount = mounts.get("/etc/nginx/conf.d/default.conf") or {}
+        extra_mounts = set(mounts) - {"/usr/share/nginx/html", "/etc/nginx/conf.d/default.conf"}
+        return (
+            container.get("Name") == "/" + CONTAINER and
+            labels.get("com.docker.compose.project") == PROJECT_NAME and
+            labels.get("com.docker.compose.service") == "web" and
+            config.get("Image") == "nginx:stable-alpine" and
+            config.get("User") == "101:101" and
+            host.get("ReadonlyRootfs") is True and
+            host.get("Memory") == 128 * 1024 * 1024 and
+            host.get("NanoCpus") == 500000000 and
+            host.get("PidsLimit") == 64 and
+            "ALL" in (host.get("CapDrop") or []) and
+            "no-new-privileges:true" in (host.get("SecurityOpt") or []) and
+            published == [{"HostIp": "127.0.0.1", "HostPort": "8180"}] and
+            {"/usr/share/nginx/html", "/etc/nginx/conf.d/default.conf"}.issubset(mounts) and
+            extra_mounts.issubset({"/tmp", "/var/cache/nginx", "/var/run"}) and
+            content_mount.get("Type") == "bind" and content_mount.get("Source") == DATA_PATH and
+            content_mount.get("RW") is False and
+            config_mount.get("Type") == "bind" and config_mount.get("Source") == str(NGINX) and
+            config_mount.get("RW") is False and
+            all(mounts[path].get("Type") == "tmpfs" for path in extra_mounts)
+        )
+    except (KeyError, TypeError, AttributeError):
+        return False
+
+
+def ensure_project_safe():
+    try:
+        raw = run_docker(["ps", "--all", "--quiet", "--filter",
+                          "label=com.docker.compose.project=" + PROJECT_NAME], timeout=5)
+    except (OSError, subprocess.SubprocessError, Refused) as exc:
+        raise Refused("docker_project_inventory_unavailable") from exc
+    for identifier in raw.splitlines():
+        if not re.fullmatch(r"[a-f0-9]{12,64}", identifier):
+            raise Refused("docker_project_inventory_invalid")
+        try:
+            container = container_document(identifier)
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError, Refused) as exc:
+            raise Refused("docker_project_inventory_unavailable") from exc
+        if not sample_configuration_state() or not is_managed_sample(container):
+            raise Refused("compose_project_name_collision")
+    try:
+        network_ids = run_docker(["network", "ls", "--quiet", "--filter",
+                                  "name=" + NETWORK_NAME], timeout=5).splitlines()
+    except (OSError, subprocess.SubprocessError, Refused) as exc:
+        raise Refused("docker_network_inventory_unavailable") from exc
+    for identifier in network_ids:
+        if not re.fullmatch(r"[a-f0-9]{12,64}", identifier):
+            raise Refused("docker_network_inventory_invalid")
+        try:
+            raw_network = run_docker(["network", "inspect", "--format", "{{json .}}", identifier], timeout=5)
+            network = json.loads(raw_network)
+        except (OSError, subprocess.SubprocessError, ValueError, TypeError, Refused) as exc:
+            raise Refused("docker_network_inventory_unavailable") from exc
+        labels = (network.get("Labels") or {}) if isinstance(network, dict) else {}
+        if (not isinstance(network, dict) or not isinstance(labels, dict) or
+                network.get("Name") != NETWORK_NAME or
+                network.get("Driver") != "bridge" or
+                labels.get("com.docker.compose.project") != PROJECT_NAME or
+                labels.get("com.docker.compose.network") != "default"):
+            raise Refused("compose_network_name_collision")
+        attachments = network.get("Containers") or {}
+        if not isinstance(attachments, dict):
+            raise Refused("docker_network_inventory_invalid")
+        for container_id, attached in attachments.items():
+            if not re.fullmatch(r"[a-f0-9]{12,64}", container_id) or not isinstance(attached, dict):
+                raise Refused("docker_network_inventory_invalid")
+            try:
+                container = container_document(container_id)
+            except (OSError, subprocess.SubprocessError, ValueError, TypeError, Refused) as exc:
+                raise Refused("docker_network_inventory_unavailable") from exc
+            if attached.get("Name") != CONTAINER or not is_managed_sample(container):
+                raise Refused("compose_network_attachment_requires_review")
+
+
+def inspect_sample(engine_ready):
+    if not engine_ready:
+        return {"state": "unknown", "health": None, "cpu_percent": None,
+                "memory_used_bytes": None, "memory_limit_bytes": None}
+    try:
+        container = container_document(CONTAINER)
+        state = container["State"]["Status"]
+        health = (container.get("State", {}).get("Health") or {}).get("Status", "")
+    except (OSError, subprocess.SubprocessError, Refused, ValueError, KeyError, TypeError):
+        return {"state": "not_created", "health": None, "cpu_percent": None,
+                "memory_used_bytes": None, "memory_limit_bytes": None}
+    if not is_managed_sample(container):
+        return {"state": "review_required", "health": None, "cpu_percent": None,
+                "memory_used_bytes": None, "memory_limit_bytes": None}
+    result = {"state": state if state in ("created", "running", "paused", "restarting", "removing", "exited", "dead") else "unknown",
+              "health": health if health in ("starting", "healthy", "unhealthy") else None,
+              "cpu_percent": None, "memory_used_bytes": None, "memory_limit_bytes": None}
+    if result["state"] != "running":
+        return result
+    try:
+        line = run_docker(["stats", "--no-stream", "--format",
+                           "{{.CPUPerc}}|{{.MemUsage}}", CONTAINER], timeout=6)
+        cpu, memory = (line.split("|", 1) + [""])[:2]
+        match = re.fullmatch(r"\s*(\d+(?:\.\d+)?)%\s*", cpu)
+        if match:
+            result["cpu_percent"] = float(match.group(1))
+        match = re.fullmatch(r"\s*([\d.]+\s*(?:B|kB|KB|KiB|MB|MiB|GB|GiB))\s*/\s*([\d.]+\s*(?:B|kB|KB|KiB|MB|MiB|GB|GiB))\s*", memory)
+        if match:
+            result["memory_used_bytes"] = parse_size(match.group(1))
+            result["memory_limit_bytes"] = parse_size(match.group(2))
+    except (OSError, subprocess.SubprocessError, Refused, ValueError):
+        pass
+    return result
+
+
+def parse_size(value):
+    match = re.fullmatch(r"([\d.]+)\s*(B|kB|KB|KiB|MB|MiB|GB|GiB)", value.strip())
+    if not match:
+        raise ValueError("unsupported Docker stats unit")
+    amount = float(match.group(1))
+    unit = match.group(2)
+    scale = {"B": 1, "kB": 1000, "KB": 1000, "KiB": 1024,
+             "MB": 1000000, "MiB": 1048576, "GB": 1000000000,
+             "GiB": 1073741824}[unit]
+    return int(amount * scale)
+
+
+def status():
+    os_info = os_status()
+    cli = docker_cli_version()
+    service = service_state("docker.service")
+    installed = cli is not None or service["load"] != "not-found"
+    install_available = (os_info["supported_for_install"] and cli is None and
+                         service["load"] == "not-found" and
+                         not Path("/run/docker.sock").exists() and
+                         not Path("/var/run/docker.sock").exists())
+    compose = compose_version() if cli is not None else None
+    server = docker_info_version() if cli is not None and service["active"] == "active" else None
+    engine_ready = server is not None
+    configured = sample_configuration_state()
+    sample = inspect_sample(engine_ready)
+    sample["configured"] = configured
+    sample["persistent_data_bytes"] = data_size()
+    if not configured and sample["state"] not in ("not_created", "unknown"):
+        sample["state"] = "review_required"
+    return {
+        "available": True,
+        "supported_for_install": os_info["supported_for_install"],
+        "install_available": install_available,
+        "distribution": os_info["distribution"],
+        "engine": {"installed": installed, "cli_version": cli,
+                   "server_version": server, "service": service},
+        "compose": {"available": compose is not None, "version": compose},
+        "sample": sample,
+        "published_address": PUBLISHED,
+        "persistent_data_path": DATA_PATH,
+        "data_simulated": False,
+        "docker_socket_accessible_to_web_process": False,
+        "docker_group_membership_added": False,
+        "note": "Sample is fixed to the server loopback address; its host data remains when the container is removed.",
+    }
+
+
+def require_confirmation(action, confirm):
+    if confirm != CONFIRMATIONS[action]:
+        raise Refused("confirmation_required")
+
+
+def require_engine():
+    state = service_state("docker.service")
+    if not Path(DOCKER).is_file() or state["load"] == "not-found":
+        raise Refused("docker_engine_not_installed")
+    if state["active"] != "active" or docker_info_version() is None:
+        raise Refused("docker_engine_not_running")
+    if compose_version() is None:
+        raise Refused("docker_compose_v2_unavailable")
+
+
+def install_engine():
+    if not os_status()["supported_for_install"]:
+        raise Refused("docker_install_supported_on_debian_13_only")
+    state = service_state("docker.service")
+    if (Path(DOCKER).exists() or state["load"] != "not-found" or
+            Path("/run/docker.sock").exists() or Path("/var/run/docker.sock").exists()):
+        raise Refused("existing_docker_install_requires_review")
+    env = {**ENV, "DEBIAN_FRONTEND": "noninteractive"}
+    run([APT, "update"], timeout=600, capture=False, env=env)
+    run([APT, "-s", "--no-remove", "--no-install-recommends", "install",
+         "docker.io", "docker-compose"], timeout=300, capture=False, env=env)
+    run([APT, "-y", "--no-remove", "--no-install-recommends", "install",
+         "docker.io", "docker-compose"], timeout=1800, capture=False, env=env)
+    run([SYSTEMCTL, "enable", "--now", "docker.service"], timeout=120, capture=False)
+    require_engine()
+
+
+def prepare_sample():
+    owned_directory(BASE, create=True)
+    owned_directory(PROJECT, create=True)
+    owned_directory(DATA, create=True)
+    create_fixed_file(COMPOSE, COMPOSE_CONTENT)
+    create_fixed_file(NGINX, NGINX_CONTENT)
+    create_fixed_file(DATA / "index.html", INDEX_CONTENT)
+
+
+def perform(action, confirm):
+    require_confirmation(action, confirm)
+    if action == "install":
+        install_engine()
+        return
+    if action == "engine-start":
+        if service_state("docker.service")["load"] == "not-found":
+            raise Refused("docker_engine_not_installed")
+        run([SYSTEMCTL, "start", "docker.service"], timeout=120, capture=False)
+        if service_state("docker.service")["active"] != "active":
+            raise Refused("docker_engine_not_running")
+        return
+    require_engine()
+    if action in ("sample-up", "sample-update"):
+        ensure_project_safe()
+        prepare_sample()
+        ensure_project_safe()
+        if action == "sample-update":
+            run_compose(["pull", "web"], timeout=1800)
+        run_compose(["up", "--detach"], timeout=600)
+        return
+    if not sample_configuration_state():
+        raise Refused("sample_configuration_requires_review")
+    ensure_project_safe()
+    if action == "sample-restart":
+        run_compose(["restart", "web"], timeout=180)
+    elif action == "sample-stop":
+        run_compose(["stop", "web"], timeout=180)
+    elif action == "sample-remove":
+        # Remove only this service. Preserve the bind-mounted data and network.
+        run_compose(["rm", "--stop", "--force", "web"], timeout=180)
+
+
+def main(argv):
+    if os.geteuid() != 0:
+        raise Refused("root_only")
+    if argv == ["status", "--json"]:
+        print(json.dumps(status(), separators=(",", ":")))
+        return 0
+    if len(argv) != 2 or argv[0] not in CONFIRMATIONS:
+        raise Refused("invalid_action")
+    perform(argv[0], argv[1])
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main(sys.argv[1:]))
+    except Refused as exc:
+        print(str(exc), file=sys.stderr)
+        raise SystemExit(2)
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError):
+        print("docker_operation_failed", file=sys.stderr)
+        raise SystemExit(2)

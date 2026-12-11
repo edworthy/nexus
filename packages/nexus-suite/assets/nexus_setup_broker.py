@@ -34,7 +34,19 @@ ACTIONS = {"hostname": {"name"}, "network-review": {"interface", "mode"},
            "wol-enable": {"interface"}, "wol-disable": {"interface"},
            "hardware-profile": {"value"}, "hardware-governor": {"value"}, "smart-install": set(),
            "smart-enable": set(), "smart-disable": set(), "cloudflare-hostname": {"hostname", "access_confirmed"},
+           "docker-install": set(), "docker-engine-start": set(), "docker-sample-up": set(),
+           "docker-sample-update": set(), "docker-sample-restart": set(), "docker-sample-stop": set(),
+           "docker-sample-remove": set(),
            "cloudflare-disable": set(), "finish": set()}
+ACTION_CONFIRMATIONS = {
+    "docker-install": "INSTALL AND ENABLE DOCKER ENGINE",
+    "docker-engine-start": "START DOCKER ENGINE",
+    "docker-sample-up": "CREATE OR START NEXUS SAMPLE",
+    "docker-sample-update": "UPDATE NEXUS SAMPLE IMAGE",
+    "docker-sample-restart": "RESTART NEXUS SAMPLE",
+    "docker-sample-stop": "STOP NEXUS SAMPLE",
+    "docker-sample-remove": "REMOVE NEXUS SAMPLE CONTAINER",
+}
 SMART = "nexus-disk-probe.timer"
 
 
@@ -221,6 +233,28 @@ def observe_cloudflare():
             "access_verified": False, "connector": system_state("cloudflared.service")}
 
 
+def observe_containers():
+    try:
+        result = json.loads(command("/usr/bin/nexus-containers", "status", "--json", timeout=25))
+        if (not isinstance(result, dict) or result.get("available") is not True or
+                result.get("docker_socket_accessible_to_web_process") is not False or
+                result.get("docker_group_membership_added") is not False):
+            raise Refused("invalid_container_status")
+        return result
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return {"available": False, "supported_for_install": False, "install_available": False,
+                "distribution": None, "engine": {"installed": False, "cli_version": None,
+                "server_version": None, "service": {"load": "unknown", "active": "unknown", "enabled": "unknown"}},
+                "compose": {"available": False, "version": None},
+                "sample": {"configured": False, "state": "unknown", "health": None,
+                "cpu_percent": None, "memory_used_bytes": None, "memory_limit_bytes": None,
+                "persistent_data_bytes": None},
+                "published_address": None, "persistent_data_path": None,
+                "data_simulated": False, "docker_socket_accessible_to_web_process": False,
+                "docker_group_membership_added": False,
+                "note": "Docker status adapter is unavailable; no container state is inferred."}
+
+
 def validate_request(raw):
     if not isinstance(raw, dict) or set(raw) != {"action", "arguments", "confirm"}:
         raise Refused("invalid_request")
@@ -229,7 +263,8 @@ def validate_request(raw):
         raise Refused("invalid_request")
     if action in ("status", "hardware-status", "service-status") and args == {} and confirm == "":
         return action, args
-    if action not in ACTIONS or set(args) != ACTIONS[action] or confirm != action.upper():
+    expected_confirmation = ACTION_CONFIRMATIONS.get(action, action.upper())
+    if action not in ACTIONS or set(args) != ACTIONS[action] or confirm != expected_confirmation:
         raise Refused("invalid_action_or_confirmation")
     if action == "hostname" and (not isinstance(args["name"], str) or not HOST.fullmatch(args["name"])):
         raise Refused("invalid_hostname")
@@ -386,6 +421,20 @@ def perform(action, args):
         mutate("/usr/bin/systemctl", "stop", "nexus-disk-probe.service")
         if system_state(SMART)["active"] != "inactive":
             raise Refused("smart_timer_not_verified")
+    elif action in ACTION_CONFIRMATIONS:
+        operation = {
+            "docker-install": "install",
+            "docker-engine-start": "engine-start",
+            "docker-sample-up": "sample-up",
+            "docker-sample-update": "sample-update",
+            "docker-sample-restart": "sample-restart",
+            "docker-sample-stop": "sample-stop",
+            "docker-sample-remove": "sample-remove",
+        }[action]
+        timeout = (3000 if action == "docker-install" else
+                   2700 if action == "docker-sample-update" else
+                   720 if action == "docker-sample-up" else 240)
+        mutate("/usr/bin/nexus-containers", operation, ACTION_CONFIRMATIONS[action], timeout=timeout)
     elif action == "cloudflare-hostname":
         previous = read_cloudflare_config()
         data = {"hostname": args["hostname"], "access_required": True}
@@ -448,6 +497,7 @@ class Controller:
                 "smart": {"tools_installed": Path("/usr/sbin/smartctl").is_file(),
                           "timer": system_state(SMART)},
                 "cloudflare": observe_cloudflare(),
+                "applications": observe_containers(),
                 "storage_approved": False, "client_login_verified": False}
 
     def submit(self, action, args):

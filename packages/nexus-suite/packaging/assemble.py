@@ -366,6 +366,8 @@ def assemble(components: Path, staging: Path, repo: Path, versions: dict[str, st
         (assets / "assets/nexus-storage-format").read_bytes(), 0o755)
     put(staging, "usr/bin/nexus-storage-pool",
         (assets / "assets/nexus-storage-pool").read_bytes(), 0o755)
+    put(staging, "usr/bin/nexus-containers",
+        (assets / "assets/nexus-containers").read_bytes(), 0o755)
     put(staging, "usr/share/doc/nexus-suite/README.Debian",
         (assets / "README.Debian").read_bytes())
     put(staging, "usr/share/doc/nexus-suite/component-versions.json",

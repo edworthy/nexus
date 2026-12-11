@@ -202,9 +202,16 @@ export type RedactedDiagnostics = { format: 'nexus-redacted-support-bundle-v1'; 
   contains_network_identifiers: false; telemetry: HostTelemetry; generated_at: string };
 
 
-export type SetupAction = 'hostname'|'network-review'|'backup-review'|'rdp-install'|'rdp-enable'|'rdp-disable'|'gnome-rdp-install'|'gnome-rdp-prepare'|'gnome-rdp-enable'|'gnome-rdp-disable'|'power-always-on'|'power-allow-os-sleep'|'wol-enable'|'wol-disable'|'hardware-profile'|'hardware-governor'|'smart-install'|'smart-enable'|'smart-disable'|'cloudflare-hostname'|'cloudflare-disable'|'finish';
+export type SetupAction = 'hostname'|'network-review'|'backup-review'|'rdp-install'|'rdp-enable'|'rdp-disable'|'gnome-rdp-install'|'gnome-rdp-prepare'|'gnome-rdp-enable'|'gnome-rdp-disable'|'power-always-on'|'power-allow-os-sleep'|'wol-enable'|'wol-disable'|'hardware-profile'|'hardware-governor'|'smart-install'|'smart-enable'|'smart-disable'|'docker-install'|'docker-engine-start'|'docker-sample-up'|'docker-sample-update'|'docker-sample-restart'|'docker-sample-stop'|'docker-sample-remove'|'cloudflare-hostname'|'cloudflare-disable'|'finish';
 export type SetupJob = {action:SetupAction;state:'running'|'completed'|'failed'|'interrupted';started:number;message:string};
 export type UnitState = {load:string;active:string;enabled:string};
+export type ApplicationsStatus = {available:boolean; supported_for_install:boolean; install_available:boolean; distribution:string|null;
+  engine:{installed:boolean;cli_version:string|null;server_version:string|null;service:UnitState};
+  compose:{available:boolean;version:string|null};
+  sample:{configured:boolean;state:string;health:string|null;cpu_percent:number|null;
+    memory_used_bytes:number|null;memory_limit_bytes:number|null;persistent_data_bytes:number|null};
+  published_address:string|null;persistent_data_path:string|null;data_simulated:false;
+  docker_socket_accessible_to_web_process:false;docker_group_membership_added:false;note:string};
 export type CloudflareTunnelStatus = {state:'not_configured'|'hostname_enabled'|'review_required';hostname:string|null;access_required:boolean;access_operator_confirmed:boolean;access_verified:false;connector:UnitState};
 export type HealthCertificate = {state:string;not_before:number|null;not_after:number|null;days_remaining:number|null;fingerprint:string|null};
 export type SystemHealth = {core?:{ready:boolean;unit:UnitState & {result?:string|null;exit_status?:string|null};api:{state:string;schema_version:number|null}};clock:{epoch:number;plausible:boolean;synchronized:boolean|null;ntp_active:boolean|null;ntp_available:boolean|null;rtc:string|null;timezone:string|null};units:Record<string,UnitState>;lan:{address:string;network:string;interface:string}|null;lan_state:string;port:number|null;hostnames:string[];certificates:Record<string,HealthCertificate>;listeners:string[]|null;rdp_pin_matches:boolean;client_login_verified:false};
@@ -232,7 +239,7 @@ export type SetupStatus = {ok:true;hostname:string;
   network:{available:boolean;interfaces:{name:string;state:string;addresses:string[];default_gateway:string|null}[]};
   rdp:{state:'busy'|'unmanaged'|'not_installed'|'disabled'|'active_loopback'|'active_lan'|'review_required';managed:boolean;unit:UnitState;listeners:string[];client_login_verified:false;certificate_fingerprint?:string;lan_address?:string|null;lan_subnet?:string|null};
   gnome_rdp?:{gnome:boolean;installed?:boolean;nft_available?:boolean;managed?:boolean;prepared?:boolean;guard_verified?:boolean;state:string;unit?:string;port?:number|null;credentials_configured?:boolean;certificate_fingerprint?:string|null;lan_address?:string|null;lan_subnet?:string|null;client_login_verified:false};
-  health?:SystemHealth|null;
+  health?:SystemHealth|null; applications:ApplicationsStatus;
   power?:PowerStatus|null;
   smart:{tools_installed:boolean;timer:UnitState};cloudflare:CloudflareTunnelStatus;storage_approved:false;client_login_verified:false};
 
@@ -270,8 +277,8 @@ export const api = {
   me: () => request<Me>('auth/me'),
   setupStatus: () => request<SetupStatus>('admin/setup/status'),
   hardwareStatus: () => request<{ok:true;hardware:HardwareReport}>('admin/hardware/status'),
-  setupAction: (csrf:string, action:SetupAction, args:Record<string,string|number>, current_password:string) =>
-    request<{ok:true;job:SetupJob}>('admin/setup/action','POST',{action,arguments:args,confirm:action.toUpperCase(),current_password},csrf),
+  setupAction: (csrf:string, action:SetupAction, args:Record<string,string|number>, current_password:string, confirmation=action.toUpperCase()) =>
+    request<{ok:true;job:SetupJob}>('admin/setup/action','POST',{action,arguments:args,confirm:confirmation,current_password},csrf),
   enroll: (username: string, password: string, bootstrap: string) => request<{ status: string }>('auth/enroll', 'POST', { username, password, bootstrap }),
   login: (username: string, password: string) => request<{ status: string }>('auth/login', 'POST', { username, password }),
   logout: (csrf: string) => request<{ status: string }>('auth/logout', 'POST', {}, csrf),
