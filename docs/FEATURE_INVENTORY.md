@@ -159,8 +159,8 @@
 | F084 | Optional Docker Engine + Compose module | B032 | Optional | Implemented / unverified in alpha3-67: owner-mediated Debian 13 install and one constrained Compose sample; VM lifecycle acceptance pending |
 | F085 | Curated Jellyfin/Home Assistant/Immich/Nextcloud catalogue | B033 | Optional | Simulated prototype |
 | F086 | Application persistence, updates, logs and isolation | B033 | Optional | Planned |
-| F087 | KVM/QEMU/libvirt VM inventory and lifecycle | B034 | Optional | Alpha3-74 adds read-only QEMU/libvirt/KVM host prerequisite detection; guest inventory and lifecycle remain planned |
-| F088 | Windows/Linux VM create/start/stop/console | B034 | Optional | Planned |
+| F087 | KVM/QEMU/libvirt VM inventory and lifecycle | B034 | Optional | Alpha3-75 adds owner-mediated Debian 13 amd64 host setup, read-only system guest inventory, start and graceful shutdown; real lifecycle acceptance remains open |
+| F088 | Windows/Linux VM create/start/stop/console | B034 | Optional | Partial in alpha3-75: start or gracefully shut down existing system libvirt guests; guest creation, resource configuration and private console remain planned |
 | F089 | VM snapshots, restore and backup workflow | B035 | Optional | Planned |
 | F090 | Safe VNC/SPICE access and guest resource constraints | B034,B035 | Optional | Planned |
 

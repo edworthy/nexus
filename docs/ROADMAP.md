@@ -86,10 +86,11 @@ connection state and opens backup setup or a user-configured HTTPS console
 for authenticated backup/restore access. Login autostart is opt-in. Starting
 backup jobs or restoring files directly from the icon is **not yet enabled**.
 
-The roadmap has since advanced to Suite alpha3-74. The Components page
+The roadmap has since advanced to Suite alpha3-75. The Components page
 summarises live installed/running/setup state for the core, backup, application,
-virtualisation and SMB services; QEMU/libvirt guest management and general
-package updates remain future work. The Linux Client now has
+virtualisation and SMB services. Alpha3-75 adds an initial VM host setup and
+existing system guest inventory/start/graceful-shutdown workflow; guest creation,
+private console and general package updates remain future work. The Linux Client now has
 a guided install path and one-use, certificate-pinned setup codes for VPN or
 routed-subnet enrollment, with local administrator approval before changing
 client settings. Alpha3-73 adds pinned server updates with checksum/package
@@ -379,7 +380,7 @@ Keep the secure install, package, Core, authentication and console foundation (B
 | Recovery | B017: prove one Windows image restore from USB on a blank UEFI/GPT test disk as soon as B013 passes. | B018–B021: network boot, Linux rescue, Windows PXE evaluation and recorded restore rehearsals. |
 | Drive Extender | B022: safely import or format a selected disk as ext4/XFS. B023: configure independent volumes or a validated mergerfs file-level pool; evaluate ZFS profiles behind separate gates. | B024–B031: evacuation, balancing, full share permissions, verified duplication, repair and parity options. |
 | Applications | B032: alpha3-67 implements owner-mediated optional Docker/Compose setup and one sample with persistent data; Debian 13 disposable-VM lifecycle acceptance remains open. Alpha3-68 adds OwnTone service management; alpha3-69 adds one read-only music folder and live index status; alpha3-70 adds private-IPv4-only opt-in DAAP/Bonjour with separate generated passwords; alpha3-71 adds guarded owner start/stop for a locally provisioned SMB share. | B033: reviewed catalogue, multiple apps, upgrades, rollback and data restore; Music Server Alpha3-59–60 continues with Nexus web player and output acceptance gates. DAAP/SMB client and discovery acceptance is still open. |
-| Virtualisation | B034: create, start and stop one Linux guest with a private console, after B031. | B035: snapshots, backup and tested VM recovery. |
+| Virtualisation | Alpha3-75 implements the first B034 slice: clean Debian 13 amd64 host setup and owner-confirmed management of existing system guests. Next: create one Linux guest, configure storage/network/resources and add a private console after B031. | B035: snapshots, backup and tested VM recovery. |
 | Connected operations | Start with one truthful local alert for an observed failure after B008, B016 and B029. | B036–B039: gateway flows, broader alert rules/UPS, offsite recovery and opt-in VPN management. |
 | Stable release | No partial stable claim. | B040–B041: signed updates, migration/release hardening and the complete cross-platform acceptance matrix. |
 

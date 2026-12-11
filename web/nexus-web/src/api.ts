@@ -118,13 +118,16 @@ export type UrBackupStatus = {
 };
 export type VirtualisationStatus = {
   available:boolean;source:'local_dpkg_systemd_read_only';scope:'qemu_libvirt_host_only';data_simulated:false;
-  packages:Record<'qemu-system-x86'|'qemu-utils'|'libvirt-daemon-system'|'libvirt-clients',
+  packages:Record<'qemu-system-x86'|'qemu-utils'|'libvirt-daemon-system'|'libvirt-clients'|'virt-install',
     {status:'installed'|'not_installed'|'unavailable';version:string|null}>;
   qemu:{status:'installed'|'partial'|'not_installed'|'unavailable';version:string|null;binary_present:boolean};
   libvirt:{status:'installed'|'partial'|'not_installed'|'unavailable';version:string|null;virsh_present:boolean;
     service_state:'active'|'inactive'|'failed'|'not_installed'|'unavailable';service_unit:string|null};
   kvm_device:'present'|'not_present'|'unavailable';architecture:string|null;install_supported:boolean;
-  guest_management_available:false;guest_lifecycle_verified:false;
+  guest_management_available:boolean;
+  guests:{status:'available'|'partial'|'not_ready'|'unavailable';count:number|null;truncated:boolean;
+    items:Array<{uuid:string;name:string;state:'running'|'blocked'|'paused'|'shutdown'|'shut_off'|'crashed'|'suspended'|'shutting_down';vcpus:number|null;memory_mib:number|null}>};
+  guest_lifecycle_verified:false;
 };
 export type UrBackupLinuxEnrollment = {
   api_version:'v1'; source:'nexus_one_time_urbackup_enrollment'; token:string;
@@ -217,7 +220,7 @@ export type RedactedDiagnostics = { format: 'nexus-redacted-support-bundle-v1'; 
   contains_network_identifiers: false; telemetry: HostTelemetry; generated_at: string };
 
 
-export type SetupAction = 'hostname'|'network-review'|'backup-review'|'rdp-install'|'rdp-enable'|'rdp-disable'|'gnome-rdp-install'|'gnome-rdp-prepare'|'gnome-rdp-enable'|'gnome-rdp-disable'|'power-always-on'|'power-allow-os-sleep'|'wol-enable'|'wol-disable'|'hardware-profile'|'hardware-governor'|'smart-install'|'smart-enable'|'smart-disable'|'docker-install'|'docker-engine-start'|'docker-sample-up'|'docker-sample-update'|'docker-sample-restart'|'docker-sample-stop'|'docker-sample-remove'|'music-install'|'music-enable'|'music-disable'|'music-restart'|'music-library-set'|'music-rescan'|'music-sharing-enable'|'music-sharing-disable'|'smb-enable'|'smb-disable'|'cloudflare-hostname'|'cloudflare-disable'|'finish';
+export type SetupAction = 'hostname'|'network-review'|'backup-review'|'rdp-install'|'rdp-enable'|'rdp-disable'|'gnome-rdp-install'|'gnome-rdp-prepare'|'gnome-rdp-enable'|'gnome-rdp-disable'|'power-always-on'|'power-allow-os-sleep'|'wol-enable'|'wol-disable'|'hardware-profile'|'hardware-governor'|'smart-install'|'smart-enable'|'smart-disable'|'docker-install'|'docker-engine-start'|'docker-sample-up'|'docker-sample-update'|'docker-sample-restart'|'docker-sample-stop'|'docker-sample-remove'|'music-install'|'music-enable'|'music-disable'|'music-restart'|'music-library-set'|'music-rescan'|'music-sharing-enable'|'music-sharing-disable'|'vm-host-install'|'vm-host-enable'|'vm-start'|'vm-shutdown'|'smb-enable'|'smb-disable'|'cloudflare-hostname'|'cloudflare-disable'|'finish';
 export type SetupJob = {action:SetupAction;state:'running'|'completed'|'failed'|'interrupted';started:number;message:string};
 export type UnitState = {load:string;active:string;enabled:string};
 export type MusicServerStatus = {available:boolean;source:'nexus_owntone_adapter';data_simulated:false;scope:'optional_owntone_loopback_or_private_lan_daap';

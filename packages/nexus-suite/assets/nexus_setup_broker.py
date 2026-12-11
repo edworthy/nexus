@@ -25,6 +25,8 @@ HOST = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 USER = re.compile(r"[a-z_][a-z0-9_-]{0,31}\Z")
 IFACE = re.compile(r"[A-Za-z0-9_.:-]{1,15}\Z")
 CF_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
+VM_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\Z")
+VM_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+ -]{0,63}\Z")
 CF_CONFIG = Path("/etc/nexus-auth/cloudflare.json")
 ACTIONS = {"hostname": {"name"}, "network-review": {"interface", "mode"},
            "backup-review": {"mount", "minimum_gib"}, "rdp-install": set(),
@@ -40,6 +42,8 @@ ACTIONS = {"hostname": {"name"}, "network-review": {"interface", "mode"},
            "music-install": set(), "music-enable": set(), "music-disable": set(),
            "music-restart": set(), "music-library-set": {"path"}, "music-rescan": set(),
            "music-sharing-enable": {"address", "name"}, "music-sharing-disable": set(),
+           "vm-host-install": set(), "vm-host-enable": set(),
+           "vm-start": {"uuid"}, "vm-shutdown": {"uuid"},
            "smb-enable": set(), "smb-disable": set(),
            "cloudflare-disable": set(), "finish": set()}
 ACTION_CONFIRMATIONS = {
@@ -58,10 +62,17 @@ ACTION_CONFIRMATIONS = {
     "music-rescan": "RESCAN OWNTONE MUSIC LIBRARY",
     "music-sharing-enable": "ENABLE DAAP AND BONJOUR SHARING",
     "music-sharing-disable": "DISABLE DAAP AND BONJOUR SHARING",
+    "vm-host-install": "INSTALL QEMU AND LIBVIRT",
+    "vm-host-enable": "ENABLE LIBVIRT HOST",
+    "vm-start": "START VIRTUAL MACHINE",
+    "vm-shutdown": "SHUT DOWN VIRTUAL MACHINE GRACEFULLY",
     "smb-enable": "ENABLE NEXUS SMB ON PRIVATE LAN",
     "smb-disable": "DISABLE NEXUS SMB",
 }
 SMART = "nexus-disk-probe.timer"
+VM_HOST_PACKAGES = ("qemu-system-x86", "qemu-utils", "libvirt-daemon-system",
+                    "libvirt-clients", "virt-install")
+VM_SOCKET_UNITS = ("virtqemud.socket", "libvirtd.socket")
 
 
 class Refused(ValueError):
@@ -378,9 +389,69 @@ def observe_smb():
         return fallback
 
 
+def virsh(*arguments, timeout=5):
+    if not Path("/usr/bin/virsh").is_file() or len(arguments) > 4:
+        raise Refused("libvirt_client_unavailable")
+    result = subprocess.run(["/usr/bin/virsh", "-c", "qemu:///system", *arguments],
+                            env=ENV, stdin=subprocess.DEVNULL, capture_output=True,
+                            text=True, check=False, timeout=timeout)
+    if (result.returncode != 0 or len(result.stdout.encode()) > 8192 or
+            len(result.stderr.encode()) > 2048):
+        raise Refused("libvirt_observation_failed")
+    return result.stdout.strip()
+
+
+def observe_virtual_machine_guests(ready):
+    unavailable = {"status": "not_ready" if not ready else "unavailable",
+                   "count": None, "truncated": False, "items": []}
+    if not ready:
+        return unavailable
+    try:
+        raw = virsh("list", "--all", "--uuid", timeout=10)
+        rows = [line.strip().lower() for line in raw.splitlines() if line.strip()]
+        if len(rows) > 256 or any(not VM_UUID.fullmatch(item) for item in rows):
+            raise Refused("libvirt_inventory_invalid")
+        unique = list(dict.fromkeys(rows))
+        guests = []
+        partial = False
+        for identity in unique[:64]:
+            try:
+                name = virsh("domname", identity, timeout=3)
+                state_text = virsh("domstate", identity, timeout=3).lower()
+                if not VM_NAME.fullmatch(name):
+                    partial = True
+                    continue
+                states = {"running": "running", "blocked": "blocked", "paused": "paused",
+                          "shutdown": "shutdown", "shut off": "shut_off", "crashed": "crashed",
+                          "pmsuspended": "suspended", "in shutdown": "shutting_down"}
+                if state_text not in states:
+                    partial = True
+                    continue
+                details = virsh("dominfo", identity, timeout=3)
+                cpu_match = re.search(r"^CPU\(s\):\s+(\d{1,3})$", details, re.M)
+                memory_match = re.search(r"^Max memory:\s+(\d{1,10}) KiB$", details, re.M)
+                vcpus = int(cpu_match.group(1)) if cpu_match else None
+                memory_mib = int(memory_match.group(1)) // 1024 if memory_match else None
+                if vcpus is not None and not 1 <= vcpus <= 256:
+                    vcpus = None
+                    partial = True
+                if memory_mib is not None and not 1 <= memory_mib <= 1_048_576:
+                    memory_mib = None
+                    partial = True
+                guests.append({"uuid": identity, "name": name, "state": states[state_text],
+                               "vcpus": vcpus, "memory_mib": memory_mib})
+            except (OSError, ValueError, TypeError, subprocess.SubprocessError, Refused):
+                partial = True
+        return {"status": "partial" if partial else "available", "count": len(guests),
+                "truncated": len(unique) > len(guests) and len(unique) > 64,
+                "items": guests}
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError, Refused):
+        return unavailable
+
+
 def observe_virtualisation():
-    """Read-only inventory of the optional QEMU/libvirt host prerequisites."""
-    package_names = ("qemu-system-x86", "qemu-utils", "libvirt-daemon-system", "libvirt-clients")
+    """Read-only QEMU/libvirt prerequisite and system guest inventory."""
+    package_names = VM_HOST_PACKAGES
     version_pattern = re.compile(r"[0-9A-Za-z.+:~_-]{1,96}\Z")
 
     def package(name):
@@ -443,14 +514,21 @@ def observe_virtualisation():
         debian_release = Path("/etc/debian_version").read_text(encoding="ascii").strip()
     except (OSError, UnicodeError):
         debian_release = ""
-    install_supported = bool(re.match(r"13(?:\.|$)", debian_release) and architecture in ("amd64", "arm64"))
+    install_supported = bool(re.match(r"13(?:\.|$)", debian_release) and architecture == "amd64" and
+                             Path("/usr/bin/apt-get").is_file())
+    guests_ready = (packages["qemu-system-x86"]["status"] == "installed" and
+                    packages["qemu-utils"]["status"] == "installed" and
+                    packages["libvirt-daemon-system"]["status"] == "installed" and
+                    packages["libvirt-clients"]["status"] == "installed" and
+                    Path("/usr/bin/virsh").is_file() and service_state == "active")
+    guest_inventory = observe_virtual_machine_guests(guests_ready)
     return {
         "available": True,
         "source": "local_dpkg_systemd_read_only",
         "scope": "qemu_libvirt_host_only",
         "data_simulated": False,
         "packages": packages,
-        "qemu": {"status": packages["qemu-system-x86"]["status"],
+        "qemu": {"status": group_status(packages, ("qemu-system-x86", "qemu-utils")),
                  "version": qemu_version,
                  "binary_present": Path("/usr/bin/qemu-system-x86_64").is_file()},
         "libvirt": {"status": group_status(packages, ("libvirt-daemon-system", "libvirt-clients")),
@@ -461,7 +539,8 @@ def observe_virtualisation():
         "kvm_device": kvm_device,
         "architecture": architecture,
         "install_supported": install_supported,
-        "guest_management_available": False,
+        "guest_management_available": guests_ready and guest_inventory["status"] in ("available", "partial"),
+        "guests": guest_inventory,
         "guest_lifecycle_verified": False,
     }
 
@@ -479,6 +558,9 @@ def validate_request(raw):
         raise Refused("invalid_action_or_confirmation")
     if action == "hostname" and (not isinstance(args["name"], str) or not HOST.fullmatch(args["name"])):
         raise Refused("invalid_hostname")
+    if action in ("vm-start", "vm-shutdown") and (
+            not isinstance(args["uuid"], str) or not VM_UUID.fullmatch(args["uuid"])):
+        raise Refused("invalid_virtual_machine_identity")
     if action == "cloudflare-hostname" and (
             not valid_cloudflare_hostname(args["hostname"]) or args["access_confirmed"] != "true"):
         raise Refused("cloudflare_access_confirmation_required")
@@ -600,6 +682,64 @@ def smart_install():
         raise Refused("smart_install_not_verified")
 
 
+def enable_virtualisation_host():
+    for unit in VM_SOCKET_UNITS:
+        if system_state(unit)["load"] != "loaded":
+            continue
+        mutate("/usr/bin/systemctl", "enable", "--now", unit, timeout=45)
+        if system_state(unit)["active"] != "active":
+            raise Refused("libvirt_socket_not_verified")
+        return unit
+    raise Refused("libvirt_socket_unavailable")
+
+
+def virtual_machine_state(identity):
+    if not isinstance(identity, str) or not VM_UUID.fullmatch(identity):
+        raise Refused("invalid_virtual_machine_identity")
+    state_text = virsh("domstate", identity, timeout=3).lower()
+    states = {"running": "running", "blocked": "blocked", "paused": "paused",
+              "shutdown": "shutdown", "shut off": "shut_off", "crashed": "crashed",
+              "pmsuspended": "suspended", "in shutdown": "shutting_down"}
+    if state_text not in states:
+        raise Refused("virtual_machine_state_unavailable")
+    return states[state_text]
+
+
+def wait_for_virtual_machine_state(identity, expected, seconds=20):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        try:
+            if virtual_machine_state(identity) == expected:
+                return
+        except (OSError, ValueError, subprocess.SubprocessError, Refused):
+            pass
+        time.sleep(1)
+    raise Refused("virtual_machine_state_not_verified")
+
+
+def install_virtualisation_host():
+    observed = observe_virtualisation()
+    if observed["install_supported"] is not True:
+        raise Refused("virtualisation_install_requires_debian_13_amd64")
+    if (any(item["status"] != "not_installed" for item in observed["packages"].values()) or
+            observed["libvirt"]["service_state"] != "not_installed" or
+            observed["qemu"]["binary_present"] or observed["libvirt"]["virsh_present"]):
+        raise Refused("existing_virtualisation_install_requires_review")
+    env = {**ENV, "DEBIAN_FRONTEND": "noninteractive"}
+    mutate("/usr/bin/apt-get", "update", timeout=300, env=env)
+    apt_flags = ("--no-remove", "--no-upgrade", "--no-install-recommends")
+    mutate("/usr/bin/apt-get", "-s", *apt_flags, "install", *VM_HOST_PACKAGES,
+           timeout=120, env=env)
+    mutate("/usr/bin/apt-get", "-y", *apt_flags, "install", *VM_HOST_PACKAGES,
+           timeout=2400, env=env)
+    observed = observe_virtualisation()
+    if (any(item["status"] != "installed" for item in observed["packages"].values()) or
+            not observed["libvirt"]["virsh_present"]):
+        raise Refused("virtualisation_packages_not_verified")
+    enable_virtualisation_host()
+    return {}
+
+
 def perform(action, args):
     """Return only advisory progress fields. Host-changing commands are fixed."""
     if action == "hostname":
@@ -694,6 +834,32 @@ def perform(action, args):
         unit = system_state("nexus-smb.service")
         if unit["active"] != "inactive" or unit["enabled"] not in ("disabled", "masked"):
             raise Refused("smb_shutdown_not_verified")
+    elif action == "vm-host-install":
+        return install_virtualisation_host()
+    elif action == "vm-host-enable":
+        observed = observe_virtualisation()
+        if (observed["qemu"]["status"] != "installed" or
+                observed["libvirt"]["status"] != "installed" or
+                not observed["libvirt"]["virsh_present"]):
+            raise Refused("virtualisation_packages_not_ready")
+        enable_virtualisation_host()
+    elif action in ("vm-start", "vm-shutdown"):
+        observed = observe_virtualisation()
+        guests = observed["guests"]
+        guest = next((item for item in guests["items"] if item["uuid"] == args["uuid"]), None)
+        if guest is None or guests["status"] not in ("available", "partial"):
+            raise Refused("virtual_machine_not_in_current_inventory")
+        current = guest["state"]
+        if action == "vm-start":
+            if current not in ("shut_off", "crashed"):
+                raise Refused("virtual_machine_must_be_stopped_to_start")
+            virsh("start", args["uuid"], timeout=30)
+            wait_for_virtual_machine_state(args["uuid"], "running")
+        else:
+            if current != "running":
+                raise Refused("virtual_machine_must_be_running_to_shutdown")
+            virsh("shutdown", args["uuid"], timeout=30)
+            wait_for_virtual_machine_state(args["uuid"], "shut_off", seconds=45)
     elif action == "cloudflare-hostname":
         previous = read_cloudflare_config()
         data = {"hostname": args["hostname"], "access_required": True}

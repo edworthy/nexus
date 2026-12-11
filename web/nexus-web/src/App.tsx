@@ -39,7 +39,7 @@ const MODULE_COPY: Record<string, { title: string; summary: string; milestone: s
   storage: { title: 'Drive Extender & Guardian', summary: 'Mixed-capacity drive pooling and per-folder protection targets.', milestone: 'B022–B031', details: ['mergerfs drive pooling and balancing', 'Guardian 1×, 2× and 3× folder policies', 'Verified replicas and disk-loss simulations'] },
   network_flows: { title: 'Network insights', summary: 'Understand host traffic and optional whole-LAN network flows.', milestone: 'B009 / B036', details: ['Live interface RX/TX', 'Historic traffic and data retention', 'Optional gateway source and destinations'] },
   applications: { title: 'Component status', summary: 'Check installed and running Nexus services and optional server components.', milestone: 'B032–B034', details: ['Docker and OwnTone controls', 'UrBackup package and service status', 'QEMU, libvirt and KVM prerequisites'] },
-  virtualisation: { title: 'Virtual machines', summary: 'Manage optional Linux and Windows guests through KVM.', milestone: 'B034–B035', details: ['libvirt guest management', 'Protected local console', 'Verified VM backup and restore'] }
+  virtualisation: { title: 'Virtual machines', summary: 'Install the virtualisation host and manage existing libvirt guests.', milestone: 'B034', details: ['Create and configure guests', 'Protected browser console', 'Verified VM backup and restore'] }
 };
 
 function Icon({ name, size = 19 }: { name: IconName; size?: number }) {
@@ -477,15 +477,16 @@ function ApplicationsPage({owner,csrf,onNavigate}:{owner:boolean;csrf:string;onN
   const qemuState: string = !virtualisation?'Status unavailable':virtualisation.qemu.status==='installed'?
     `Installed · ${virtualisation.qemu.version??'version unavailable'}`:
     virtualisation.qemu.status==='partial'?'Partial install':virtualisation.qemu.status==='not_installed'?
-    'Not installed · setup planned':'Status unavailable';
-  const qemuTone:ComponentTone=qemuState.startsWith('Installed')?'good':qemuState==='Status unavailable'?'unknown':'planned';
+    (virtualisation.install_supported?'Not installed · setup available':'Not installed · manual setup'):'Status unavailable';
+  const qemuTone:ComponentTone=qemuState.startsWith('Installed')?'good':qemuState==='Status unavailable'?'unknown':
+    virtualisation?.qemu.status==='not_installed'&&virtualisation.install_supported?'attention':'planned';
   const libvirtState: string = !virtualisation?'Status unavailable':
     virtualisation.libvirt.service_state==='active'?'Running':
     virtualisation.libvirt.status==='installed'?`Installed · ${virtualisation.libvirt.service_state.replaceAll('_',' ')}`:
     virtualisation.libvirt.status==='partial'?'Partial install':
-    virtualisation.libvirt.status==='not_installed'?'Not installed · setup planned':'Status unavailable';
+    virtualisation.libvirt.status==='not_installed'?(virtualisation.install_supported?'Not installed · setup available':'Not installed · manual setup'):'Status unavailable';
   const libvirtTone:ComponentTone=libvirtState==='Running'?'good':libvirtState==='Status unavailable'?'unknown':
-    libvirtState.startsWith('Installed')?'attention':'planned';
+    libvirtState.startsWith('Installed')||virtualisation?.libvirt.status==='not_installed'&&virtualisation.install_supported?'attention':'planned';
   const smbState: string = app?.smb?.available!==true?'Status unavailable':app.smb.active===true?'Running':
     app.smb.active===false?'Installed · stopped':'Status unavailable';
   const smbTone:ComponentTone=smbState==='Running'?'good':smbState==='Installed · stopped'?'attention':'unknown';
@@ -550,7 +551,7 @@ function ApplicationsPage({owner,csrf,onNavigate}:{owner:boolean;csrf:string;onN
           detail={music?.package_version??(music?.install_available?'Install is available on this host':'Package version unavailable')}
           action="OwnTone controls" onAction={()=>jumpTo('owntone-component')} />
         <ComponentSummaryCard name="QEMU" state={qemuState} tone={qemuTone}
-          detail={virtualisation?.qemu.binary_present?'qemu-system-x86_64 detected':virtualisation?.install_supported?'Debian 13 install support · setup not available yet':'QEMU package check unavailable'}
+          detail={virtualisation?.qemu.binary_present?'qemu-system-x86_64 detected':virtualisation?.install_supported?'Debian 13 install is available':'QEMU package check unavailable'}
           action="Virtual machine setup" onAction={()=>onNavigate('virtualisation')} />
         <ComponentSummaryCard name="libvirt / KVM" state={libvirtState} tone={libvirtTone}
           detail={virtualisation?`KVM device ${virtualisation.kvm_device.replaceAll('_',' ')}${virtualisation.libvirt.service_unit?` · ${virtualisation.libvirt.service_unit}`:''}`:'Libvirt/KVM check unavailable'}
@@ -652,6 +653,130 @@ function ApplicationsPage({owner,csrf,onNavigate}:{owner:boolean;csrf:string;onN
     <Tile><div className="notice"><Icon name="lock"/><div><strong>Socket access stays private.</strong> Nexus does not expose Docker’s root-equivalent socket to the web process and does not add users to the Docker group. The sample binds only to server loopback at <code>127.0.0.1:8180</code>; network reachability is not assumed.</div></div></Tile>
   </div>;
 }
+type VirtualMachineAction = Extract<SetupAction, 'vm-host-install'|'vm-host-enable'|'vm-start'|'vm-shutdown'>;
+const VM_ACTIONS: Record<VirtualMachineAction,{label:string;confirmation:string;description:string}> = {
+  'vm-host-install': {label:'Install QEMU and libvirt',confirmation:'INSTALL QEMU AND LIBVIRT',description:'Install the fixed Debian 13 QEMU/libvirt package set. Nexus simulates the APT transaction first and refuses package removals or upgrades. APT downloads packages from your configured repositories.'},
+  'vm-host-enable': {label:'Enable libvirt host',confirmation:'ENABLE LIBVIRT HOST',description:'Enable and start the detected libvirt socket so system guests can be managed after reboot.'},
+  'vm-start': {label:'Start virtual machine',confirmation:'START VIRTUAL MACHINE',description:'Start this existing libvirt guest. Nexus will confirm that libvirt reports it running.'},
+  'vm-shutdown': {label:'Shut down gracefully',confirmation:'SHUT DOWN VIRTUAL MACHINE GRACEFULLY',description:'Send this guest a normal ACPI shutdown request and wait for it to stop. This does not force power off; save work in the guest first.'}
+};
+function VirtualMachinesPage({owner,csrf}:{owner:boolean;csrf:string}) {
+  const [virtualisation,setVirtualisation]=useState<VirtualisationStatus|null>(null);
+  const [checkedAt,setCheckedAt]=useState<Date|null>(null);
+  const [refreshing,setRefreshing]=useState(false);
+  const [error,setError]=useState<string|null>(null);
+  const [notice,setNotice]=useState<string|null>(null);
+  const [job,setJob]=useState<SetupJob|null>(null);
+  const [pending,setPending]=useState<{action:VirtualMachineAction;guest?:VirtualisationStatus['guests']['items'][number]}|null>(null);
+  const [phrase,setPhrase]=useState('');
+  const [password,setPassword]=useState('');
+  const [saving,setSaving]=useState(false);
+  const load=useCallback(async()=>{
+    if(!owner)return;
+    setRefreshing(true);
+    try{
+      const next=await api.setupStatus();
+      const observed=next.virtualisation;
+      if(next.ok===true&&observed?.source==='local_dpkg_systemd_read_only'&&
+         observed.scope==='qemu_libvirt_host_only'&&observed.data_simulated===false){
+        setVirtualisation(observed);setError(null);
+      }else{setVirtualisation(null);setError('Virtual machine status is unavailable. No host or guest state is being inferred.');}
+      setJob(next.progress?.job??null);setCheckedAt(new Date());
+    }catch(e){
+      setVirtualisation(null);
+      setError(e instanceof ApiError?`Virtual machine status unavailable (${e.code}).`:'Virtual machine status unavailable.');
+      setCheckedAt(new Date());
+    }finally{setRefreshing(false);}
+  },[owner]);
+  useEffect(()=>{void load();},[load]);
+  useEffect(()=>{
+    if(job?.state!=='running')return;
+    const jobAction=job.action;
+    const timer=window.setInterval(()=>{
+      void api.setupStatus().then(next=>{
+        const observed=next.virtualisation;
+        if(observed?.source==='local_dpkg_systemd_read_only'&&observed.scope==='qemu_libvirt_host_only'&&observed.data_simulated===false){
+          setVirtualisation(observed);setCheckedAt(new Date());
+        }
+        if(next.progress?.job)setJob(next.progress.job);
+        else if(jobAction)setJob(current=>current?.action===jobAction?null:current);
+      }).catch(()=>setError('The VM action is running, but its status could not be refreshed.'));
+    },1800);
+    return()=>window.clearInterval(timer);
+  },[job?.action,job?.state]);
+  const chooseAction=(action:VirtualMachineAction,guest?:VirtualisationStatus['guests']['items'][number])=>{
+    setPending({action,guest});setPhrase('');setPassword('');setNotice(null);setError(null);
+  };
+  const submitAction=async()=>{
+    if(!pending||phrase!==VM_ACTIONS[pending.action].confirmation||!password)return;
+    setSaving(true);setError(null);setNotice(null);
+    try{
+      const args:Record<string,string|number>=pending.guest?{uuid:pending.guest.uuid}:{};
+      const result=await api.setupAction(csrf,pending.action,args,password,VM_ACTIONS[pending.action].confirmation);
+      setJob(result.job);setPending(null);setPhrase('');setPassword('');
+      setNotice('Action accepted. Nexus is checking the host or guest state.');
+    }catch(e){setError(e instanceof ApiError?`Action could not be started (${e.code}).`:'Action could not be started.');}
+    finally{setSaving(false);}
+  };
+  if(!owner)return <div className="content-stack"><Tile className="module-hero"><span className="eyebrow">VIRTUAL MACHINES · OWNER ACCESS</span><h2>Virtual machines</h2><p>Only the server owner can inspect or manage the virtualisation host and its guests.</p><div className="notice"><Icon name="lock"/><div>Sign in with the Nexus owner account to view local QEMU and libvirt status.</div></div></Tile></div>;
+  const vm=virtualisation;
+  const packageValues=vm?Object.values(vm.packages):[];
+  const cleanInstall=Boolean(vm?.install_supported&&packageValues.length>0&&packageValues.every(item=>item.status==='not_installed')&&
+    vm.libvirt.service_state==='not_installed'&&!vm.qemu.binary_present&&!vm.libvirt.virsh_present);
+  const canEnable=Boolean(vm?.qemu.status==='installed'&&vm.libvirt.status==='installed'&&vm.libvirt.virsh_present&&vm.libvirt.service_state==='inactive');
+  const canManageGuests=Boolean(vm?.guest_management_available&&['available','partial'].includes(vm.guests.status));
+  const busy=job?.state==='running';
+  const hostText=!vm?'Not checked':!vm.install_supported&&!vm.qemu.binary_present&&!vm.libvirt.virsh_present?'Unsupported install host':
+    vm.libvirt.service_state==='active'?'Ready':vm.qemu.status==='partial'||vm.libvirt.status==='partial'?'Partial installation':
+    vm.qemu.status==='not_installed'&&vm.libvirt.status==='not_installed'?'Not installed':`Host ${vm.libvirt.service_state.replaceAll('_',' ')}`;
+  const tone:ComponentTone=hostText==='Ready'?'good':hostText==='Not installed'||hostText==='Unsupported install host'?'attention':hostText==='Not checked'?'unknown':'attention';
+  const actionInfo=pending?VM_ACTIONS[pending.action]:null;
+  return <div className="content-stack virtual-machines-page">
+    <Tile className="module-hero">
+      <div className="module-hero-top"><span className="eyebrow">VIRTUAL MACHINES · HOST &amp; GUESTS</span><button className="btn btn-light btn-small" type="button" onClick={()=>void load()} disabled={refreshing||busy}><Icon name="refresh" size={14}/>{refreshing?'Checking…':'Refresh status'}</button></div>
+      <h2>Virtual machines</h2><p>Check the QEMU and libvirt host, then manage existing virtual machines. Nexus reads the local package and service state; it does not invent guest entries.</p>
+      <small className="component-last-checked">{checkedAt?`Last checked ${timeLabel(checkedAt)}`:'Status has not been checked yet'}</small>
+      {error&&<ErrorMessage message={error}/>} {notice&&<div className="notice"><Icon name="check"/><div>{notice}</div></div>}
+    </Tile>
+    <Tile>
+      <div className="tile-title"><span><Icon name="server"/> Virtualisation host</span><span className={`component-state component-state-${tone}`}>{hostText}</span></div>
+      <div className="vm-host-grid">
+        <div className="vm-host-card"><small>QEMU</small><strong>{vm?.qemu.status==='installed'?`Installed · ${vm.qemu.version??'version unavailable'}`:vm?.qemu.status==='partial'?'Partial install':vm?.qemu.status==='not_installed'?'Not installed':'Status unavailable'}</strong><span>{vm?.qemu.binary_present?'System emulator detected':'qemu-system-x86_64 not detected'}</span></div>
+        <div className="vm-host-card"><small>libvirt</small><strong>{vm?.libvirt.status==='installed'?`${vm.libvirt.service_state==='active'?'Running':'Installed · '+vm.libvirt.service_state.replaceAll('_',' ')}`:vm?.libvirt.status==='partial'?'Partial install':vm?.libvirt.status==='not_installed'?'Not installed':'Status unavailable'}</strong><span>{vm?.libvirt.service_unit??(vm?.libvirt.virsh_present?'No active systemd unit detected':'virsh client not detected')}</span></div>
+        <div className="vm-host-card"><small>KVM acceleration</small><strong>{vm?.kvm_device==='present'?'Available':vm?.kvm_device==='not_present'?'Not detected':'Unknown'}</strong><span>{vm?.kvm_device==='present'?'/dev/kvm is present':vm?.kvm_device==='not_present'?'Guests may use slower software emulation':'Device check unavailable'}</span></div>
+        <div className="vm-host-card"><small>Host support</small><strong>{vm?.install_supported?'Debian 13 · amd64 setup available':vm?.architecture&&vm?.install_supported===false?`${vm.architecture} · manual setup`:'Not confirmed'}</strong><span>Installation is limited to a clean Debian 13 amd64 host.</span></div>
+      </div>
+      {vm?.install_supported&&vm.qemu.status==='not_installed'&&vm.libvirt.status==='not_installed'&&cleanInstall&&<div className="vm-host-action"><div><strong>Set up this host</strong><p className="small-muted">Install QEMU, libvirt, command-line tools and virt-install. Packages are not upgraded and APT removals are blocked.</p></div><button className="btn btn-primary" type="button" disabled={busy} onClick={()=>chooseAction('vm-host-install')}>Install QEMU and libvirt</button></div>}
+      {canEnable&&<div className="vm-host-action"><div><strong>Start guest management</strong><p className="small-muted">The packages are installed, but the libvirt host socket is stopped.</p></div><button className="btn btn-primary" type="button" disabled={busy} onClick={()=>chooseAction('vm-host-enable')}>Enable libvirt host</button></div>}
+      {vm&&(vm.qemu.status==='partial'||vm.libvirt.status==='partial'||(!cleanInstall&&vm.install_supported&&vm.qemu.status!=='installed'&&vm.qemu.status!=='not_installed'))&&<div className="notice"><Icon name="alert"/><div>An existing or partial virtualisation setup was found. Nexus has paused automatic installation to avoid replacing or mixing with it. Review the host packages and services manually.</div></div>}
+      {vm?.libvirt.service_state==='failed'&&<div className="notice"><Icon name="alert"/><div>The libvirt service is failed. Check the server’s system logs before trying to start guests.</div></div>}
+    </Tile>
+    <Tile>
+      <div className="tile-title"><span><Icon name="vm"/> Existing virtual machines</span><span className="tag">{vm?.guests.count===null||vm?.guests.count===undefined?'Not checked':`${vm.guests.count} shown`}</span></div>
+      {vm?.guests.status==='not_ready'&&<p className="small-muted">Guest inventory becomes available when the QEMU/libvirt host is installed and running.</p>}
+      {vm?.guests.status==='unavailable'&&<div className="notice"><Icon name="alert"/><div>libvirt did not return a readable system guest list. No guests or power controls are shown.</div></div>}
+      {canManageGuests&&vm&&vm.guests.items.length===0&&<div className="vm-empty"><Icon name="vm" size={24}/><strong>No virtual machines found</strong><p>There are no system libvirt guests to manage. Guest creation is the next VM setup step.</p></div>}
+      {canManageGuests&&vm&&vm.guests.items.length>0&&<div className="vm-guest-grid">{vm.guests.items.map(guest=>{
+        const guestTone:ComponentTone=guest.state==='running'?'good':guest.state==='shut_off'?'attention':'unknown';
+        return <section className="vm-guest-card" key={guest.uuid}>
+          <div className="vm-guest-heading"><div><strong>{guest.name}</strong><small>{guest.uuid}</small></div><span className={`component-state component-state-${guestTone}`}>{guest.state.replaceAll('_',' ')}</span></div>
+          <div className="vm-guest-meta"><span><small>vCPU</small><strong>{guest.vcpus??'—'}</strong></span><span><small>Memory</small><strong>{guest.memory_mib===null?'—':`${guest.memory_mib} MiB`}</strong></span></div>
+          {guest.state==='running'&&<button className="btn btn-light btn-small" type="button" disabled={busy} onClick={()=>chooseAction('vm-shutdown',guest)}>Shut down gracefully</button>}
+          {(guest.state==='shut_off'||guest.state==='crashed')&&<button className="btn btn-light btn-small" type="button" disabled={busy} onClick={()=>chooseAction('vm-start',guest)}>Start virtual machine</button>}
+        </section>;
+      })}</div>}
+      {vm?.guests.status==='partial'&&<p className="small-muted">Some guest details could not be read. Only individually observed guests are listed. {vm.guests.truncated?'The inventory is capped at 64 guests.':''}</p>}
+      {vm?.guests.status==='available'&&vm.guests.truncated&&<p className="small-muted">The inventory is capped at 64 guests.</p>}
+      <div className="notice"><Icon name="lock"/><div>Start and graceful shutdown require owner reauthentication and typed confirmation. Nexus never force-stops a guest. Guest creation, browser consoles, VM storage pools and backup/restore are not included yet.</div></div>
+    </Tile>
+    {actionInfo&&pending&&<Tile className="vm-confirm container-confirm"><div className="tile-title"><span><Icon name="shield"/> Confirm {actionInfo.label}</span><button type="button" className="text-action" onClick={()=>{setPending(null);setPhrase('');setPassword('');}}>Cancel</button></div>
+      <p className="small-muted">{actionInfo.description}</p>{pending.guest&&<p>Virtual machine: <strong>{pending.guest.name}</strong> · <code>{pending.guest.uuid}</code></p>}
+      <div className="field-form"><label htmlFor="vm-confirm-phrase">Type this phrase to continue: <strong>{actionInfo.confirmation}</strong></label><input id="vm-confirm-phrase" autoComplete="off" value={phrase} onChange={event=>setPhrase(event.target.value)}/><label htmlFor="vm-owner-password">Current owner password</label><input id="vm-owner-password" type="password" autoComplete="current-password" value={password} onChange={event=>setPassword(event.target.value)}/><button type="button" className={pending.action==='vm-shutdown'?'btn btn-danger':'btn btn-primary'} disabled={saving||busy||phrase!==actionInfo.confirmation||password.length===0} onClick={()=>void submitAction()}>{saving?'Submitting…':actionInfo.label}</button></div>
+    </Tile>}
+    {job&&<Tile className="setup-job"><div className="tile-title"><span><Icon name={job.state==='failed'?'alert':'clock'}/> Latest VM action</span><span className="tag">{job.state}</span></div><p>{job.message}</p></Tile>}
+  </div>;
+}
+
 function percentage(value: number | null | undefined, status: string): string {
   if (status === 'warming_up') return 'Sampling…';
   return status === 'available' && typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100
@@ -1548,7 +1673,7 @@ export default function App(){
     })}</nav></header>
     <div className="workspace"><div className="console-toolbar"><button className="btn btn-light btn-small" disabled={refreshing} onClick={()=>{void refresh();liveRefresh.current();buildRefresh.current();}}><Icon name="refresh" size={15}/><span>{refreshing?'Checking…':'Refresh'}</span></button><span><Icon name="lock" size={13}/> Nexus console</span></div>
       <main id="main-content" tabIndex={-1} className="main-content"><header className="topbar"><div className="topbar-text"><span className="eyebrow">NEXUS CONSOLE / {page==='overview'?'DASHBOARD':current.group}</span><h1>{current.name}</h1>{page==='overview'&&<p>Everything at home. All in one place.</p>}</div><span className="last-checked"><Icon name="clock" size={14}/> Last checked {timeLabel(checked)}</span></header>
-        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} disks={disks} diskError={disksError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError} owner={session.role==='owner'}/>:page==='shares'?<SharedFoldersPage smb={smbStatus} error={smbStatusError} targets={backupTargets} targetsError={backupTargetsError} onOpenStorage={()=>setPage('storage')} owner={session.role==='owner'} csrf={session.csrf}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='server-setup'?<ServerSetup me={session} targets={backupTargets} onDashboard={()=>setPage('overview')}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:page==='apps'?<ApplicationsPage owner={session.role==='owner'} csrf={session.csrf} onNavigate={setPage}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap} owner={session.role==='owner'} csrf={session.csrf}/></>}
+        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} disks={disks} diskError={disksError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError} owner={session.role==='owner'}/>:page==='shares'?<SharedFoldersPage smb={smbStatus} error={smbStatusError} targets={backupTargets} targetsError={backupTargetsError} onOpenStorage={()=>setPage('storage')} owner={session.role==='owner'} csrf={session.csrf}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='server-setup'?<ServerSetup me={session} targets={backupTargets} onDashboard={()=>setPage('overview')}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:page==='apps'?<ApplicationsPage owner={session.role==='owner'} csrf={session.csrf} onNavigate={setPage}/>:page==='virtualisation'?<VirtualMachinesPage owner={session.role==='owner'} csrf={session.csrf}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap} owner={session.role==='owner'} csrf={session.csrf}/></>}
       </main><footer className="footer"><span><Icon name="shield" size={15}/> Project Nexus · Local console · No sample data presented as live</span><span>Installed {buildLabel(installedBuild)} · Connection {checked?'checked':'unverified'}</span></footer>
     </div>
   </div>;

@@ -67,7 +67,7 @@ The first Windows USB recovery slice may start after B013's Windows backup and f
 | **B031** | 0.4 | Protected live-data volume alternative | B010,B025 | Failure and member-replacement drills pass; no silently mixing parity and Drive Extender guarantees. | [#14](https://github.com/edworthy/nexus/issues/14) |
 | **B032** | 0.5 | Docker/Compose service module | B005,B025 | Create/update/restart/remove sample containers without privileged web socket exposure or data loss. | [#9](https://github.com/edworthy/nexus/issues/9) |
 | **B033** | 0.5 | Reviewed applications catalogue | B032 | Each app install/update/rollback and persistent-data restore tested in VM. | [#9](https://github.com/edworthy/nexus/issues/9) |
-| **B034** | 0.6 | KVM/libvirt VM management | B005,B031 | Windows/Linux guests boot; console not publicly accessible, resource limits enforceable. | [#10](https://github.com/edworthy/nexus/issues/10) |
+| **B034** | 0.6 | KVM/libvirt VM management | B005,B031 | Windows/Linux guests boot; console not publicly accessible, resource limits enforceable. Alpha3-75 implements the initial host setup and existing-guest control slice; full gate remains open. | [#10](https://github.com/edworthy/nexus/issues/10) |
 | **B035** | 0.6 | VM snapshots, backup and recovery | B034,B016 | Restore stopped and supported live guest to fresh VM, boot successful with metadata intact. | [#10](https://github.com/edworthy/nexus/issues/10) |
 | **B036** | 0.7 | Optional whole-LAN traffic and web destinations | B009,B006 | Compare with known gateway flows; no invented URLs, duplicate interface counts or silent traffic capture. | [#11](https://github.com/edworthy/nexus/issues/11) |
 | **B037** | 0.7 | Notifications, UPS and operational alerts | B008,B016,B029 | Inject power/SMART/backup failures; alerts de-duplicate and correct shutdown path verified. | [#16](https://github.com/edworthy/nexus/issues/16) |
@@ -396,7 +396,7 @@ Optional, permission-aware Docker engine and curated apps; no Docker dependency 
 
 **Linux Client update slice (Alpha3-73):** the server download page displays its HTTPS origin and certificate fingerprint. The client can pin that origin, check the bundled checksum, compare package versions, download the DEB, verify its SHA-256 and package identity, and install it after local administrator approval. New enrollments store the trusted update origin. Existing clients need one manual install of Client 0.1.0-11 to gain the updater. Direct private HTTPS is required; Cloudflare Access is not supported for the pinned update request. The package checks do not replace live desktop, VPN, upgrade, backup or restore acceptance.
 
-**Component status slice (Alpha3-74):** the owner Components page checks Nexus Suite, UrBackup, Docker/Compose, OwnTone, QEMU, libvirt/KVM and SMB in one refreshable summary. It distinguishes running, installed/stopped, not installed/setup planned and unavailable states, and links to current setup/management sections. The QEMU/libvirt probe reads only dpkg, systemd, binaries, architecture and `/dev/kvm`; it does not create or manage guests. This release does not inspect package update candidates or upgrade host packages. A safe next update slice should show repository freshness and per-component candidate versions, preview package changes/removals, then require an owner-approved update one component at a time.
+**Component status slice (Alpha3-74):** the owner Components page checks Nexus Suite, UrBackup, Docker/Compose, OwnTone, QEMU, libvirt/KVM and SMB in one refreshable summary. It distinguishes running, installed/stopped, not installed/setup planned and unavailable states, and links to current setup/management sections. The QEMU/libvirt probe reads only dpkg, systemd, binaries, architecture and `/dev/kvm`. Alpha3-75 adds the first VM host setup and existing-guest lifecycle controls (see B034 below). Components still does not inspect package update candidates or upgrade host packages. A safe next update slice should show repository freshness and per-component candidate versions, preview package changes/removals, then require an owner-approved update one component at a time.
 
 ### 0.6 Virtualisation
 
@@ -404,9 +404,11 @@ Optional KVM/libvirt guest lifecycle and tested VM restore, without public VM co
 
 #### B034 — KVM/libvirt VM management
 
-**Depends on:** B005,B031 · **Tracking:** [#10](https://github.com/edworthy/nexus/issues/10) · **Status:** Planned
+**Depends on:** B005,B031 · **Tracking:** [#10](https://github.com/edworthy/nexus/issues/10) · **Status:** Partial implementation in Suite alpha3-75; host/guest acceptance and remaining create/console workflow are open
 
-**Deliver:** Optional KVM/QEMU/libvirt host check, VM create/start/stop, disk/network choices and guarded console.
+**Deliver:** Optional KVM/QEMU/libvirt host setup, VM inventory and create/start/shutdown, disk/network choices and guarded console. Alpha3-75 adds clean Debian 13 amd64 package setup and live inventory/control for existing system libvirt guests.
+
+**Alpha3-75 implementation boundary:** installation is offered only when all managed packages and libvirt services are absent on Debian 13 amd64; existing or partial setups require manual review. Inventory is limited to system `qemu:///system` guests, capped at 64. Owners can start stopped/crashed guests and request graceful shutdown of running guests after reauthentication and typed confirmation. No guest creation, resource or storage configuration, forced shutdown, browser console, VM backup/restore, or successful guest acceptance is claimed. See [Alpha3-75 VM status](ALPHA3_75_VIRTUAL_MACHINES.md).
 
 **Pass gate:** Windows/Linux guests boot; console not publicly accessible, resource limits enforceable.
 
