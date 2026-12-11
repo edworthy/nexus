@@ -13,10 +13,14 @@ When multiple interfaces are ambiguous the local operator selects the IP.
 No wildcard or public IP listener is configured. Normal package installation
 alone does not start the LAN management listener or RDP.
 
-Open the printed HTTPS URL from another device on the same subnet, or from a
-trusted routed/VPN network that can reach the selected server address:
+Open `http://SERVER-IP/` from another device on the same subnet, or from a
+trusted routed/VPN network that can reach the selected server address. It
+redirects to a private HTTPS landing page with the Linux Client download and a
+**Continue to the Nexus console** link. The HTTPS root URL opens the same page;
+`/console/` opens the console directly:
 
     https://SERVER-IP:8768/
+    https://SERVER-IP:8768/console/
 
 Verify the printed LAN certificate SHA-256 fingerprint independently before
 entering the private one-time setup code or password. The certificate is

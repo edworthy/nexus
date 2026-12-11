@@ -879,6 +879,58 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
             if not head:
                 self.wfile.write(data)
 
+        def serve_client_landing(self, *, head=False):
+            try:
+                version, _package, _checksum, _digest = client_download_payloads()
+                status = 200
+                download_actions = (
+                    f'<a class="primary" href="/downloads/nexus-linux-client.deb">'
+                    f'Download Linux Client (.deb) · {version}</a>'
+                    '<a class="checksum" href="/downloads/nexus-linux-client.deb.sha256">'
+                    'Download SHA-256 checksum</a>'
+                )
+            except (OSError, ValueError, UnicodeError):
+                status = 503
+                download_actions = '<p class="unavailable">The Linux Client download is unavailable.</p>'
+            page = (
+                '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+                '<meta name="viewport" content="width=device-width, initial-scale=1">'
+                '<title>Nexus Linux Client</title><style>'
+                ':root{color-scheme:dark;font-family:system-ui,sans-serif;background:#081827;color:#eaf4ff}'
+                '*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;'
+                'background:radial-gradient(ellipse at 20% 0,#17496c,#081827 65%)}'
+                'main{width:min(100%,680px);padding:32px;border:1px solid #42637c;border-radius:16px;'
+                'background:linear-gradient(145deg,#17354b,#10283b);box-shadow:0 24px 70px #0006}'
+                '.brand{font-size:12px;font-weight:800;letter-spacing:.14em;color:#94c8ee;text-transform:uppercase}'
+                'h1{font-size:clamp(26px,5vw,38px);margin:14px 0 8px}p{line-height:1.6;color:#bfd0de}'
+                '.actions{display:grid;gap:12px;margin:26px 0}.primary{display:block;padding:15px 18px;'
+                'border-radius:10px;text-align:center;text-decoration:none;font-weight:750;background:#2787c7;color:white}'
+                '.checksum{color:#a9d9fa;font-size:14px;text-align:center}hr{border:0;border-top:1px solid #38546a;margin:26px 0}'
+                '.console{display:inline-block;padding:11px 15px;border:1px solid #6e91aa;border-radius:9px;'
+                'color:#eaf4ff;text-decoration:none;font-weight:700}.unavailable{padding:12px;border-radius:8px;'
+                'background:#5a3924;color:#ffe0ae}small{display:block;margin-top:22px;color:#95aabd;line-height:1.5}'
+                '@media(max-width:520px){main{padding:23px}}</style></head><body><main>'
+                '<div class="brand">Nexus · Linux Client</div><h1>Protect this Linux computer</h1>'
+                '<p>Download the Nexus Linux Client to choose backup folders on this computer and connect it to your Nexus server.</p>'
+                '<div class="actions">' + download_actions + '</div><hr>'
+                '<p>Already set up the client, or ready to manage your server?</p>'
+                '<a class="console" href="/console/">Continue to the Nexus console</a>'
+                '<small>The download is available only from the approved private network. It does not install the client or start a backup.</small>'
+                '</main></body></html>'
+            ).encode('utf-8')
+            self.send_response(status)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(page)))
+            self.send_header('Cache-Control', 'private, no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('X-Frame-Options', 'DENY')
+            self.send_header('Referrer-Policy', 'no-referrer')
+            self.send_header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'")
+            self.send_header('Strict-Transport-Security', 'max-age=3600')
+            self.end_headers()
+            if not head:
+                self.wfile.write(page)
+
         def serve_console(self, path, *, head=False):
             """Serve ONLY the compiled, public login shell. All data remains API gated.
 
@@ -1381,7 +1433,14 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
                 return self.respond(400, {'error': 'invalid_route'}, head=head)
             # Drop query strings only on public browser navigation. Never accept
             # query parameters on APIs, state-changing requests or static assets.
-            if method in ('GET', 'HEAD') and (path in ('/', '/console') or
+            if method in ('GET', 'HEAD') and path == '/' and location.query:
+                self.send_response(303)
+                self.send_header('Location', '/download/')
+                self.send_header('Content-Length', '0')
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                return
+            if method in ('GET', 'HEAD') and (path == '/console' or
                     (path == '/console/' and location.query)):
                 self.send_response(303)
                 self.send_header('Location', '/console/')
@@ -1391,9 +1450,13 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
                 return
             if location.query:
                 return self.respond(400, {'error': 'invalid_route'}, head=head)
+            if method in ('GET', 'HEAD') and path in ('/', '/download', '/download/'):
+                return self.serve_client_landing(head=head)
             # Public static HTML/JS is a login shell; API state stays session-protected.
             if method in ('GET', 'HEAD') and path.startswith('/console/'):
                 return self.serve_console(path, head=head)
+            if method in ('GET', 'HEAD') and path in ('/downloads/nexus-linux-client.deb', '/downloads/nexus-linux-client.deb.sha256'):
+                return self.serve_linux_client_download(path, head=head)
             if method in ('GET', 'HEAD'):
                 if path == '/healthz':
                     return self.respond(200, {'status': 'alive'}, head=head)
@@ -1409,8 +1472,6 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=()):
                     return self.respond(401, {'error': 'authentication_required'}, head=head)
                 if path == '/api/v1/auth/me':
                     return self.respond(200, {'username': user['username'], 'role': user['role'], 'csrf': user['csrf'], 'expires': user['expires']}, head=head)
-                if path == '/downloads/nexus-linux-client.deb' or path == '/downloads/nexus-linux-client.deb.sha256':
-                    return self.serve_linux_client_download(path, head=head)
                 if path == '/api/v1/private/linux-client':
                     try:
                         client_version, _package, _checksum, client_sha256 = client_download_payloads()

@@ -10,26 +10,31 @@ spec.loader.exec_module(redirect)
 
 POLICY = {"address": "192.168.100.161", "network": "192.168.100.0/24", "interface": "wlp3s0"}
 TARGET = "https://192.168.100.161:8768/console/"
+DOWNLOAD_TARGET = "https://192.168.100.161:8768/download/"
 
 
 class RedirectTests(unittest.TestCase):
     def test_navigation_and_tracking_query(self):
-        for path in ("/", "/console", "/console/", "/?utm_source=chatgpt.com", "/console/?return=https://example.com"):
+        paths = {"/": DOWNLOAD_TARGET, "/?utm_source=chatgpt.com": DOWNLOAD_TARGET,
+                 "/download": DOWNLOAD_TARGET, "/download/": DOWNLOAD_TARGET,
+                 "/console": TARGET, "/console/": TARGET,
+                 "/console/?return=https://example.com": TARGET}
+        for path, expected in paths.items():
             for method in ("GET", "HEAD"):
                 with self.subTest(path=path, method=method):
-                    self.assertEqual(redirect.redirect_target(POLICY, 8768, POLICY["address"], path, method), TARGET)
+                    self.assertEqual(redirect.redirect_target(POLICY, 8768, POLICY["address"], path, method), expected)
 
     def test_wrong_host_is_never_reflected(self):
         for host in ("evil.example", "192.168.100.161:8768", "192.168.100.162", ""):
             self.assertIsNone(redirect.redirect_target(POLICY, 8768, host, "/", "GET"))
-        self.assertEqual(redirect.redirect_target(POLICY, 8768, POLICY["address"] + ":80", "/", "GET"), TARGET)
+        self.assertEqual(redirect.redirect_target(POLICY, 8768, POLICY["address"] + ":80", "/", "GET"), DOWNLOAD_TARGET)
 
     def test_hostname_and_local_redirect(self):
         names = ("nexus", "nexus.local")
         for host in ("nexus", "NEXUS", "nexus.local:80"):
             name = host.lower().split(":")[0]
             self.assertEqual(redirect.redirect_target(POLICY, 8768, host, "/?utm_source=chatgpt.com", "GET", names),
-                             f"https://{name}:8768/console/")
+                             f"https://{name}:8768/download/")
         for host in ("evil.local", "nexus.example.com", "nexus.local:8768"):
             self.assertIsNone(redirect.redirect_target(POLICY, 8768, host, "/", "GET", names))
 

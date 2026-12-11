@@ -28,9 +28,15 @@ def redirect_target(policy, port, host, path, method, names=()):
     if method not in ("GET", "HEAD") or not path.startswith("/") or path.startswith("//"):
         return None
     parsed = urlsplit(path)
-    if parsed.scheme or parsed.netloc or parsed.fragment or parsed.path not in ("/", "/console", "/console/"):
+    if parsed.scheme or parsed.netloc or parsed.fragment:
         return None
-    return f"https://{destination}:{port}/console/"
+    if parsed.path in ("/", "/download", "/download/"):
+        target_path = "/download/"
+    elif parsed.path in ("/console", "/console/"):
+        target_path = "/console/"
+    else:
+        return None
+    return f"https://{destination}:{port}{target_path}"
 
 
 def load_policy():
