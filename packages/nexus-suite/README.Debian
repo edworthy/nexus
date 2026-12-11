@@ -26,9 +26,15 @@ address and its firewall allows TCP 8768.
 
 Core API: http://127.0.0.1:8767/
 Recovery status: http://127.0.0.1:8765/
-No public bind, SSH setup, disk format, SMART self-test or backup job. The
+No public bind, SSH setup, disk format during installation, SMART self-test or backup job. The
 private HTTPS listener accepts the selected LAN subnet plus trusted private
 routed/VPN source addresses; never forward it to the public Internet.
+
+The owner Storage page can prepare local disk-format and layout commands. They
+run only after a local operator copies and reviews them in a terminal. Mergerfs
+is optional and must be installed separately; pool setup only uses already-
+mounted persistent ext4/XFS filesystems and does not import files or provide
+redundancy. See the project's Drive Extender documentation for exact limits.
 
 The optional root helper (nexus-helper.service) and root SMART sampling timer
 (nexus-disk-probe.timer) are disabled; don't enable them without reviewing

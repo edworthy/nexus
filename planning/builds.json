@@ -473,9 +473,10 @@
       "deliverable": "Configure independent volumes or a mergerfs file-level pool with truthful capacity/failure semantics; evaluate ZFS only behind separate recovery gates.",
       "acceptance_gate": "Disposable mixed-size drives combine into one mergerfs path while files remain individually readable; failed member, unmount and reboot states are accurately reported. No ZFS profile is offered before its own recovery gates pass.",
       "tracking_issue": 14,
-      "status": "planned",
-      "evidence_url": null,
-      "artifact_url": null
+      "status": "implemented_unverified",
+      "evidence_url": "https://github.com/edworthy/nexus/blob/main/docs/DRIVE_EXTENDER.md",
+      "artifact_url": null,
+      "implementation_note": "alpha3-66 adds owner-only command preparation and /usr/bin/nexus-storage-pool. Independent-volume mode records selected mounted ext4/XFS identities; mergerfs mode validates unique physical disks, live UUID/type and persistent systemd mounts, then enables a local file-level pool at /srv/nexus-pool using dedicated .nexus-pool directories. No import, formatting, automated mount setup, ZFS, redundancy or data movement is included. Disposable mixed-size disk, failure, unmount, reboot and VM acceptance remains open."
     },
     {
       "id": "B024",

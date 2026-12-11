@@ -2,7 +2,7 @@
 
 This single Debian package combines the current Nexus Core, Recovery, HTTPS Auth, Secure Helper, compiled Classic Glass Console and Welcome into a genuine dpkg-owned `.deb`, without installing nested packages or preconfigured credentials.
 
-**Current source revision (candidate; package build awaiting local validation):** `nexus-suite_0.1.0~alpha3-33_all.deb` — Guided first-run setup, optional Debian 13 RDP, the Classic Glass top-navigation dashboard, observed disk I/O, and experimental Shared Folders planning/staging status. Components: Core `0.1.0-22`, Auth `0.1.0-17`, Web `0.1.0-24`. The page displays safe staged-preview names without reading their contents and offers copy-only planning, staging and inactive-preview cleanup commands. B011 remains experimental; this candidate does not verify Windows/Linux access, firewall rules, independent backup disks, or restores, and it does not integrate UrBackup jobs or Guardian replication.
+**Current source revision:** Suite `0.1.0~alpha3-66`, Web `0.1.0-49`, Auth `0.1.0-36`; Linux Client `0.1.0-9` is rebuilt and bundled with each Suite release. The Storage page now prepares local ext4/XFS format and layout commands. B023 can record independent mounted volumes or configure an optional mergerfs file-level pool from persistent ext4/XFS mounts. It never imports or formats disks during pool setup. Disposable-disk, mergerfs failure/reboot and VM acceptance remain open; this is not a production-ready storage or backup system.
 
 ## Build one DEB locally
 
@@ -11,19 +11,18 @@ On Ubuntu 26.04 or Debian 13 with Node.js 22, npm, Python 3 and `dpkg-deb` avail
 ```bash
 git clone https://github.com/edworthy/nexus.git
 cd nexus
-git fetch origin
-git switch --track origin/build/alpha3-33-smb-preview-cleanup
-bash build-next-deb.sh
+(cd web/nexus-web && npm ci && npm run build)
+bash packages/nexus-suite/build-deb.sh out/nexus-suite-alpha3-66
 ```
 
-The script tests the local Core/Auth/Recovery code, builds and tests the locked React/TypeScript Glass application, creates the **one** Nexus Suite Debian archive, verifies its package security policy and SHA-256, then prints the output path. It never installs the DEB, touches host disks or starts services.
+This builds the production Web assets, Linux Client package and consolidated Suite archive, then checks package identity, SHA-256 and archive policy. It does not run automated feature tests, install the DEB, change host disks or start Nexus services.
 
 Output after successful local testing:
 
 ```text
-out/nexus-suite/nexus-suite_0.1.0~alpha3-33_all.deb
-out/nexus-suite/nexus-suite_0.1.0~alpha3-33_all.deb.sha256
-out/nexus-suite/nexus-suite_0.1.0~alpha3-33_all.deb.qa.json
+out/nexus-suite-alpha3-66/nexus-suite_0.1.0~alpha3-66_all.deb
+out/nexus-suite-alpha3-66/nexus-suite_0.1.0~alpha3-66_all.deb.sha256
+out/nexus-suite-alpha3-66/nexus-suite_0.1.0~alpha3-66_all.deb.qa.json
 ```
 
 The GitHub Suite CI workflow can be started **manually** if Actions is enabled on the repository. If Actions is disabled, no remote artifact is produced; build locally using the above command.

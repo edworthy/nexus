@@ -125,10 +125,10 @@
 
 | ID | Feature | Target build(s) | Priority | Present state / boundary |
 |---|---|---|---|---|
-| F063 | Mixed-capacity single namespace with mergerfs | B022 | Core | Architecture documented; no live pool |
-| F064 | Independent per-disk storage, UUID/WWN identity | B010,B022 | Core | Planned |
+| F063 | Mixed-capacity single namespace with mergerfs | B023 | Core | Implemented / unverified in alpha3-66: local mergerfs service command for existing persistent ext4/XFS mounts; no import or failure/reboot acceptance |
+| F064 | Independent per-disk storage, UUID/WWN identity | B010,B023 | Core | Implemented / unverified in alpha3-66: local layout manifest records selected mounted volumes; automated UUID mount management remains open |
 | F065 | New-write placement policy pfrd/mfs with test fixtures | B022 | Core | Planned |
-| F066 | Add formatted mixed-size drives without reformatting others | B023 | Core | Simulated in Glass prototype |
+| F066 | Add formatted mixed-size drives without reformatting others | B023 | Core | Partially implemented / unverified in alpha3-66: configure an already-mounted volume into a mergerfs pool without formatting; import, failure, unmount and reboot acceptance remain open |
 | F067 | Explicit optional disk formatting with verified disk identity | B022 | Core | Implemented / unverified in alpha3-65: owner page copies a local command; exact-ID terminal confirmation; no web or automatic writes; disposable-disk acceptance and existing-filesystem import remain open |
 | F068 | Safely remove/evacuate disks using free-space validation | B024 | Core | Planned |
 | F069 | Existing-file balance (not automatic new-write placement) | B024 | Core | Simulated in Glass prototype |

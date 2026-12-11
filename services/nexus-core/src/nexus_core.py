@@ -99,7 +99,7 @@ CAPABILITIES = (
     ('core', 'Nexus Core', 'Local versioned API, module discovery and settings schema'),
     ('recovery', 'Network Recovery', 'Existing separate recovery service; restore not verified'),
     ('backup', 'UrBackup', 'Backup engine not integrated'),
-    ('storage', 'Drive Extender', 'mergerfs provisioning not implemented'),
+    ('storage', 'Drive Extender', 'Local ext4/XFS preparation and reviewed mergerfs setup; importing and pool recovery are not verified'),
     ('guardian', 'Guardian', 'Dry-run planner exists in source, no verified replication'),
     ('network_flows', 'Network Insights', 'Gateway flow collector not integrated'),
     ('applications', 'Applications', 'Docker management not implemented'),

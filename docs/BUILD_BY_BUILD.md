@@ -278,7 +278,7 @@ Deliver honest network rescue and proven blank-disk restoration; unverified Wind
 
 ### 0.4 Drive Extender
 
-The requested feature order is storage preparation and pool configuration first, then optional Docker/Compose, then KVM/libvirt. Keep each slice implemented/unverified until its original acceptance gate passes. Storage begins with the local ext4/XFS command below; import, independent volumes and pool profiles remain next.
+The requested feature order is storage preparation and pool configuration first, then optional Docker/Compose, then KVM/libvirt. Keep each slice implemented/unverified until its original acceptance gate passes. Alpha3-65 added local ext4/XFS preparation; alpha3-66 adds a reviewed local layout command for already-mounted ext4/XFS volumes. Filesystem import and automated mount management remain open.
 
 #### B022 — Safe data-disk preparation
 
@@ -292,11 +292,13 @@ The requested feature order is storage preparation and pool configuration first,
 
 #### B023 — Storage layout and pool configuration
 
-**Depends on:** B022 · **Tracking:** [#14](https://github.com/edworthy/nexus/issues/14) · **Status:** Planned
+**Depends on:** B022 · **Tracking:** [#14](https://github.com/edworthy/nexus/issues/14) · **Status:** Implemented / unverified (alpha3-66)
 
-**Deliver:** Configure independent volumes or the WHS-style mergerfs file-level pool. Present the distinction from block-level JBOD/RAID0; evaluate ZFS pool profiles behind separate capacity, failure and recovery acceptance gates.
+**Implemented slice:** The owner Storage page prepares a local command to record independent mounted volumes or configure a local mergerfs file-level pool from two or more distinct physical disks. The packaged CLI rechecks live block identity, root-disk ancestry, filesystem UUID/type, mount state and persistent systemd mount dependencies; the operator must run it with `sudo` in a local terminal and type an exact confirmation. A pool exposes dedicated `.nexus-pool/` directories at `/srv/nexus-pool`, is enabled as a local service, and grants access only to the account that ran `sudo`. No files are moved, formatted or split.
 
-**Pass gate:** Disposable 4/8/12 GiB disks combine as one mergerfs path while individual files remain on underlying disks; a failed member and unmount/reboot cases are accurately reported. No ZFS profile is offered before its own recovery tests pass.
+**Limits:** Only already-mounted, writable ext4/XFS volumes under `/mnt`, `/media` or `/srv` are considered. Importing filesystems and configuring mounts are not included. Mergerfs is file-level pooling, not redundancy or block-level JBOD/RAID0: each file resides on one member and files on a failed disk become unavailable. ZFS profiles are not offered. The feature is implemented but unverified on disposable mixed-size disks and in a VM.
+
+**Pass gate:** Disposable 4/8/12 GiB disks combine as one mergerfs path while individual files remain on underlying disks; failed-member, unmount, service-removal and reboot cases are accurately reported. No ZFS profile is offered before its own recovery tests pass.
 
 #### B024 — Balancing, evacuation and safe drive removal
 
@@ -474,7 +476,7 @@ Signed deliverables, migration support and full acceptance matrix for only the c
 1. **B001–B007:** Complete the install, package, secure Core, owner-auth and connected-console foundation. B001 remains the formal release gate.
 2. **B008–B013:** Deliver basic truthful host/storage visibility, a safe shared-folder planning slice and one real Windows backup/file restore.
 3. **B017:** Start the first Windows USB image-recovery path after B013, while B014–B016 broaden clients and backup operations.
-4. **B022–B023:** Continue the requested storage-first work: complete B022 import/VM acceptance, then implement independent volumes and a validated mergerfs pool. ZFS profiles stay behind separate recovery gates.
+4. **B022–B023:** Continue the requested storage-first work: the B023 alpha3-66 slice configures already-mounted persistent volumes, while B022 import/mount and both builds' VM acceptance remain open. ZFS stays behind separate recovery gates.
 5. **B032:** Follow storage with optional Docker/Compose management in a disposable VM.
 6. **B034:** Follow Docker with optional KVM/libvirt guest management and a private console.
 7. **B024–B041:** Deepen storage, backup, recovery, apps, VMs and connected operations section-by-section, then complete B040–B041 release proof.

@@ -600,6 +600,9 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError,owner}
   const [formatStableId,setFormatStableId] = useState('');
   const [formatFilesystem,setFormatFilesystem] = useState<'ext4'|'xfs'>('ext4');
   const [formatCopyState,setFormatCopyState] = useState<'idle'|'copied'|'failed'>('idle');
+  const [storageLayout,setStorageLayout] = useState<'independent'|'mergerfs'>('independent');
+  const [storageMounts,setStorageMounts] = useState<string[]>([]);
+  const [storageCopyState,setStorageCopyState] = useState<'idle'|'copied'|'failed'>('idle');
   // A mount disappearing during refresh must never remain a selectable target.
   const currentMount = targets?.mounts.some(mount => mount.mountpoint === selectedMount) ? selectedMount : '';
   const review = reviewObservedTarget(targets,currentMount,minimumFreeGiB);
@@ -623,10 +626,37 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError,owner}
   const currentFormatDisk=formatCandidates.find(d=>d.stable_id===formatStableId);
   const formatCommand=currentFormatDisk?.stable_id
     ? `sudo /usr/bin/nexus-storage-format --filesystem ${formatFilesystem} --stable-id ${shellQuote(currentFormatDisk.stable_id)}` : '';
+  const storageCandidates=owner&&!report?.inventory_truncated?(observed??[]).flatMap(d=>{
+    if(d.identity_status!=='unique_reported'||!d.stable_id||d.read_only!==false||d.removable!==false||
+      d.assignment!=='mounted'||(d.smart.status==='available'&&d.smart.health==='failed'))return [];
+    return d.partitions.flatMap(partition=>{
+      if(!['ext4','xfs'].includes(partition.filesystem)||partition.mount_status!=='mounted'||!partition.filesystem_uuid)return [];
+      return partition.mountpoints.filter(mountpoint=>
+        /^\/(?:mnt|media|srv)\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/.test(mountpoint)&&
+        mountpoint!=='/srv/nexus-pool'&&!mountpoint.startsWith('/srv/nexus-pool/')&&
+        !mountpoint.includes('/.nexus-pool/'))
+        .map(mountpoint=>({mountpoint,selectionKey:`${d.stable_id}|${mountpoint}`,stableId:d.stable_id!,diskName:d.name,
+          model:d.model||d.name,filesystem:partition.filesystem,filesystemUuid:partition.filesystem_uuid!,
+          capacityBytes:partition.size_bytes}));
+    });
+  }).sort((a,b)=>a.mountpoint.localeCompare(b.mountpoint)):[];
+  const selectedStorageMembers=storageMounts.map(key=>storageCandidates.find(candidate=>candidate.selectionKey===key))
+    .filter((candidate):candidate is typeof storageCandidates[number]=>!!candidate);
+  const selectedStorageDiskIds=new Set(selectedStorageMembers.map(member=>member.stableId));
+  const storageLayoutReady=selectedStorageMembers.length>0&&
+    (storageLayout==='independent'||(selectedStorageMembers.length>=2&&selectedStorageDiskIds.size===selectedStorageMembers.length));
+  const storageCommand=storageLayoutReady
+    ? `sudo /usr/bin/nexus-storage-pool configure --layout ${storageLayout}`+
+      selectedStorageMembers.map(member=>` --branch ${shellQuote(member.mountpoint)}`).join('') : '';
   async function copyFormatCommand(){
     if(!formatCommand)return;
     try{await navigator.clipboard.writeText(formatCommand);setFormatCopyState('copied');}
     catch{setFormatCopyState('failed');}
+  }
+  async function copyStorageCommand(){
+    if(!storageCommand)return;
+    try{await navigator.clipboard.writeText(storageCommand);setStorageCopyState('copied');}
+    catch{setStorageCopyState('failed');}
   }
   const jumpToBackupPreflight=()=>{
     const target=document.getElementById('backup-destination-preflight');
@@ -634,7 +664,7 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError,owner}
     target?.focus({preventScroll:true});
   };
   return <div className="content-stack disk-management-page">
-    <div className="section-top"><div><span className="eyebrow">DISK INVENTORY</span><h2>Manage server disks</h2></div><div className="disk-top-actions"><span className="tag">Read-only inventory · local format command</span><button type="button" className="btn btn-primary disk-review-button" aria-controls="backup-destination-preflight" onClick={jumpToBackupPreflight}>Review backup destinations</button></div></div>
+    <div className="section-top"><div><span className="eyebrow">DISK INVENTORY</span><h2>Manage server disks</h2></div><div className="disk-top-actions"><span className="tag">Read-only inventory · local setup commands</span><button type="button" className="btn btn-primary disk-review-button" aria-controls="backup-destination-preflight" onClick={jumpToBackupPreflight}>Review backup destinations</button></div></div>
     <Tile>
       <div className="tile-title"><span><Icon name="storage"/> Host disk inventory</span><span className="tag">{report?.device_count ?? '—'}{report?.inventory_truncated ? '+' : ''} disks</span></div>
       <ErrorMessage message={error}/>
@@ -704,6 +734,39 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError,owner}
       <p className="storage-format-warning"><strong>Formatting erases all existing data and replaces the disk's partition table.</strong> Run the copied command in a terminal on Nexus. It rechecks the live disk identity, root/swap/mount use and active mappings, then requires you to type <code>ERASE &lt;stable ID&gt;</code>. It creates one GPT partition; it does not mount the disk or add it to a pool. A unique ID or SMART result alone is not proof that the disk is safe or healthy.</p>
       {formatFilesystem==='xfs'&&<p className="small-muted">If XFS tools are not installed, the local command will stop before writing and tell you that `xfsprogs` is required.</p>}
     </Tile>}
+    {owner&&<Tile>
+      <div className="tile-title"><span><Icon name="storage"/> Configure storage layout</span><span className="tag">B023 · local confirmation required</span></div>
+      <p>Choose how already-mounted data volumes should be presented. Nexus prepares a command for a local terminal; the browser never mounts or changes disks.</p>
+      <div className="storage-layout-controls">
+        <label htmlFor="storage-layout-select">Storage layout<select id="storage-layout-select" value={storageLayout}
+          onChange={event=>{setStorageLayout(event.target.value as 'independent'|'mergerfs');setStorageCopyState('idle');}}>
+          <option value="independent">Independent volumes · each keeps its own path</option>
+          <option value="mergerfs">File-level pool · mergerfs · 2+ physical disks</option>
+        </select></label>
+        <p className="small-muted">ZFS profiles and block-level JBOD/RAID0 are not configured here. Nexus does not import unmounted filesystems; format or mount setup is a separate local operation.</p>
+      </div>
+      {storageCandidates.length===0
+        ? <p className="small-muted">No eligible mounted ext4/XFS data volumes were observed. Mount a separate data filesystem under <code>/mnt</code>, <code>/media</code> or <code>/srv</code>. Mergerfs also requires a persistent systemd mount.</p>
+        : <fieldset className="storage-volume-list"><legend>Choose mounted volumes</legend>{storageCandidates.map(candidate=>{
+            const checked=storageMounts.includes(candidate.selectionKey);
+            const selectedElsewhere=selectedStorageMembers.some(member=>member.stableId===candidate.stableId&&member.mountpoint!==candidate.mountpoint);
+            const free=targets?.mounts.find(mount=>mount.mountpoint===candidate.mountpoint)?.available_bytes??null;
+            return <label className="storage-volume-option" key={candidate.mountpoint}>
+              <input type="checkbox" checked={checked} disabled={!checked&&selectedElsewhere}
+                onChange={event=>{const shouldSelect=event.currentTarget.checked;setStorageCopyState('idle');setStorageMounts(current=>shouldSelect
+                  ? [...current.filter(key=>storageCandidates.some(item=>item.selectionKey===key)),candidate.selectionKey]
+                  : current.filter(key=>key!==candidate.selectionKey));}}/>
+              <span><strong>{candidate.mountpoint}</strong><small>{candidate.model} · {candidate.diskName} · {candidate.filesystem.toUpperCase()} · {size(candidate.capacityBytes)}</small>
+                <small>Reported identity: <code>{candidate.stableId}</code>{free!==null?` · ${size(free)} free`:' · free space unavailable'}</small></span>
+            </label>;
+          })}</fieldset>}
+      {storageLayout==='mergerfs'&&<p className="storage-format-warning"><strong>Pooling is not redundancy.</strong> Mergerfs combines file paths, while each file remains wholly on one disk. A failed member makes files on that disk unavailable; files are not moved or split. Nexus uses a dedicated <code>.nexus-pool/</code> directory on each selected volume and creates <code>/srv/nexus-pool</code>.</p>}
+      {storageCommand&&<div className="storage-format-command"><strong>Review and run locally</strong><code>{storageCommand}</code>
+        <button type="button" className="btn btn-primary" onClick={()=>void copyStorageCommand()}>{storageCopyState==='copied'?'Copied command':storageCopyState==='failed'?'Copy failed — select the command':'Copy local command'}</button>
+      </div>}
+      {!storageCommand&&storageMounts.length>0&&storageLayout==='mergerfs'&&<p className="small-muted" role="status">Select at least two volumes on different physical disks to prepare a mergerfs command.</p>}
+      <p className="small-muted">The local command rechecks disk IDs and live filesystem UUIDs and requires exact typed confirmation. Mergerfs also requires active persistent systemd mount units. It never formats, imports or mounts a disk. After setup, use <code>sudo nexus-storage-pool status</code> locally to review service state.</p>
+    </Tile>}
     <Tile>
       <div className="tile-title" id="backup-destination-preflight" tabIndex={-1}><span><Icon name="backup"/> Backup destination preflight</span><span className="tag">B011 · Read-only</span></div>
       <ErrorMessage message={targetError}/>
@@ -770,8 +833,8 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError,owner}
         </div>
       </details>
     </Tile>
-    <Tile><div className="tile-title"><span><Icon name="shield"/> Drive Extender & Guardian</span><span className="tag">B022–B031 · Planned</span></div>
-      <p><strong>Priority 1 · Storage:</strong> prepare or import data disks as ext4 or XFS, then choose an independent volume or a file-level pool. ZFS profiles require separate failure and recovery validation; traditional block JBOD is not the default. Formatting and pool actions remain unavailable until disk identity, explicit erase consent and recovery checks are implemented.</p><p className="small-muted"><strong>Priority 2 · Docker:</strong> optional Docker/Compose app management. <strong>Priority 3 · Virtual machines:</strong> optional KVM/libvirt guest management.</p></Tile>
+    <Tile><div className="tile-title"><span><Icon name="shield"/> Drive Extender & Guardian</span><span className="tag">B022–B031 · staged delivery</span></div>
+      <p><strong>Priority 1 · Storage:</strong> local ext4/XFS preparation and a mergerfs setup command are available for reviewed terminal use. Pooling uses already-mounted persistent data volumes and remains unverified; filesystem import, mount management, ZFS and block-level JBOD are not implemented.</p><p className="small-muted"><strong>Priority 2 · Docker:</strong> optional Docker/Compose app management. <strong>Priority 3 · Virtual machines:</strong> optional KVM/libvirt guest management.</p></Tile>
   </div>;
 }
 

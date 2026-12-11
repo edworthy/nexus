@@ -84,6 +84,7 @@ REQUIRED_FILES = {
     "usr/share/applications/nexus-first-run.desktop",
     "usr/bin/nexus-console",
     "usr/bin/nexus-storage-format",
+    "usr/bin/nexus-storage-pool",
     "usr/bin/nexus-auth-setup",
     "usr/share/nexus-web/index.html",
     "usr/share/applications/nexus-console.desktop",
@@ -174,9 +175,9 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
     suggests = output("dpkg-deb", "-f", str(package), "Suggests").decode()
     if "power-profiles-daemon" not in suggests or "power-profiles-daemon" in deps or "power-profiles-daemon" in recommends:
         raise ValueError("Native power daemon must remain optional")
-    for pkg in ("xrdp", "xorgxrdp", "xfce4", "dbus-x11", "xfonts-base", "smartmontools", "gnome-remote-desktop", "nftables"):
+    for pkg in ("xrdp", "xorgxrdp", "xfce4", "dbus-x11", "xfonts-base", "smartmontools", "gnome-remote-desktop", "nftables", "mergerfs", "fuse3"):
         if pkg not in suggests or pkg in deps or pkg in recommends:
-            raise ValueError("RDP must remain explicitly opt-in: " + pkg)
+            raise ValueError("Storage/RDP extras must remain explicitly opt-in: " + pkg)
     provides = output("dpkg-deb", "-f", str(package), "Provides").decode()
     if not all(name + " (= " in provides for name in EXPECTED_MODULES):
         raise ValueError("Missing versioned providers for modular Nexus upgrades")
@@ -224,7 +225,7 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
         raise ValueError("First-run setup must recover local read-only services after modular replacement")
     if data["usr/bin/nexus-suite-setup"][0].mode & 0o111 == 0:
         raise ValueError("Setup helper not executable")
-    for name in ("usr/bin/nexus-first-run", "usr/bin/nexus-doctor", "usr/bin/nexus-power", "usr/bin/nexus-hardware", "usr/bin/nexus-gnome-rdp", "usr/bin/nexus-rdp", "usr/lib/nexus-suite/nexus-rdp-session", "usr/bin/nexus-storage-format"):
+    for name in ("usr/bin/nexus-first-run", "usr/bin/nexus-doctor", "usr/bin/nexus-power", "usr/bin/nexus-hardware", "usr/bin/nexus-gnome-rdp", "usr/bin/nexus-rdp", "usr/lib/nexus-suite/nexus-rdp-session", "usr/bin/nexus-storage-format", "usr/bin/nexus-storage-pool"):
         if not data[name][0].mode & 0o111:
             raise ValueError("Missing executable setup/RDP asset: " + name)
     if "--browser" not in setup or "exec /usr/bin/nexus-auth-setup" not in setup:
@@ -257,6 +258,16 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
             'expected = "ERASE " + stable_id' not in formatter or
             'choices=("ext4", "xfs")' not in formatter or "shell=True" in formatter):
         raise ValueError("Local storage formatter is missing its root, TTY, exact-ID, filesystem or no-shell guard")
+    pooler = data["usr/bin/nexus-storage-pool"][1].decode()
+    if (not pooler.startswith("#!/usr/bin/python3 -I\n") or
+            "os.geteuid() != 0" not in pooler or "sys.stdin.isatty()" not in pooler or
+            "CONFIGURE NEXUS MERGERFS POOL" not in pooler or
+            "SET INDEPENDENT VOLUMES" not in pooler or
+            "REMOVE NEXUS STORAGE LAYOUT" not in pooler or
+            "filesystem_uuid" not in pooler or "branches-mount-timeout-fail=true" not in pooler or
+            "BindsTo={systemd_units}" not in pooler or "shell=True" in pooler or
+            "os.system(" in pooler):
+        raise ValueError("Storage layout CLI is missing its local-consent, identity, mount-dependency or no-shell guards")
     shortcut = data["usr/share/applications/nexus-console.desktop"][1].decode()
     if "Exec=/usr/bin/nexus-console" not in shortcut:
         raise ValueError("Console desktop shortcut must use portable launcher")

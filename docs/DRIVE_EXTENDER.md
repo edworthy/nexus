@@ -1,12 +1,20 @@
 # Nexus Drive Extender — mixed-disk pooling, balancing and protection
 
-**Design status:** Mixed-disk pooling and live replication are still planned. A read-only Guardian planning engine and interactive policy UI have now been implemented. **Baseline:** Debian 13.8 (Trixie). **Date:** 2026-12-02.
+**Design status:** A local mergerfs configuration slice and read-only Guardian planner are implemented but not accepted for production; balancing, replication, import and recovery remain planned. **Baseline:** Debian 13.8 (Trixie). **Date:** 2026-12-11.
 
 See [Guardian folder protection and Survival Lab](GUARDIAN_PROTECTION.md) and [tested read-only planning CLI](../services/nexus-storage/README.md).
 
 ### B022 local formatter slice (alpha3-65)
 
 The authenticated owner Storage page can prepare a local `nexus-storage-format` command for ext4 or XFS. The console only copies the command. The operator must run it in a root terminal on the server and type the exact `ERASE <stable ID>` confirmation. The CLI re-discovers the disk and refuses incomplete or duplicate identities, the active root disk, mounted filesystems, active swap and block devices with holders. It creates one GPT partition and filesystem, then stops: it does not mount the filesystem, import existing data or configure a pool. This feature is implemented but not verified on disposable disks or in a VM.
+
+### B023 local volume and pool setup (alpha3-66)
+
+The owner Storage page can prepare a local command for already-mounted, writable ext4/XFS volumes under `/mnt`, `/media` or `/srv`. **Independent volumes** saves the selected disk identities and filesystem UUIDs without changing their mounts. **Mergerfs** requires at least two distinct physical disks, active persistent systemd mount units, and a new `/srv/nexus-pool` mountpoint. It creates one dedicated `.nexus-pool/` directory on each member, owned by the local user who runs the command, and enables `nexus-storage-pool.service` for boot. The pool path contains only those dedicated directories; existing files at the volume roots are not moved or exposed.
+
+The web console only copies a command. On the server, the operator runs it with `sudo` in a local terminal and types `SET INDEPENDENT VOLUMES` or `CONFIGURE NEXUS MERGERFS POOL`. The CLI rechecks the live disk ID, UUID, filesystem type, mountpoint and OS-root ancestry after confirmation and before setup. It refuses ambiguous identity, failed SMART, non-persistent mount units and unsafe existing directories. `nexus-storage-pool status` reports saved configuration and systemd state; it does not verify content integrity, redundancy or restore.
+
+This is **file-level pooling**, not traditional block-level JBOD or RAID0, and it provides no redundancy. Each file is stored entirely on one member; a file on a missing or failed member is unavailable. The service binds its lifetime to member mount units and refuses startup if a branch is missing. This is implemented but unverified with disposable mixed-size disks or a VM. Existing-filesystem import, automated mount creation, balancing, evacuation, network shares, ZFS profiles and recovery workflows remain separate work.
 
 ## Product promise
 

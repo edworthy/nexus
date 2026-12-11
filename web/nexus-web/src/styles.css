@@ -140,3 +140,18 @@
 .storage-format-warning{margin:10px 0 0;padding:12px;border:1px solid #d5a84f;border-radius:8px;background:color-mix(in srgb,#d5a84f 12%,var(--panel));color:var(--ink);font-size:11px;line-height:1.65}
 .storage-format-warning code{overflow-wrap:anywhere}
 @media(max-width:580px){.storage-format-controls{grid-template-columns:1fr}.storage-format-command{grid-column:auto}.storage-format-command .btn{white-space:normal}}
+
+/* B023 · select already-mounted independent filesystems for a local layout command. */
+.storage-layout-controls{display:grid;grid-template-columns:minmax(220px,1fr) minmax(240px,1.4fr);align-items:end;gap:13px;margin:14px 0}
+.storage-layout-controls>label{display:grid;gap:6px;color:var(--ink);font-size:11px;font-weight:750}
+.storage-layout-controls select{width:100%;min-width:0;min-height:40px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--input);color:var(--ink);font:inherit;font-size:12px}
+.storage-layout-controls>p{margin:0;line-height:1.6}
+.storage-volume-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:14px 0;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--pale)}
+.storage-volume-list legend{padding:0 5px;color:var(--muted);font-size:11px;font-weight:750}
+.storage-volume-option{display:flex;gap:9px;align-items:flex-start;min-width:0;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--panel-solid);cursor:pointer}
+.storage-volume-option input{flex:0 0 auto;margin:3px 0 0;accent-color:#318acb}
+.storage-volume-option>span{display:grid;gap:4px;min-width:0;font-size:11px;overflow-wrap:anywhere}
+.storage-volume-option strong{color:var(--ink);font-size:12px}
+.storage-volume-option small{color:var(--muted);line-height:1.5}
+.storage-volume-option code{overflow-wrap:anywhere}
+@media(max-width:760px){.storage-layout-controls,.storage-volume-list{grid-template-columns:1fr}}

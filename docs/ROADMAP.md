@@ -567,7 +567,8 @@ See [Guardian design](GUARDIAN_PROTECTION.md) and [issue #15](https://github.com
 - [ ] Read-only physical disk inventory, SMART/temperature, serial/UUID, capacity and membership labels.
 - [ ] Samba share create/edit/remove with ACL rights, no hidden writable pools.
 - [ ] Install `nexus-storage` optional Debian package without formatting or mounting unapproved disks.
-- [ ] Mixed 4/8/12 GiB disposable fixtures and mergerfs pool with pfrd/mfs new-write placement.
+- [x] B023 local command to configure independent mounted volumes or a mergerfs service for already-mounted ext4/XFS disks, with a dedicated pool path and persistent-mount dependencies (alpha3-66; unverified).
+- [ ] Mixed 4/8/12 GiB disposable fixtures; verify per-file placement, failed-member/unmount behavior and reboot recovery before enabling the production gate.
 - [ ] Wizard: import existing filesystems and add formatted drives; B022 has an implemented/unverified local ext4/XFS formatting command with exact stable-ID confirmation, but does not mount or pool the disk.
 - [ ] Wizard: capacity-checked disk evacuation, checksum verification and safe removal.
 - [ ] Separate existing-file rebalance job with plan, bandwidth limits, progress, interrupted-job recovery and parity-staleness reporting.
