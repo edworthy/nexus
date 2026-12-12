@@ -1109,7 +1109,7 @@ function StorageFormatWizard({report,owner,csrf,onRefresh}:{report:DiskInventory
     <div className="tile-title"><span><Icon name="storage"/> Set up storage</span><span className="tag">Owner only · two approvals</span></div>
     <p className="small-muted">Choose data drives, filesystem and how you plan to use the space. Nothing is formatted until the final review.</p>
     <div className="storage-wizard-steps" aria-label="Storage setup steps">
-      <span className={step===1?'active':''}>1 <small>Choose</small></span><span className={step===2?'active':''}>2 <small>Review</small></span><span className={step===3?'active':''}>3 <small>Complete</small></span>
+      <span className={step===1?'active':''}><i>1</i><small>Choose drives</small></span><span className={step===1?'active':''}><i>2</i><small>Choose layout</small></span><span className={step===2||step===3?'active':''}><i>3</i><small>Review &amp; format</small></span>
     </div>
     {error&&<div className="notice notice-error" role="alert"><Icon name="alert"/><div>{error}</div></div>}
     {notice&&<div className="notice" role="status"><Icon name={step===3?'check':'clock'}/><div>{notice}</div></div>}
@@ -1132,8 +1132,9 @@ function StorageFormatWizard({report,owner,csrf,onRefresh}:{report:DiskInventory
         <label className="storage-choice"><span><strong>2 · Filesystem</strong><small>Format one GPT partition on each selected drive.</small></span>
           <select value={filesystem} disabled={busy} onChange={event=>setFilesystem(event.target.value as 'ext4'|'xfs')}><option value="ext4">ext4 · broad compatibility</option><option value="xfs">XFS · large files and volumes</option></select></label>
         <fieldset className="storage-choice storage-layout-choice"><legend>3 · Planned storage layout</legend>
-          <label><input type="radio" name="storage-layout-choice" checked={layout==='independent'} disabled={busy} onChange={()=>setLayout('independent')}/><span><strong>Separate volumes</strong><small>Each drive stays independent.</small></span></label>
-          <label><input type="radio" name="storage-layout-choice" checked={layout==='mergerfs'} disabled={busy} onChange={()=>setLayout('mergerfs')}/><span><strong>JBOD-style file pool</strong><small>mergerfs combines mounted drives without redundancy; configure after mounting.</small></span></label>
+          <label className={layout==='independent'?'selected':''}><input type="radio" name="storage-layout-choice" checked={layout==='independent'} disabled={busy} onChange={()=>setLayout('independent')}/><span><strong>Separate drives</strong><small>EXT4 or XFS · no redundancy.</small></span></label>
+          <label className={layout==='mergerfs'?'selected':''}><input type="radio" name="storage-layout-choice" checked={layout==='mergerfs'} disabled={busy} onChange={()=>setLayout('mergerfs')}/><span><strong>MergerFS pool</strong><small>Combine space, no redundancy. Configure after the filesystems are mounted.</small></span></label>
+          <label className="storage-layout-unavailable" aria-disabled="true"><span><strong>ZFS mirror</strong><small>Unavailable in this release · not a backup.</small></span></label>
         </fieldset>
       </div>
       <div className="storage-zfs-note"><strong>ZFS mirror</strong><span>Not available in this build. This setup supports ext4/XFS and separate or later mergerfs use.</span></div>
@@ -1155,13 +1156,224 @@ function StorageFormatWizard({report,owner,csrf,onRefresh}:{report:DiskInventory
     {step===3&&!plan&&<div className="storage-complete-card"><Icon name="check"/><div><strong>Storage preparation complete</strong><span>Filesystem creation does not mount a drive or verify a backup. Refresh the inventory and follow the mount instructions before using the volumes.</span><button type="button" className="btn btn-light btn-small" onClick={()=>{setStep(1);setSelectedIds([]);setNotice(null);}}>Set up another drive</button></div></div>}
   </Tile>;
 }
+
+const DRIVE_EXTENDER_ARM_CONFIRMATION='REVIEW DRIVE EXTENDER CHANGE';
+const DRIVE_EXTENDER_COMMIT_CONFIRMATION='APPLY DRIVE EXTENDER CHANGE';
+const DRIVE_EXTENDER_SERVICES=[
+  ['backups','Backups'],['docker','Docker'],['virtual-machines','Virtual machines'],['media','Media']
+] as const;
+function DriveExtenderManager({report,owner,csrf,onRefresh}:{report:DiskInventory|null;owner:boolean;csrf:string;onRefresh:()=>void}) {
+  const [status,setStatus]=useState<SetupStatus['drive_extender']>(undefined);
+  const [mergerfs,setMergerfs]=useState<SetupStatus['mergerfs']>(undefined);
+  const [authorization,setAuthorization]=useState<SetupStatus['drive_extender_authorization']>(null);
+  const [job,setJob]=useState<SetupJob|null>(null);
+  const [pendingReview,setPendingReview]=useState<{operation:'import'|'pool'|'allocation'|'recover';request:Record<string,unknown>}|null>(null);
+  const [importKey,setImportKey]=useState('');
+  const [poolIds,setPoolIds]=useState<string[]>([]);
+  const [allocationTargets,setAllocationTargets]=useState<Record<string,string>>({});
+  const [snapshotId,setSnapshotId]=useState('');
+  const [firstPhrase,setFirstPhrase]=useState('');
+  const [firstPassword,setFirstPassword]=useState('');
+  const [secondPhrase,setSecondPhrase]=useState('');
+  const [secondPassword,setSecondPassword]=useState('');
+  const [saving,setSaving]=useState(false);
+  const [error,setError]=useState<string|null>(null);
+  const [notice,setNotice]=useState<string|null>(null);
+  const importCandidates=owner&&report?.status==='available'&&!report.inventory_truncated
+    ?report.disks.filter(d=>d.identity_status==='unique_reported'&&!!d.stable_id&&
+      /^(wwid|serial):[A-Za-z0-9_.:+-]{1,128}$/.test(d.stable_id)&&d.read_only===false&&d.removable===false&&
+      !(d.smart.status==='available'&&d.smart.health==='failed')).flatMap(d=>d.partitions
+        .filter(p=>['ext4','xfs'].includes(p.filesystem)&&!!p.filesystem_uuid&&
+          p.mount_status==='unmounted_in_service_namespace'&&p.mountpoints.length===0)
+        .map(p=>({key:`${d.stable_id}|${p.filesystem_uuid}`,stableId:d.stable_id!,uuid:p.filesystem_uuid!,
+          model:d.model||d.name,disk:d.name,filesystem:p.filesystem,size:p.size_bytes})))
+    :[];
+  const imported=status?.drives??[];
+  const readyDrives=imported.filter(d=>d.valid);
+  const snapshots=status?.recovery?.snapshots??[];
+  const busy=job?.state==='running';
+  const workflowStep=authorization?3:imported.length?2:1;
+  const formatCapacity=(bytes:number)=>bytes>=1e12?`${(bytes/1e12).toFixed(2)} TB`:bytes>=1e9?`${(bytes/1e9).toFixed(1)} GB`:`${(bytes/1024**3).toFixed(1)} GiB`;
+  const rawCapacity=readyDrives.reduce((total,drive)=>total+(drive.size_bytes??0),0);
+  const filesystemSummary=[...new Set(readyDrives.map(drive=>drive.filesystem.toUpperCase()))].join(' / ')||'Not selected';
+  const operationLabel=(operation:string)=>({import:'Import existing filesystem',pool:'Create mergerfs pool',
+    allocation:'Allocate application storage',recover:'Recover storage configuration'}[operation]||'Drive Extender change');
+  const refresh=useCallback(async()=>{
+    if(!owner)return;
+    try{
+      const next=await api.setupStatus();
+      setStatus(next.drive_extender);setMergerfs(next.mergerfs);setAuthorization(next.drive_extender_authorization??null);
+      setAllocationTargets(Object.fromEntries(Object.entries(next.drive_extender?.allocations??{}).map(([key,value])=>[key,value.target])));
+      setJob(next.progress?.job??null);setError(null);
+    }catch(e){setError(e instanceof ApiError?`Drive Extender status unavailable (${e.code}).`:'Drive Extender status unavailable.');}
+  },[owner]);
+  useEffect(()=>{void refresh();},[refresh]);
+  useEffect(()=>{
+    if(!busy||!['storage-drive-arm','storage-drive-commit','mergerfs-install'].includes(job?.action||''))return;
+    const action=job!.action;
+    const timer=window.setInterval(()=>{
+      void api.setupStatus().then(next=>{
+        const latest=next.progress?.job??null;
+        setStatus(next.drive_extender);setMergerfs(next.mergerfs);
+        if(latest?.action==='storage-drive-commit'&&latest.state!=='running'){
+          setAllocationTargets(Object.fromEntries(Object.entries(next.drive_extender?.allocations??{}).map(([key,value])=>[key,value.target])));
+        }
+        if(next.drive_extender_authorization)setAuthorization(next.drive_extender_authorization);
+        else if(!(latest?.action==='storage-drive-commit'&&latest.state==='running'))setAuthorization(null);
+        setJob(latest);
+        if(latest?.action===action&&latest.state==='completed'){
+          if(action==='storage-drive-commit'){
+            setAuthorization(null);setSecondPhrase('');setSecondPassword('');
+            setNotice('The reviewed storage change completed. Check the validation status and disk inventory below.');
+            void onRefresh();
+          } else if(action==='storage-drive-arm') {
+            setNotice('The read-only review is complete. Review the generated plan and confirmation phrase below.');
+          } else {
+            setNotice('MergerFS installation completed. Refresh the pool setup when package status updates.');
+          }
+        }
+        if(latest?.action===action&&['failed','interrupted'].includes(latest.state)){
+          if(action==='storage-drive-commit')setAuthorization(null);
+          setNotice(action==='storage-drive-commit'
+            ?'The change stopped or could not be verified. Refresh status and review the saved recovery snapshots before retrying.'
+            :'The request did not complete. Review the current status before retrying.');
+          if(action==='storage-drive-commit')void onRefresh();
+        }
+      }).catch(()=>setError('The storage action is running, but its status could not be refreshed.'));
+    },1800);
+    return()=>window.clearInterval(timer);
+  },[busy,job?.action,job?.state,onRefresh]);
+  const arm=async(operation:'import'|'pool'|'allocation'|'recover',request:Record<string,unknown>)=>{
+    if(!firstPassword||firstPhrase!==DRIVE_EXTENDER_ARM_CONFIRMATION)return;
+    setSaving(true);setError(null);setNotice(null);
+    try{
+      const result=await api.setupAction(csrf,'storage-drive-arm',{
+        operation,request_json:JSON.stringify(request)
+      },firstPassword,DRIVE_EXTENDER_ARM_CONFIRMATION);
+      setJob(result.job);setFirstPassword('');setFirstPhrase('');setPendingReview(null);
+      setNotice('Read-only checks are running. No filesystem or pool configuration has been changed.');
+    }catch(e){setError(e instanceof ApiError?`Could not prepare a storage review (${e.code}).`:'Could not prepare a storage review.');}
+    finally{setSaving(false);}
+  };
+  const commit=async()=>{
+    const plan=authorization?.plan;
+    if(!plan||!secondPassword||secondPhrase!==plan.confirmation_phrase)return;
+    setSaving(true);setError(null);setNotice(null);
+    try{
+      const result=await api.setupAction(csrf,'storage-drive-commit',{
+        plan_sha256:plan.plan_sha256,typed_confirmation:secondPhrase
+      },secondPassword,DRIVE_EXTENDER_COMMIT_CONFIRMATION);
+      setJob(result.job);setSecondPassword('');setSecondPhrase('');
+      setNotice('Second authorisation accepted. Nexus is rechecking the live disk and saved configuration.');
+    }catch(e){setError(e instanceof ApiError?`The reviewed change was not applied (${e.code}).`:'The reviewed change was not applied.');}
+    finally{setSaving(false);}
+  };
+  const installMergerfs=async()=>{
+    setSaving(true);setError(null);setNotice(null);
+    try{
+      const result=await api.setupAction(csrf,'mergerfs-install',{},'', 'INSTALL MERGERFS FOR OPTIONAL POOLING');
+      setJob(result.job);setNotice('MergerFS and fuse3 installation started.');
+    }catch(e){setError(e instanceof ApiError?`MergerFS could not be installed (${e.code}).`:'MergerFS could not be installed.');}
+    finally{setSaving(false);}
+  };
+  if(!owner)return null;
+  const plan=authorization?.plan??null;
+  const expires=authorization?new Date(authorization.expires_epoch*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):null;
+  const selectedImport=importCandidates.find(item=>item.key===importKey);
+  const poolAvailable=mergerfs?.package_status==='installed';
+  const targets=[...readyDrives.map(d=>({value:d.stable_id,label:`${d.model} · ${d.mountpoint}`})),
+    ...(status?.pool?.valid?[{value:'pool',label:`MergerFS pool · ${status.pool.mountpoint}`}]:[])];
+  return <Tile className="drive-extender-manager">
+    <div className="tile-title"><span><Icon name="storage"/> Drive Extender</span><span className={`tag ${status?.valid===false?'disk-state-failed':''}`}>{status?.state??'Checking status'}</span></div>
+    <p className="small-muted">Import existing ext4/XFS filesystems without formatting, add persistent mounts, combine imported drives with mergerfs, and reserve destinations for backups, Docker, virtual machines and media. Storage changes require two owner password checks and an exact review phrase.</p>
+    <div className="drive-extender-top">
+      <div className="drive-extender-stepper" aria-label="Storage setup steps">
+        <div className={workflowStep===1?'active':''}><span>1</span><strong>Choose drives</strong></div>
+        <div className={workflowStep===2?'active':''}><span>2</span><strong>Choose layout</strong></div>
+        <div className={workflowStep===3?'active':''}><span>3</span><strong>Review changes</strong></div>
+      </div>
+      <aside className="drive-extender-summary" aria-label="Storage setup summary">
+        <h3>Setup summary</h3>
+        <div><Icon name="storage"/><span>{readyDrives.length} imported {readyDrives.length===1?'drive':'drives'}</span></div>
+        <div><Icon name="server"/><span>{rawCapacity?`${formatCapacity(rawCapacity)} raw capacity`:'No imported capacity yet'}</span></div>
+        <div><Icon name="app"/><span>{status?.pool?.valid?'MergerFS pool':'Separate drives'}</span></div>
+        <div><Icon name="cpu"/><span>{filesystemSummary}</span></div>
+        <div className="drive-extender-protected"><Icon name="check"/><span>System disk excluded</span></div>
+      </aside>
+    </div>
+    {error&&<div className="notice notice-error" role="alert"><Icon name="alert"/><div>{error}</div></div>}
+    {notice&&<div className="notice" role="status"><Icon name="clock"/><div>{notice}</div></div>}
+    {job&&['storage-drive-arm','storage-drive-commit','mergerfs-install'].includes(job.action)&&<div className="storage-job-state" role="status"><strong>{job.action==='storage-drive-arm'?'Storage review':job.action==='storage-drive-commit'?'Applying storage change':'MergerFS setup'} · {job.state}</strong><span>{job.message}</span></div>}
+    {status?.errors?.length>0&&<div className="drive-extender-validation"><strong>{status.state==='invalid'?'Configuration needs recovery':'Storage validation'}</strong><ul>{status.errors.map((item,index)=><li key={index}>{item}</li>)}</ul></div>}
+    {status?.state==='invalid'&&<p className="storage-format-warning"><strong>New changes are paused.</strong> Use a valid saved recovery snapshot below to restore the Nexus storage configuration, or inspect the disks and configuration manually.</p>}
+    <div className="drive-extender-grid">
+      <section className="drive-extender-panel">
+        <h3>Import an existing disk</h3>
+        <p>Select an unmounted ext4 or XFS partition. Nexus creates a UUID-based persistent systemd mount; it never formats or moves files.</p>
+        {importCandidates.length===0?<small>No eligible unmounted ext4/XFS filesystem was observed. Refresh disk inventory after connecting a drive.</small>:
+          <div className="drive-extender-candidate-list" role="radiogroup" aria-label="Existing filesystems to import">{importCandidates.map(item=><label className={`drive-extender-candidate${importKey===item.key?' selected':''}`} key={item.key}>
+            <input type="radio" name="drive-extender-import" value={item.key} checked={importKey===item.key} disabled={busy||!!plan||!!pendingReview||status?.state==='invalid'} onChange={()=>setImportKey(item.key)}/>
+            <span className="drive-extender-device-icon"><Icon name="storage" size={19}/></span>
+            <span className="drive-extender-candidate-copy"><strong>{item.model} · {item.size===null?'Capacity unknown':formatCapacity(item.size)}</strong><small>{item.disk} · {item.filesystem.toUpperCase()} · UUID {item.uuid}</small></span>
+            <span className="drive-extender-preserve">Existing data · no format</span>
+          </label>)}</div>}
+        <button type="button" className="btn btn-primary" disabled={busy||saving||!!plan||!!pendingReview||!selectedImport||status?.state==='invalid'}
+          onClick={()=>selectedImport&&setPendingReview({operation:'import',request:{stable_id:selectedImport.stableId,filesystem_uuid:selectedImport.uuid}})}>Review import</button>
+      </section>
+      <section className="drive-extender-panel">
+        <h3>Create a mergerfs pool</h3>
+        <p>Choose two or more imported physical drives. Existing files stay on their current drives; a pool is not redundancy.</p>
+        {!poolAvailable&&<div className="drive-extender-install"><span>MergerFS and fuse3 are needed before pooling.</span><button type="button" className="btn btn-light btn-small" disabled={busy||saving||!!plan||!!pendingReview} onClick={()=>void installMergerfs()}>Install MergerFS</button></div>}
+        <fieldset className="drive-extender-checks"><legend>Pool members · different physical disks</legend>{readyDrives.length===0?<small>Import and validate at least two disks first.</small>:readyDrives.map(d=><label key={d.stable_id}><input type="checkbox" checked={poolIds.includes(d.stable_id)} disabled={busy||!!plan||!!pendingReview||!poolAvailable||status?.state==='invalid'} onChange={event=>setPoolIds(current=>event.currentTarget.checked?[...current,d.stable_id]:current.filter(id=>id!==d.stable_id))}/><span>{d.model} · {d.mountpoint}</span></label>)}</fieldset>
+        <button type="button" className="btn btn-primary" disabled={busy||saving||!!plan||!!pendingReview||!poolAvailable||poolIds.length<2||status?.state==='invalid'} onClick={()=>setPendingReview({operation:'pool',request:{stable_ids:poolIds}})}>Review pool</button>
+      </section>
+      <section className="drive-extender-panel">
+        <h3>Allocate application storage</h3>
+        <p>Choose a managed drive or validated pool for each service. Nexus reserves the directories and records the assignments; it does not move existing application data.</p>
+        {DRIVE_EXTENDER_SERVICES.map(([key,label])=><label className="drive-extender-allocation" key={key}>{label}<select value={allocationTargets[key]||''} disabled={busy||!!plan||!!pendingReview||targets.length===0||status?.state==='invalid'} onChange={event=>setAllocationTargets(current=>({...current,[key]:event.target.value}))}>
+          <option value="">Leave unassigned</option>{targets.map(target=><option key={target.value} value={target.value}>{target.label}</option>)}
+        </select></label>)}
+        <button type="button" className="btn btn-primary" disabled={busy||saving||!!plan||!!pendingReview||Object.values(allocationTargets).every(value=>!value)||status?.state==='invalid'} onClick={()=>setPendingReview({operation:'allocation',request:{allocations:Object.fromEntries(Object.entries(allocationTargets).filter(([,target])=>!!target))}})}>Review allocations</button>
+        {Object.keys(status?.allocations??{}).length>0&&<ul className="drive-extender-live-list">{Object.entries(status!.allocations).map(([key,value])=><li key={key}><strong>{key.replace('-',' ')}:</strong> {value.path} · {value.status.replaceAll('_',' ')} · {value.service_user}{value.owner?` owns it`:' owner pending'}</li>)}</ul>}
+      </section>
+      <section className="drive-extender-panel">
+        <h3>Recover storage configuration</h3>
+        <p>Restore a root-owned saved configuration and its Nexus-managed mount/pool units. Recovery never formats disks or moves user files.</p>
+        <label>Saved snapshot<select value={snapshotId} disabled={busy||!!plan||!!pendingReview||snapshots.length===0} onChange={event=>setSnapshotId(event.target.value)}>
+          <option value="">Choose a recovery snapshot</option>{snapshots.map(item=><option key={item.snapshot_id} value={item.snapshot_id}>{new Date(item.created_epoch*1000).toLocaleString()} · {item.operation} · {item.snapshot_id}</option>)}
+        </select></label>
+        {snapshots.length===0&&<small>No saved Drive Extender recovery snapshot is available yet.</small>}
+        <button type="button" className="btn btn-light" disabled={busy||saving||!!plan||!!pendingReview||!snapshotId} onClick={()=>setPendingReview({operation:'recover',request:{snapshot_id:snapshotId}})}>Review recovery</button>
+      </section>
+    </div>
+    {imported.length>0&&<details className="drive-extender-inventory"><summary>Managed drives and pool validation</summary>
+      <ul>{imported.map(d=><li key={d.stable_id}><strong>{d.model}</strong> · {d.filesystem.toUpperCase()} · {d.mountpoint} · {d.available_bytes===null?'free space unavailable':`${(d.available_bytes/1024**3).toFixed(1)} GiB free`} · {d.valid?'validated':d.status}</li>)}</ul>
+      {status?.pool&&<p><strong>MergerFS:</strong> {status.pool.mountpoint} · {status.pool.status} · {status.pool.members.length} members</p>}
+    </details>}
+    {pendingReview&&!plan&&<div className="drive-extender-auth-review">
+      <div className="storage-wizard-heading"><div><strong>First authorisation · {operationLabel(pendingReview.operation)}</strong><small>This step runs read-only checks and creates a five-minute review plan.</small></div></div>
+      <div className="storage-auth-fields"><label>Type <code>{DRIVE_EXTENDER_ARM_CONFIRMATION}</code><input value={firstPhrase} disabled={busy||saving} autoComplete="off" onChange={event=>setFirstPhrase(event.target.value)}/></label>
+        <label>Current owner password<input type="password" value={firstPassword} disabled={busy||saving} autoComplete="current-password" onChange={event=>setFirstPassword(event.target.value)}/></label>
+        <button type="button" className="btn btn-primary" disabled={busy||saving||firstPhrase!==DRIVE_EXTENDER_ARM_CONFIRMATION||!firstPassword} onClick={()=>void arm(pendingReview.operation,pendingReview.request)}>{busy||saving?'Checking…':'Prepare read-only review'}</button>
+        <button type="button" className="btn btn-light" disabled={busy||saving} onClick={()=>{setPendingReview(null);setFirstPhrase('');setFirstPassword('');}}>Cancel review</button></div>
+    </div>}
+    {plan&&<div className="drive-extender-final-review">
+      <div className="storage-wizard-heading"><div><strong>Final review · second authorisation required</strong><small>This plan expires at {expires}; disks and configuration are checked again before changes.</small></div><span className="tag">{operationLabel(authorization!.operation)}</span></div>
+      <pre>{JSON.stringify(plan.observations,null,2)}</pre>
+      <div className="storage-auth-fields storage-final-auth">
+        <label>Type exactly <code>{plan.confirmation_phrase}</code><input value={secondPhrase} disabled={busy||saving} autoComplete="off" onChange={event=>setSecondPhrase(event.target.value)}/></label>
+        <label>Re-enter current owner password<input type="password" value={secondPassword} disabled={busy||saving} autoComplete="current-password" onChange={event=>setSecondPassword(event.target.value)}/></label>
+        <button type="button" className="btn btn-danger" disabled={busy||saving||secondPhrase!==plan.confirmation_phrase||!secondPassword} onClick={()=>void commit()}>{busy||saving?'Applying…':'Authorise reviewed change'}</button>
+      </div>
+    </div>}
+    <p className="small-muted drive-extender-foot">Supported filesystems: ext4 and XFS. MergerFS combines file paths but provides no redundancy. Import, pool and allocation setup do not copy or relocate user data. Check the validation state and keep an independent backup.</p>
+  </Tile>;
+}
+
 function DiskInventoryPage({report,error,targets,targetError,smb,smbError,owner,csrf,onRefresh}:{report:DiskInventory|null;error:string|null;targets:BackupTargets|null;targetError:string|null;smb:SmbServiceStatus|null;smbError:string|null;owner:boolean;csrf:string;onRefresh:()=>void}) {
   const [selectedMount,setSelectedMount] = useState('');
   const [minimumFreeGiB,setMinimumFreeGiB] = useState('100');
   const [diskFilter,setDiskFilter] = useState('');
-  const [storageLayout,setStorageLayout] = useState<'independent'|'mergerfs'>('independent');
-  const [storageMounts,setStorageMounts] = useState<string[]>([]);
-  const [storageCopyState,setStorageCopyState] = useState<'idle'|'copied'|'failed'>('idle');
   // A mount disappearing during refresh must never remain a selectable target.
   const currentMount = targets?.mounts.some(mount => mount.mountpoint === selectedMount) ? selectedMount : '';
   const review = reviewObservedTarget(targets,currentMount,minimumFreeGiB);
@@ -1181,41 +1393,15 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError,owner,
   const normalizedDiskFilter=diskFilter.trim().toLocaleLowerCase();
   const filteredDisks=observed?.filter(d=>!normalizedDiskFilter ||
     [d.model || '',d.name,d.media,d.filesystem,role(d.assignment),smartLabel(d)].join(' ').toLocaleLowerCase().includes(normalizedDiskFilter)) ?? [];
-  const storageCandidates=owner&&!report?.inventory_truncated?(observed??[]).flatMap(d=>{
-    if(d.identity_status!=='unique_reported'||!d.stable_id||d.read_only!==false||d.removable!==false||
-      d.assignment!=='mounted'||(d.smart.status==='available'&&d.smart.health==='failed'))return [];
-    return d.partitions.flatMap(partition=>{
-      if(!['ext4','xfs'].includes(partition.filesystem)||partition.mount_status!=='mounted'||!partition.filesystem_uuid)return [];
-      return partition.mountpoints.filter(mountpoint=>
-        /^\/(?:mnt|media|srv)\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/.test(mountpoint)&&
-        mountpoint!=='/srv/nexus-pool'&&!mountpoint.startsWith('/srv/nexus-pool/')&&
-        !mountpoint.includes('/.nexus-pool/'))
-        .map(mountpoint=>({mountpoint,selectionKey:`${d.stable_id}|${mountpoint}`,stableId:d.stable_id!,diskName:d.name,
-          model:d.model||d.name,filesystem:partition.filesystem,filesystemUuid:partition.filesystem_uuid!,
-          capacityBytes:partition.size_bytes}));
-    });
-  }).sort((a,b)=>a.mountpoint.localeCompare(b.mountpoint)):[];
-  const selectedStorageMembers=storageMounts.map(key=>storageCandidates.find(candidate=>candidate.selectionKey===key))
-    .filter((candidate):candidate is typeof storageCandidates[number]=>!!candidate);
-  const selectedStorageDiskIds=new Set(selectedStorageMembers.map(member=>member.stableId));
-  const storageLayoutReady=selectedStorageMembers.length>0&&
-    (storageLayout==='independent'||(selectedStorageMembers.length>=2&&selectedStorageDiskIds.size===selectedStorageMembers.length));
-  const storageCommand=storageLayoutReady
-    ? `sudo /usr/bin/nexus-storage-pool configure --layout ${storageLayout}`+
-      selectedStorageMembers.map(member=>` --branch ${shellQuote(member.mountpoint)}`).join('') : '';
-  async function copyStorageCommand(){
-    if(!storageCommand)return;
-    try{await navigator.clipboard.writeText(storageCommand);setStorageCopyState('copied');}
-    catch{setStorageCopyState('failed');}
-  }
   const jumpToBackupPreflight=()=>{
     const target=document.getElementById('backup-destination-preflight');
     target?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
     target?.focus({preventScroll:true});
   };
   return <div className="content-stack disk-management-page">
-    <div className="section-top"><div><span className="eyebrow">DISK INVENTORY</span><h2>Manage server disks</h2></div><div className="disk-top-actions"><span className="tag">Inventory · guided disk setup</span><button type="button" className="btn btn-primary disk-review-button" aria-controls="backup-destination-preflight" onClick={jumpToBackupPreflight}>Review backup destinations</button></div></div>
+    <div className="section-top"><div><span className="eyebrow">SERVER STORAGE</span><h2>Drive Extender</h2></div><div className="disk-top-actions"><span className="tag">{report?.device_count ?? '—'} detected disks</span><button type="button" className="btn btn-primary disk-review-button" aria-controls="backup-destination-preflight" onClick={jumpToBackupPreflight}>Review backup destinations</button></div></div>
     <StorageFormatWizard report={report} owner={owner} csrf={csrf} onRefresh={onRefresh}/>
+    <DriveExtenderManager report={report} owner={owner} csrf={csrf} onRefresh={onRefresh}/>
     <Tile>
       <div className="tile-title"><span><Icon name="storage"/> Host disk inventory</span><span className="tag">{report?.device_count ?? '—'}{report?.inventory_truncated ? '+' : ''} disks</span></div>
       <ErrorMessage message={error}/>
@@ -1266,39 +1452,6 @@ function DiskInventoryPage({report,error,targets,targetError,smb,smbError,owner,
       {report?.status==='available' && report.disks.length===0 && <p className="small-muted">No supported physical-looking block disks were reported by the host.</p>}
       <p className="small-muted">Read and write rates are averages of completed host block-device I/O between observations, refreshed about every 30 seconds. They do not measure filesystem cache activity. A reported WWID or UUID can be missing, duplicated or stale. Inventory never approves a drive for formatting. The optional SMART probe runs outside Core and does not perform self-tests.</p>
     </Tile>
-    {owner&&<Tile>
-      <div className="tile-title"><span><Icon name="storage"/> Configure storage layout</span><span className="tag">B023 · local confirmation required</span></div>
-      <p>Choose how already-mounted data volumes should be presented. Nexus prepares a command for a local terminal; the browser never mounts or changes disks.</p>
-      <div className="storage-layout-controls">
-        <label htmlFor="storage-layout-select">Storage layout<select id="storage-layout-select" value={storageLayout}
-          onChange={event=>{setStorageLayout(event.target.value as 'independent'|'mergerfs');setStorageCopyState('idle');}}>
-          <option value="independent">Independent volumes · each keeps its own path</option>
-          <option value="mergerfs">File-level pool · mergerfs · 2+ physical disks</option>
-        </select></label>
-        <p className="small-muted">ZFS profiles and block-level JBOD/RAID0 are not configured here. Nexus does not import unmounted filesystems; format or mount setup is a separate local operation.</p>
-      </div>
-      {storageCandidates.length===0
-        ? <p className="small-muted">No eligible mounted ext4/XFS data volumes were observed. Mount a separate data filesystem under <code>/mnt</code>, <code>/media</code> or <code>/srv</code>. Mergerfs also requires a persistent systemd mount.</p>
-        : <fieldset className="storage-volume-list"><legend>Choose mounted volumes</legend>{storageCandidates.map(candidate=>{
-            const checked=storageMounts.includes(candidate.selectionKey);
-            const selectedElsewhere=selectedStorageMembers.some(member=>member.stableId===candidate.stableId&&member.mountpoint!==candidate.mountpoint);
-            const free=targets?.mounts.find(mount=>mount.mountpoint===candidate.mountpoint)?.available_bytes??null;
-            return <label className="storage-volume-option" key={candidate.mountpoint}>
-              <input type="checkbox" checked={checked} disabled={!checked&&selectedElsewhere}
-                onChange={event=>{const shouldSelect=event.currentTarget.checked;setStorageCopyState('idle');setStorageMounts(current=>shouldSelect
-                  ? [...current.filter(key=>storageCandidates.some(item=>item.selectionKey===key)),candidate.selectionKey]
-                  : current.filter(key=>key!==candidate.selectionKey));}}/>
-              <span><strong>{candidate.mountpoint}</strong><small>{candidate.model} · {candidate.diskName} · {candidate.filesystem.toUpperCase()} · {size(candidate.capacityBytes)}</small>
-                <small>Reported identity: <code>{candidate.stableId}</code>{free!==null?` · ${size(free)} free`:' · free space unavailable'}</small></span>
-            </label>;
-          })}</fieldset>}
-      {storageLayout==='mergerfs'&&<p className="storage-format-warning"><strong>Pooling is not redundancy.</strong> Mergerfs combines file paths, while each file remains wholly on one disk. A failed member makes files on that disk unavailable; files are not moved or split. Nexus uses a dedicated <code>.nexus-pool/</code> directory on each selected volume and creates <code>/srv/nexus-pool</code>.</p>}
-      {storageCommand&&<div className="storage-format-command"><strong>Review and run locally</strong><code>{storageCommand}</code>
-        <button type="button" className="btn btn-primary" onClick={()=>void copyStorageCommand()}>{storageCopyState==='copied'?'Copied command':storageCopyState==='failed'?'Copy failed — select the command':'Copy local command'}</button>
-      </div>}
-      {!storageCommand&&storageMounts.length>0&&storageLayout==='mergerfs'&&<p className="small-muted" role="status">Select at least two volumes on different physical disks to prepare a mergerfs command.</p>}
-      <p className="small-muted">The local command rechecks disk IDs and live filesystem UUIDs and requires exact typed confirmation. Mergerfs also requires active persistent systemd mount units. It never formats, imports or mounts a disk. After setup, use <code>sudo nexus-storage-pool status</code> locally to review service state.</p>
-    </Tile>}
     <Tile>
       <div className="tile-title" id="backup-destination-preflight" tabIndex={-1}><span><Icon name="backup"/> Backup destination preflight</span><span className="tag">B011 · Read-only</span></div>
       <ErrorMessage message={targetError}/>
@@ -1766,7 +1919,7 @@ export default function App(){
   const cap=modules?.find(x=>x.id===CAPABILITY_BY_PAGE[page]);
   const current=PAGES.find(x=>x.id===page) ?? PAGES[0];
   const transport=window.location.protocol==='https:'?'HTTPS':'HTTP';
-  return <div className={`shell ${dark?'theme-dark':''}`}>
+  return <div className={`shell ${dark?'theme-dark':''} ${page==='storage'?'storage-active':''}`}>
     <a className="skip-link" href="#main-content">Skip to main content</a>
     <header className="console-header"><div className="console-header-row">
       <div className="console-brand"><GlassIcon name="brand"/><span className="console-brand-text"><strong>Nexus <span>NX</span></strong><small>HOME SERVER CONSOLE</small></span></div>
@@ -1788,7 +1941,7 @@ export default function App(){
       return <button type="button" key={id} className={`top-nav-button ${page===id?'selected':''}`} aria-label={label===item.name?label:`${label} (${item.name})`} aria-current={page===id?'page':undefined} onClick={()=>setPage(id)}>{id==='components'?<span className="glass-icon"><Icon name="server" size={32}/></span>:<GlassIcon name={art}/>}<span>{label}</span></button>;
     })}</nav></header>
     <div className="workspace"><div className="console-toolbar"><button className="btn btn-light btn-small" disabled={refreshing} onClick={()=>{void refresh();liveRefresh.current();buildRefresh.current();}}><Icon name="refresh" size={15}/><span>{refreshing?'Checking…':'Refresh'}</span></button><span><Icon name="lock" size={13}/> Nexus console</span></div>
-      <main id="main-content" tabIndex={-1} className="main-content"><header className="topbar"><div className="topbar-text"><span className="eyebrow">NEXUS CONSOLE / {page==='overview'?'DASHBOARD':current.group}</span><h1>{current.name}</h1>{page==='overview'&&<p>Everything at home. All in one place.</p>}</div><span className="last-checked"><Icon name="clock" size={14}/> Last checked {timeLabel(checked)}</span></header>
+      <main id="main-content" tabIndex={-1} className="main-content"><header className="topbar"><div className="topbar-text"><span className="eyebrow">NEXUS CONSOLE / {page==='overview'?'DASHBOARD':current.group}</span><h1>{page==='storage'?'Set up storage':current.name}</h1>{page==='overview'&&<p>Everything at home. All in one place.</p>}{page==='storage'&&<p>Choose drives and a layout. System disks are protected.</p>}</div><span className="last-checked"><Icon name="clock" size={14}/> Last checked {timeLabel(checked)}</span></header>
         {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} disks={disks} diskError={disksError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError} owner={session.role==='owner'} csrf={session.csrf} onRefresh={refreshAfterStorage}/>:page==='shares'?<SharedFoldersPage smb={smbStatus} error={smbStatusError} targets={backupTargets} targetsError={backupTargetsError} onOpenStorage={()=>setPage('storage')} owner={session.role==='owner'} csrf={session.csrf}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='server-setup'?<ServerSetup me={session} targets={backupTargets} onDashboard={()=>setPage('overview')}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:page==='components'?<MaintenancePage me={session} onApplications={()=>setPage('apps')} onVMs={()=>setPage('virtualisation')} onBackups={()=>setPage('backups')} onStorage={()=>setPage('storage')} onSetup={()=>setPage('server-setup')}/>:page==='apps'?<ApplicationsPage owner={session.role==='owner'} csrf={session.csrf} onNavigate={setPage}/>:page==='virtualisation'?<VirtualMachinesPage owner={session.role==='owner'} csrf={session.csrf}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap} owner={session.role==='owner'} csrf={session.csrf}/></>}
       </main><footer className="footer"><span><Icon name="shield" size={15}/> Project Nexus · Local console · No sample data presented as live</span><span>Installed {buildLabel(installedBuild)} · Connection {checked?'checked':'unverified'}</span></footer>
     </div>

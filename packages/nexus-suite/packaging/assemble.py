@@ -369,6 +369,8 @@ def assemble(components: Path, staging: Path, repo: Path, versions: dict[str, st
         (assets / "assets/nexus-storage-format").read_bytes(), 0o755)
     put(staging, "usr/bin/nexus-storage-pool",
         (assets / "assets/nexus-storage-pool").read_bytes(), 0o755)
+    put(staging, "usr/bin/nexus-drive-extender",
+        (repo / "services/nexus-storage/drive_extender.py").read_bytes(), 0o755)
     put(staging, "usr/bin/nexus-containers",
         (assets / "assets/nexus-containers").read_bytes(), 0o755)
     put(staging, "usr/bin/nexus-music",
@@ -403,8 +405,8 @@ Description: Nexus all-in-one local server console (pre-alpha)
  Integrates Core, Recovery, HTTPS owner Auth, compiled Classic Glass,
  diagnostics, network metrics and read-only disk monitoring. Owner-reviewed
  package transactions and a separate reboot action are development features.
- Core/Recovery run locally; private LAN HTTPS defaults on for fresh installs; owner enrolment requires a local one-time code. Disk formatting is only an owner-visible command for a local root terminal; it never runs from the web console or package setup.
- Storage layout commands support independent-volume records and an optional local mergerfs pool over already-mounted persistent ext4/XFS filesystems. They require operator review in a terminal and do not import or format disks.
+ Core/Recovery run locally; private LAN HTTPS defaults on for fresh installs; owner enrolment requires a local one-time code. Disk formatting remains a separate destructive owner-reviewed action.
+ The Storage page can import unmounted ext4/XFS data filesystems without formatting, create UUID-based persistent mounts, build a mergerfs pool and allocate dedicated application directories. Every storage change requires two owner password checks and typed review; no existing file data is moved.
  This is not a finished backup, verified pool recovery or verified recovery server.
 """
     put(staging, "DEBIAN/control", control.encode())

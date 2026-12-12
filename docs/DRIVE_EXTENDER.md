@@ -1,6 +1,6 @@
 # Nexus Drive Extender — mixed-disk pooling, balancing and protection
 
-**Design status:** A local mergerfs configuration slice and read-only Guardian planner are implemented but not accepted for production; balancing, replication, import and recovery remain planned. **Baseline:** Debian 13.8 (Trixie). **Date:** 2026-12-11.
+**Design status:** The alpha3-81 Drive Extender management slice adds guided non-destructive import, persistent mounting, graphical mergerfs setup, application directory allocation, two-step owner authorisation, and checksummed configuration snapshots. It has not been tested on disposable disks or accepted for production. Balancing, replication, parity and evacuation remain planned. **Baseline:** Debian 13.8 (Trixie). **Date:** 2026-12-12.
 
 See [Guardian folder protection and Survival Lab](GUARDIAN_PROTECTION.md) and [tested read-only planning CLI](../services/nexus-storage/README.md).
 
@@ -8,13 +8,19 @@ See [Guardian folder protection and Survival Lab](GUARDIAN_PROTECTION.md) and [t
 
 The authenticated owner Storage page now offers an ext4/XFS wizard for one or more unmounted data disks with unique WWID/serial identities. The first current-password reauthentication and typed phrase request a read-only formatter preflight and create a root-only, five-minute one-use plan. After reviewing all disks, a second current-password reauthentication and a typed phrase binding every stable ID consume the plan and request formatting through the fixed setup broker. The formatter rechecks the complete plan before writes and each disk immediately before use. It refuses incomplete or duplicate identities, the active root disk, mounted filesystems, active swap and block devices with holders. It creates one GPT partition and filesystem, then stops: it does not mount the filesystem, import existing data or configure a pool. The slice is implemented but not verified on disposable disks or in a VM; formatting is destructive and multi-disk operations are sequential.
 
-### B023 local volume and pool setup (alpha3-66)
+### B024 guided import, mounting, pooling and allocation (alpha3-81)
 
-The owner Storage page can prepare a local command for already-mounted, writable ext4/XFS volumes under `/mnt`, `/media` or `/srv`. **Independent volumes** saves the selected disk identities and filesystem UUIDs without changing their mounts. **Mergerfs** requires at least two distinct physical disks, active persistent systemd mount units, and a new `/srv/nexus-pool` mountpoint. It creates one dedicated `.nexus-pool/` directory on each member, owned by the local user who runs the command, and enables `nexus-storage-pool.service` for boot. The pool path contains only those dedicated directories; existing files at the volume roots are not moved or exposed.
+The owner Storage page imports an unmounted existing ext4/XFS filesystem by its unique physical disk ID and filesystem UUID. It refuses the OS disk, incomplete or duplicate identities, removable/read-only disks, failed SMART, unknown mount state and unsupported filesystems. Import writes a root-owned checksummed Nexus configuration and a systemd mount unit using `/dev/disk/by-uuid/`; it never formats, partitions, copies or moves existing data. No `fstab` entries are replaced.
 
-The web console only copies a command. On the server, the operator runs it with `sudo` in a local terminal and types `SET INDEPENDENT VOLUMES` or `CONFIGURE NEXUS MERGERFS POOL`. The CLI rechecks the live disk ID, UUID, filesystem type, mountpoint and OS-root ancestry after confirmation and before setup. It refuses ambiguous identity, failed SMART, non-persistent mount units and unsafe existing directories. `nexus-storage-pool status` reports saved configuration and systemd state; it does not verify content integrity, redundancy or restore.
+Every import, pool, allocation or recovery action has two owner password checks. The first requests a read-only preflight and creates a five-minute root-only plan. The console shows the observed change and exact confirmation phrase. The second password check and phrase consume the one-use plan; the helper rechecks the live identity, filesystem and configuration before applying it. Package installation does not import disks or start a storage writer.
 
-This is **file-level pooling**, not traditional block-level JBOD or RAID0, and it provides no redundancy. Each file is stored entirely on one member; a file on a missing or failed member is unavailable. The service binds its lifetime to member mount units and refuses startup if a branch is missing. This is implemented but unverified with disposable mixed-size disks or a VM. Existing-filesystem import, automated mount creation, balancing, evacuation, network shares, ZFS profiles and recovery workflows remain separate work.
+Mergerfs setup is graphical and requires at least two imported physical disks, installed `mergerfs`/`fuse3`, and an unused `/srv/nexus-pool` path. It creates a dedicated `.nexus-pool/` branch on each drive and a systemd service bound to the persistent member mounts. This is **file-level pooling**, not block-level JBOD/RAID0 and not redundancy: each file remains on one disk, so a failed member makes its files unavailable.
+
+Application allocation reserves per-service directories for backups, Docker, virtual machines and media and records the target in the managed configuration. It does not relocate existing application data, change service data roots, or claim that a backup is running. Use each application's own configuration to adopt the reserved path after reviewing its existing data.
+
+Before each managed change Nexus stores a root-owned snapshot of the prior config and managed systemd units. The Storage page validates the config checksum, mount UUID/type, unit checksums, pool state, allocation directories and snapshot checksums. Recovery can restore a selected snapshot after a second review; it does not format disks or move user files. A corrupt current configuration can still be recovered from a valid snapshot. Recovery refuses to overwrite a systemd unit whose content no longer matches Nexus's saved checksum.
+
+The workflow is implemented but **unverified on disposable mixed-size disks or in a VM**. Existing B023 terminal-managed pools are not automatically imported or migrated. Balancing, evacuation, replication, parity, network shares and ZFS profiles remain separate work. Mergerfs has no redundancy; maintain independent backups.
 
 ## Product promise
 
@@ -68,7 +74,7 @@ Debian 13 system disk (OS) — not part of Drive Extender
 A **WHS-style storage overview** containing:
 - One large *Nexus Storage Pool* indicator: 24 TB raw in example; available space excludes copies/parity/reserved.
 - Individual drive tiles, model/serial, filesystem, SMART health, temperature, physical capacity, % full and active data.
-- **Prepare disks first:** detect an unassigned disk by stable identity, inspect SMART and mount state, import existing ext4/XFS or explicitly format a selected disk as ext4/XFS after a clear destructive confirmation; then verify its mount and ownership. Only the local formatting-command slice is implemented; import and mount ownership are still planned.
+- **Prepare disks first:** inspect stable identity, SMART and mount state; import an existing unmounted ext4/XFS filesystem without formatting, or use the separate destructive formatting wizard; then verify the UUID mount and configuration.
 - **Configure the layout second:** choose independent volumes or a mergerfs file-level pool (JBOD-style at the file layer, not block-level JBOD). Offer ZFS profiles only after their capacity, disk-failure and recovery gates pass. Traditional linear JBOD/RAID0 is not the default.
 - Drive-remove wizard → calculate remaining per-drive space, evacuate files, verify checksums and copy redundancy, remove branch only after success.
 - *Balancing*: default policy on **new writes**, separate **Rebalance existing files** queue with preflight and progress; optional schedule if pool is significantly imbalanced.
@@ -133,3 +139,4 @@ A **WHS-style storage overview** containing:
 - [Greyhole upstream releases](https://github.com/gboudreau/Greyhole/releases)
 - [Debian Trixie mergerfs package](https://packages.debian.org/trixie/mergerfs)
 - [Debian Trixie SnapRAID package](https://packages.debian.org/trixie/snapraid)
+

@@ -35,6 +35,30 @@
 .disk-detail-content code{white-space:normal;overflow-wrap:anywhere}
 @media(max-width:580px){.disk-facts{grid-template-columns:1fr 1fr;gap:10px}.disk-heading strong{font-size:12px}}
 
+/* B024 guided Drive Extender setup and validation. */
+.drive-extender-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:16px 0}
+.drive-extender-panel{display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-width:0;padding:15px;border:1px solid var(--border);border-radius:12px;background:var(--pale)}
+.drive-extender-panel h3{margin:0;font-size:14px}
+.drive-extender-panel p,.drive-extender-panel small{margin:0;color:var(--muted);font-size:11px;line-height:1.55}
+.drive-extender-panel>label,.drive-extender-allocation{display:grid;gap:5px;width:100%;color:var(--muted);font-size:11px;font-weight:700}
+.drive-extender-panel select{width:100%;min-width:0}
+.drive-extender-checks{display:grid;gap:7px;width:100%;margin:0;padding:10px;border:1px solid var(--border);border-radius:9px}
+.drive-extender-checks legend{padding:0 5px;color:var(--muted);font-size:10px;font-weight:700}
+.drive-extender-checks label{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--ink);font-weight:500;overflow-wrap:anywhere}
+.drive-extender-checks input{flex:0 0 auto}
+.drive-extender-allocation{margin:0 0 2px}
+.drive-extender-install{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:9px;border:1px solid var(--border);border-radius:9px;font-size:10px;color:var(--muted)}
+.drive-extender-validation{padding:11px 13px;border:1px solid rgba(205,139,46,.4);border-radius:10px;background:rgba(222,171,83,.1);font-size:11px}
+.drive-extender-validation ul{margin:6px 0 0;padding-left:18px;color:var(--muted)}
+.drive-extender-inventory{padding:12px 4px;border-top:1px solid var(--border);font-size:11px}
+.drive-extender-inventory summary{cursor:pointer;font-weight:700}
+.drive-extender-inventory ul{padding-left:19px;color:var(--muted);line-height:1.7}
+.drive-extender-live-list{width:100%;margin:4px 0 0;padding:10px 10px 10px 25px;border-top:1px solid var(--border);color:var(--muted);font-size:10px;overflow-wrap:anywhere}
+.drive-extender-auth-review,.drive-extender-final-review{display:grid;gap:12px;margin-top:15px;padding:15px;border:1px solid var(--border);border-radius:12px;background:rgba(79,140,192,.07)}
+.drive-extender-final-review pre{max-height:260px;overflow:auto;margin:0;padding:12px;border-radius:8px;background:#102b43;color:#e8f3fb;font-size:10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.drive-extender-foot{margin:13px 0 0;padding-top:11px;border-top:1px solid var(--border)}
+@media(max-width:760px){.drive-extender-grid{grid-template-columns:1fr}}
+
 
 /* B011: read-only, never-approved backup destination review. */
 .backup-review{margin:16px 0;padding:15px;border:1px solid var(--border);border-radius:12px;background:var(--pale)}

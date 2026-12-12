@@ -220,10 +220,24 @@ export type RedactedDiagnostics = { format: 'nexus-redacted-support-bundle-v1'; 
   contains_network_identifiers: false; telemetry: HostTelemetry; generated_at: string };
 
 
-export type SetupAction = 'hostname'|'network-review'|'backup-review'|'rdp-install'|'rdp-enable'|'rdp-disable'|'gnome-rdp-install'|'gnome-rdp-prepare'|'gnome-rdp-enable'|'gnome-rdp-disable'|'power-always-on'|'power-allow-os-sleep'|'wol-enable'|'wol-disable'|'hardware-profile'|'hardware-governor'|'smart-install'|'smart-enable'|'smart-disable'|'docker-install'|'docker-engine-start'|'docker-sample-up'|'docker-sample-update'|'docker-sample-restart'|'docker-sample-stop'|'docker-sample-remove'|'music-install'|'music-enable'|'music-disable'|'music-restart'|'music-library-set'|'music-rescan'|'music-sharing-enable'|'music-sharing-disable'|'vm-host-install'|'vm-host-enable'|'vm-start'|'vm-shutdown'|'smb-enable'|'smb-disable'|'storage-format-arm'|'storage-format-commit'|'cloudflare-hostname'|'cloudflare-disable'|'finish'|'urbackup-install'|'mergerfs-install'|'system-update-check'|'system-update-review'|'system-update-apply'|'system-reboot';
+export type SetupAction = 'hostname'|'network-review'|'backup-review'|'rdp-install'|'rdp-enable'|'rdp-disable'|'gnome-rdp-install'|'gnome-rdp-prepare'|'gnome-rdp-enable'|'gnome-rdp-disable'|'power-always-on'|'power-allow-os-sleep'|'wol-enable'|'wol-disable'|'hardware-profile'|'hardware-governor'|'smart-install'|'smart-enable'|'smart-disable'|'docker-install'|'docker-engine-start'|'docker-sample-up'|'docker-sample-update'|'docker-sample-restart'|'docker-sample-stop'|'docker-sample-remove'|'music-install'|'music-enable'|'music-disable'|'music-restart'|'music-library-set'|'music-rescan'|'music-sharing-enable'|'music-sharing-disable'|'vm-host-install'|'vm-host-enable'|'vm-start'|'vm-shutdown'|'smb-enable'|'smb-disable'|'storage-format-arm'|'storage-format-commit'|'storage-drive-arm'|'storage-drive-commit'|'cloudflare-hostname'|'cloudflare-disable'|'finish'|'urbackup-install'|'mergerfs-install'|'system-update-check'|'system-update-review'|'system-update-apply'|'system-reboot';
 export const SESSION_SETUP_ACTIONS: ReadonlySet<SetupAction> = new Set<SetupAction>(['hostname','rdp-install','gnome-rdp-install','power-always-on','power-allow-os-sleep','wol-enable','wol-disable','hardware-profile','hardware-governor','smart-install','smart-enable','smart-disable','docker-install','docker-engine-start','docker-sample-up','docker-sample-update','docker-sample-restart','docker-sample-stop','docker-sample-remove','music-install','music-enable','music-disable','music-restart','music-library-set','music-rescan','music-sharing-enable','music-sharing-disable','urbackup-install','mergerfs-install','vm-host-install','vm-host-enable','vm-start','vm-shutdown','smb-enable','smb-disable','system-update-check','system-update-review','system-update-apply','system-reboot']);
 export type SetupJob = {action:SetupAction;state:'running'|'completed'|'failed'|'interrupted';started:number;message:string};
 export type StorageFormatAuthorization = {version:1;created_epoch:number;expires_epoch:number;layout:'independent'|'mergerfs';plan:{source:'nexus_storage_format_preflight';data_simulated:false;filesystem:'ext4'|'xfs';stable_ids:string[];confirmation_phrase:string;targets:Array<{stable_id:string;model:string;path:string;size_bytes:number;major_minor:[number,number];old_layout:string}>;plan_sha256:string}};
+export type DriveExtenderOperation = 'import'|'pool'|'allocation'|'recover';
+export type DriveExtenderPlan = {source:'nexus_drive_extender_plan';schema_version:1;operation:DriveExtenderOperation;
+  request:Record<string,unknown>;nonce:string;created_epoch:number;observations:Record<string,unknown>;
+  plan_sha256:string;confirmation_phrase:string};
+export type DriveExtenderAuthorization = {version:1;created_epoch:number;expires_epoch:number;
+  operation:DriveExtenderOperation;plan:DriveExtenderPlan};
+export type DriveExtenderStatus = {source:'nexus_drive_extender_status';data_simulated:false;
+  state:'not_configured'|'ready'|'degraded'|'invalid';valid:boolean;errors:string[];
+  drives:Array<{stable_id:string;model:string;filesystem:'ext4'|'xfs';filesystem_uuid:string;
+    mountpoint:string;size_bytes:number|null;available_bytes:number|null;valid:boolean;status:string}>;
+  pool:{mountpoint:string;active:boolean;mounted:boolean;unit_valid:boolean;members:string[];
+    valid:boolean;status:'ready'|'degraded'}|null;
+  allocations:Record<string,{path:string;target:string;service_user:string;owner:string|null;valid:boolean;status:string}>;
+  recovery:{snapshots:Array<{snapshot_id:string;created_epoch:number;operation:string}>}};
 export type UnitState = {load:string;active:string;enabled:string};
 export type MusicServerStatus = {available:boolean;source:'nexus_owntone_adapter';data_simulated:false;scope:'optional_owntone_loopback_or_private_lan_daap';
   supported_for_install:boolean;install_available:boolean;managed:boolean;installed:boolean;enabled:boolean;state:string;
@@ -283,6 +297,7 @@ export type SetupStatus = {ok:true;hostname:string;
   gnome_rdp?:{gnome:boolean;installed?:boolean;nft_available?:boolean;managed?:boolean;prepared?:boolean;guard_verified?:boolean;state:string;unit?:string;port?:number|null;credentials_configured?:boolean;certificate_fingerprint?:string|null;lan_address?:string|null;lan_subnet?:string|null;client_login_verified:false};
   health?:SystemHealth|null; applications:ApplicationsStatus; virtualisation?:VirtualisationStatus;
   storage_format_authorization?:StorageFormatAuthorization|null;
+  drive_extender?:DriveExtenderStatus;drive_extender_authorization?:DriveExtenderAuthorization|null;
   power?:PowerStatus|null;
   smart:{tools_installed:boolean;timer:UnitState};cloudflare:CloudflareTunnelStatus;storage_approved:false;client_login_verified:false};
 

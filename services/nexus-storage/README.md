@@ -24,6 +24,9 @@ Inputs are in **GiB**, not TB. Drives require stable IDs and a *physical* identi
 
 Future backend integration needs physical disk inventory, a verified-copy catalogue, constrained privileged worker, crash-safe copy queues, and separate off-site backup status. **Never represent this output as proof of protection.**
 
-The Nexus Suite alpha3-65 also includes a separate `nexus-storage-format` local command. The owner-only web page can prepare its command for ext4 or XFS, but does not execute it. The CLI requires a local root terminal, revalidates unique stable identity and active use, and asks for the exact `ERASE <stable ID>` before creating a GPT partition and filesystem. It does not mount, import, or pool disks. This formatter is implemented but still needs disposable-disk and VM acceptance; it is not part of this policy planner.
+The Nexus Suite includes a separate `nexus-storage-format` command for destructive filesystem creation. The owner-only web page requires two current-password checks, an independent-backup acknowledgement, and exact typed confirmations before it can format a disk. The formatter revalidates stable identity and active use; it remains separate from importing an existing filesystem.
+
+The alpha3-81 Suite also packages `drive_extender.py` as `nexus-drive-extender`. The owner-only Drive Extender page can import an existing, unmounted ext4/XFS filesystem without formatting, create a persistent UUID-based systemd mount, create a mergerfs file pool, reserve application directories, validate managed state, and recover a saved configuration. Each change requires two owner password checks and a one-use review plan. Application reservations do not move existing data or change application data roots. MergerFS has no redundancy. This workflow has not yet been accepted on disposable disks or in a VM; see [the feature guide](../../docs/DRIVE_EXTENDER.md).
 
 [Design and safety requirements](../../docs/DRIVE_EXTENDER.md)
+

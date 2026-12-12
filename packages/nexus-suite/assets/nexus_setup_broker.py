@@ -6,6 +6,7 @@ same-origin, CSRF and password checks. No arbitrary commands or storage writes.
 """
 import ipaddress
 import hashlib
+import hmac
 from importlib.util import module_from_spec, spec_from_file_location
 from importlib.machinery import SourceFileLoader
 import json
@@ -31,6 +32,7 @@ VM_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 VM_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+ -]{0,63}\Z")
 CF_CONFIG = Path("/etc/nexus-auth/cloudflare.json")
 STORAGE_AUTHORIZATION = STATE / "storage-format-authorization.json"
+DRIVE_EXTENDER_AUTHORIZATION = STATE / "drive-extender-authorization.json"
 # Installed helper is also a TLS-pinned interactive CLI and the fixed APT hook.
 _maintenance_path = Path(__file__).with_name("nexus-maintenance")
 if not _maintenance_path.is_file():
@@ -61,6 +63,8 @@ ACTIONS = {"hostname": {"name"}, "network-review": {"interface", "mode"},
            "smb-enable": set(), "smb-disable": set(),
            "storage-format-arm": {"stable_ids_json", "filesystem", "layout", "backup_confirmed"},
            "storage-format-commit": {"plan_sha256", "typed_confirmation"},
+           "storage-drive-arm": {"operation", "request_json"},
+           "storage-drive-commit": {"plan_sha256", "typed_confirmation"},
            "cloudflare-disable": set(), "finish": set()}
 ACTION_CONFIRMATIONS = {
     "docker-install": "INSTALL AND ENABLE DOCKER ENGINE",
@@ -88,6 +92,8 @@ ACTION_CONFIRMATIONS = {
     "smb-disable": "DISABLE NEXUS SMB",
     "storage-format-arm": "PREPARE STORAGE FORMAT",
     "storage-format-commit": "FORMAT SELECTED DISKS",
+    "storage-drive-arm": "REVIEW DRIVE EXTENDER CHANGE",
+    "storage-drive-commit": "APPLY DRIVE EXTENDER CHANGE",
 }
 ACTIONS.update(maintenance.ACTIONS)
 ACTION_CONFIRMATIONS.update(maintenance.PHRASES)
@@ -746,6 +752,22 @@ def validate_request(raw):
                 not isinstance(args["typed_confirmation"], str) or
                 len(args["typed_confirmation"]) > 1200):
             raise Refused("invalid_storage_format_confirmation")
+    if action == "storage-drive-arm":
+        if (args["operation"] not in ("import", "pool", "allocation", "recover") or
+                not isinstance(args["request_json"], str) or len(args["request_json"].encode("utf-8")) > 8192):
+            raise Refused("invalid_drive_extender_review")
+        try:
+            parsed = json.loads(args["request_json"], object_pairs_hook=unique_json_object)
+        except (ValueError, TypeError):
+            raise Refused("invalid_drive_extender_request") from None
+        if not isinstance(parsed, dict):
+            raise Refused("invalid_drive_extender_request")
+    if action == "storage-drive-commit":
+        if (not isinstance(args["plan_sha256"], str) or
+                not re.fullmatch(r"[0-9a-f]{64}", args["plan_sha256"]) or
+                not isinstance(args["typed_confirmation"], str) or
+                len(args["typed_confirmation"]) > 256):
+            raise Refused("invalid_drive_extender_confirmation")
     return action, args
 
 
@@ -875,6 +897,132 @@ def read_storage_authorization():
         raise Refused("invalid_storage_authorization_digest")
     if value["expires_epoch"] <= now:
         return None
+    return value
+
+
+def clear_drive_extender_authorization():
+    try:
+        info = DRIVE_EXTENDER_AUTHORIZATION.lstat()
+    except FileNotFoundError:
+        return
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or
+            info.st_mode & 0o077 or info.st_nlink != 1):
+        raise Refused("unsafe_drive_extender_authorization")
+    DRIVE_EXTENDER_AUTHORIZATION.unlink()
+
+
+def checked_drive_extender_plan(plan, operation):
+    required = {"source", "schema_version", "operation", "request", "nonce",
+                "created_epoch", "observations", "plan_sha256", "confirmation_phrase"}
+    if (not isinstance(plan, dict) or set(plan) != required or
+            plan.get("source") != "nexus_drive_extender_plan" or
+            plan.get("schema_version") != 1 or plan.get("operation") != operation or
+            not isinstance(plan.get("request"), dict) or
+            not isinstance(plan.get("observations"), dict) or
+            type(plan.get("created_epoch")) is not int or
+            not isinstance(plan.get("nonce"), str) or
+            not re.fullmatch(r"[0-9a-f]{16}", plan["nonce"]) or
+            not isinstance(plan.get("plan_sha256"), str) or
+            not re.fullmatch(r"[0-9a-f]{64}", plan["plan_sha256"]) or
+            not isinstance(plan.get("confirmation_phrase"), str) or
+            len(plan["confirmation_phrase"]) > 256):
+        raise Refused("invalid_drive_extender_plan")
+    digest_input = {key: value for key, value in plan.items()
+                    if key not in {"created_epoch", "plan_sha256", "confirmation_phrase"}}
+    digest = hashlib.sha256(json.dumps(digest_input, sort_keys=True,
+                                      separators=(",", ":"), ensure_ascii=True).encode("utf-8")).hexdigest()
+    if not hmac.compare_digest(digest, plan["plan_sha256"]):
+        raise Refused("invalid_drive_extender_plan_digest")
+    request = plan["request"]
+    if operation == "import" and set(request) == {"stable_id", "filesystem_uuid"}:
+        prefix = f"IMPORT EXISTING DISK {request['stable_id']}"
+    elif operation == "pool" and set(request) == {"stable_ids"}:
+        prefix = "CREATE MERGERFS POOL"
+    elif operation == "allocation" and set(request) == {"allocations"}:
+        prefix = "ALLOCATE APPLICATION STORAGE"
+    elif operation == "recover" and set(request) == {"snapshot_id"}:
+        prefix = "RESTORE STORAGE CONFIGURATION"
+    else:
+        raise Refused("invalid_drive_extender_plan_request")
+    expected_phrase = f"{prefix} {digest[:8].upper()}"
+    if not hmac.compare_digest(plan["confirmation_phrase"], expected_phrase):
+        raise Refused("invalid_drive_extender_confirmation_phrase")
+    return plan
+
+
+def read_drive_extender_authorization():
+    try:
+        fd = os.open(DRIVE_EXTENDER_AUTHORIZATION, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return None
+    with os.fdopen(fd, "r", encoding="utf-8") as stream:
+        info = os.fstat(stream.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or
+                info.st_mode & 0o077 or info.st_nlink != 1 or info.st_size > 65536):
+            raise Refused("unsafe_drive_extender_authorization")
+        value = json.loads(stream.read(65537))
+    if (not isinstance(value, dict) or
+            set(value) != {"version", "created_epoch", "expires_epoch", "operation", "plan"} or
+            value.get("version") != 1 or type(value.get("created_epoch")) is not int or
+            type(value.get("expires_epoch")) is not int or
+            value.get("expires_epoch") - value.get("created_epoch") != 300 or
+            value.get("operation") not in ("import", "pool", "allocation", "recover")):
+        raise Refused("invalid_drive_extender_authorization")
+    plan = checked_drive_extender_plan(value.get("plan"), value["operation"])
+    now = int(time.time())
+    if value["created_epoch"] > now + 5:
+        raise Refused("invalid_drive_extender_authorization_expiry")
+    if value["expires_epoch"] <= now:
+        return None
+    return {**value, "plan": plan}
+
+
+def observe_drive_extender():
+    try:
+        raw = command("/usr/bin/nexus-drive-extender", "status", timeout=20)
+        if len(raw.encode("utf-8")) > 65536:
+            raise Refused("drive_extender_status_too_large")
+        value = json.loads(raw)
+        if (not isinstance(value, dict) or value.get("source") != "nexus_drive_extender_status" or
+                value.get("data_simulated") is not False or
+                value.get("state") not in ("not_configured", "ready", "degraded", "invalid") or
+                type(value.get("valid")) is not bool or not isinstance(value.get("errors"), list) or
+                not isinstance(value.get("drives"), list) or not isinstance(value.get("allocations"), dict) or
+                not isinstance(value.get("recovery"), dict)):
+            raise Refused("invalid_drive_extender_status")
+        return value
+    except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
+        return {"source": "nexus_drive_extender_status", "data_simulated": False,
+                "state": "invalid", "valid": False,
+                "errors": ["Drive Extender status could not be validated."],
+                "drives": [], "pool": None, "allocations": {},
+                "recovery": {"snapshots": []}}
+
+
+def run_drive_extender_preflight(operation, request):
+    request_json = json.dumps(request, sort_keys=True, separators=(",", ":"))
+    if len(request_json.encode("utf-8")) > 8192:
+        raise Refused("drive_extender_request_too_large")
+    raw = command("/usr/bin/nexus-drive-extender", "preflight", operation,
+                  request_json, timeout=120)
+    if len(raw.encode("utf-8")) > 65536:
+        raise Refused("drive_extender_plan_too_large")
+    value = json.loads(raw)
+    return checked_drive_extender_plan(value, operation)
+
+
+def apply_drive_extender(plan):
+    plan = checked_drive_extender_plan(plan, plan.get("operation") if isinstance(plan, dict) else None)
+    raw = command("/usr/bin/nexus-drive-extender", "apply",
+                  json.dumps(plan, sort_keys=True, separators=(",", ":")), timeout=3600)
+    if len(raw.encode("utf-8")) > 131072:
+        raise Refused("drive_extender_result_too_large")
+    value = json.loads(raw)
+    if (not isinstance(value, dict) or value.get("source") != "nexus_drive_extender_result" or
+            value.get("data_simulated") is not False or not isinstance(value.get("result"), dict) or
+            not isinstance(value.get("status"), dict) or
+            value["status"].get("source") != "nexus_drive_extender_status"):
+        raise Refused("drive_extender_result_unverified")
     return value
 
 
@@ -1093,6 +1241,27 @@ def perform(action, args):
         authorization = {"version": 1, "created_epoch": now,
                          "expires_epoch": now + 300, "layout": args["layout"], "plan": plan}
         atomic_write(STORAGE_AUTHORIZATION, authorization)
+    elif action == "storage-drive-arm":
+        clear_drive_extender_authorization()
+        request = json.loads(args["request_json"], object_pairs_hook=unique_json_object)
+        plan = run_drive_extender_preflight(args["operation"], request)
+        now = int(time.time())
+        authorization = {"version": 1, "created_epoch": now,
+                         "expires_epoch": now + 300,
+                         "operation": args["operation"], "plan": plan}
+        atomic_write(DRIVE_EXTENDER_AUTHORIZATION, authorization)
+    elif action == "storage-drive-commit":
+        authorization = read_drive_extender_authorization()
+        if (authorization is None or
+                authorization["plan"].get("plan_sha256") != args["plan_sha256"] or
+                authorization["plan"].get("confirmation_phrase") != args["typed_confirmation"]):
+            raise Refused("drive_extender_authorization_expired_or_changed")
+        # Consume the plan before the helper rechecks disks and mount state.
+        # A partial change always requires a fresh owner review.
+        clear_drive_extender_authorization()
+        result = apply_drive_extender(authorization["plan"])
+        if result.get("result", {}).get("operation") != authorization["operation"]:
+            raise Refused("drive_extender_operation_mismatch")
     elif action == "storage-format-commit":
         authorization = read_storage_authorization()
         if (authorization is None or
@@ -1221,6 +1390,8 @@ class Controller:
                                  "smb": observe_smb()},
                 "virtualisation": observe_virtualisation(),
                 "storage_format_authorization": read_storage_authorization(),
+                "drive_extender": observe_drive_extender(),
+                "drive_extender_authorization": read_drive_extender_authorization(),
                 "storage_approved": False, "client_login_verified": False}
 
     def submit(self, action, args):
@@ -1297,3 +1468,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
