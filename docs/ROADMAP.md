@@ -8,6 +8,16 @@ These are **feature gates, not promised release dates**. Existing pre-alpha prot
 
 **Feature priority after the foundation gates:** (1) storage: safely import or format selected data disks as ext4/XFS, then configure independent volumes or validated pooling profiles; (2) optional Docker/Compose management; (3) optional KVM/libvirt virtual machines. Disk identity, explicit erase consent and tested recovery remain prerequisites for every destructive storage action.
 
+## Alpha3-80 — Integration, reliability and native console setup
+
+Development source candidate: integrate the maintenance centre into the Classic
+Glass navigation, restore the Applications tab and use the existing signed-in
+owner session for bounded setup actions. Refresh/review require one click;
+package application and reboot require review and backup/workload approval.
+Keep disk erase, account changes, separate UrBackup credentials and remote-access
+security changes protected. See [Alpha3-80 integration](ALPHA3_80_CONSOLE_INTEGRATION.md).
+Full build and disposable Debian 13 acceptance remain pending.
+
 ## Linux Client 0.1.0-7 — GTK4 viewport regression
 
 **Source fix ready, real desktop verification pending.** The 0.1.0-6 GTK

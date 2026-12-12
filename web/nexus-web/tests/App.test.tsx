@@ -766,7 +766,9 @@ describe('connected Glass Console',()=>{
     expect(await screen.findByRole('heading',{name:'Server overview'})).toBeTruthy();
     const nav=screen.getByRole('navigation',{name:'Main navigation'});
     expect(nav.closest('header')?.className).toBe('console-header');
-    expect(within(nav).getAllByRole('button')).toHaveLength(9);
+    expect(within(nav).getAllByRole('button')).toHaveLength(10);
+    expect(within(nav).getByRole('button',{name:'Applications'})).toBeTruthy();
+    expect(within(nav).getByRole('button',{name:/^Components/})).toBeTruthy();
     expect(within(nav).getByText('Overview')).toBeTruthy();
     expect(within(nav).getByText('Server Storage')).toBeTruthy();
     expect(within(nav).getByText('Network Health')).toBeTruthy();

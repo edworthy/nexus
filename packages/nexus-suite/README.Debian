@@ -93,3 +93,22 @@ Removal does not erase user data, Core databases, recovery images, accounts,
 audit history or TLS secrets. Purge removes package-managed conffiles only.
 
 This pre-alpha has no installed-machine or data-recovery production sign-off.
+
+Alpha3-80 integration and reliability
+------------------------------------
+The maintenance journal now allows up to ten minutes of service startup time
+from the observed new boot, not the wall clock at the reboot request. Temporary
+package-check failures during startup remain pending; a confirmed dpkg audit
+problem is a failure. No maintenance action is replayed. Routed private/VPN
+access remains available under the existing owner-approved LAN policy, with
+selected-subnet network and broadcast addresses refused.
+
+The Suite and Linux Client version/checksum gate follows versions.env, including
+byte-for-byte comparison of the standalone and embedded endpoint packages. The
+real APT protocol-3 regression uses synthetic package state and a hook that
+always aborts before dpkg. It is not a live maintenance or restore test.
+
+Alpha3-80 console: use the Components tab for maintenance and optional installs;
+Applications is a separate main-console tab. Owner session and CSRF authorise
+bounded routine actions; destructive storage and remote-access security checks
+are unchanged. See docs/ALPHA3_80_CONSOLE_INTEGRATION.md in the source tree.

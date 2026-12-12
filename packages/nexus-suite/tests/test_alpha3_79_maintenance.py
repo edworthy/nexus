@@ -198,7 +198,7 @@ class TransactionTests(unittest.TestCase):
 
     def test_reboot_recovery_requires_service_and_package_checks(self):
         self.record.update(state='reboot_pending',boot_before='old-boot',started=1050)
-        with patch.object(m,'unit',return_value=('loaded','activating','enabled')):
+        with patch.object(m,'unit',return_value=('loaded','activating','enabled')), patch.object(m,'boot_uptime',return_value=30):
             self.assertEqual(m.reconcile(False)['state'],'reboot_pending')
         self.health.side_effect=m.Refused('dpkg_audit_requires_attention')
         with patch.object(m,'unit',return_value=('loaded','active','enabled')):
