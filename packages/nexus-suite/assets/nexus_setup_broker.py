@@ -7,6 +7,7 @@ same-origin, CSRF and password checks. No arbitrary commands or storage writes.
 import ipaddress
 import hashlib
 from importlib.util import module_from_spec, spec_from_file_location
+from importlib.machinery import SourceFileLoader
 import json
 import os
 from pathlib import Path
@@ -30,6 +31,14 @@ VM_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 VM_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+ -]{0,63}\Z")
 CF_CONFIG = Path("/etc/nexus-auth/cloudflare.json")
 STORAGE_AUTHORIZATION = STATE / "storage-format-authorization.json"
+# Installed helper is also a TLS-pinned interactive CLI and the fixed APT hook.
+_maintenance_path = Path(__file__).with_name("nexus-maintenance")
+if not _maintenance_path.is_file():
+    _maintenance_path = Path("/usr/bin/nexus-maintenance")
+_maintenance_loader = SourceFileLoader("nexus_maintenance", str(_maintenance_path))
+_maintenance_spec = spec_from_file_location("nexus_maintenance", _maintenance_path, loader=_maintenance_loader)
+maintenance = module_from_spec(_maintenance_spec)
+_maintenance_loader.exec_module(maintenance)
 STORAGE_ID = re.compile(r"(?:wwid|serial):[A-Za-z0-9_.:+-]{1,128}\Z")
 ACTIONS = {"hostname": {"name"}, "network-review": {"interface", "mode"},
            "backup-review": {"mount", "minimum_gib"}, "rdp-install": set(),
@@ -45,6 +54,8 @@ ACTIONS = {"hostname": {"name"}, "network-review": {"interface", "mode"},
            "music-install": set(), "music-enable": set(), "music-disable": set(),
            "music-restart": set(), "music-library-set": {"path"}, "music-rescan": set(),
            "music-sharing-enable": {"address", "name"}, "music-sharing-disable": set(),
+           "urbackup-install": {"backup_path", "secure_admin_ack"},
+           "mergerfs-install": set(),
            "vm-host-install": set(), "vm-host-enable": set(),
            "vm-start": {"uuid"}, "vm-shutdown": {"uuid"},
            "smb-enable": set(), "smb-disable": set(),
@@ -67,6 +78,8 @@ ACTION_CONFIRMATIONS = {
     "music-rescan": "RESCAN OWNTONE MUSIC LIBRARY",
     "music-sharing-enable": "ENABLE DAAP AND BONJOUR SHARING",
     "music-sharing-disable": "DISABLE DAAP AND BONJOUR SHARING",
+    "urbackup-install": "INSTALL URBACKUP SERVER",
+    "mergerfs-install": "INSTALL MERGERFS FOR OPTIONAL POOLING",
     "vm-host-install": "INSTALL QEMU AND LIBVIRT",
     "vm-host-enable": "ENABLE LIBVIRT HOST",
     "vm-start": "START VIRTUAL MACHINE",
@@ -76,6 +89,8 @@ ACTION_CONFIRMATIONS = {
     "storage-format-arm": "PREPARE STORAGE FORMAT",
     "storage-format-commit": "FORMAT SELECTED DISKS",
 }
+ACTIONS.update(maintenance.ACTIONS)
+ACTION_CONFIRMATIONS.update(maintenance.PHRASES)
 SMART = "nexus-disk-probe.timer"
 VM_HOST_PACKAGES = ("qemu-system-x86", "qemu-utils", "libvirt-daemon-system",
                     "libvirt-clients", "virt-install")
@@ -396,6 +411,93 @@ def observe_smb():
         return fallback
 
 
+def observe_urbackup_server():
+    """Report only package and systemd state for the optional server package."""
+    try:
+        values = {}
+        for line in Path("/etc/os-release").read_text(encoding="utf-8").splitlines():
+            if "=" in line:
+                key, value = line.split("=", 1)
+                values[key] = value.strip().strip('"').strip("'")
+        architecture = command("/usr/bin/dpkg", "--print-architecture", timeout=3).strip()
+        result = subprocess.run(
+            ["/usr/bin/dpkg-query", "-W",
+             "-f=${db:Status-Status}\t${Version}\t${Architecture}\n", "urbackup-server"],
+            env=ENV, text=True, capture_output=True, timeout=5, check=False)
+        package_status, package_version = "not_installed", None
+        if result.returncode == 0:
+            fields = result.stdout.strip().split("\t")
+            if len(fields) != 3:
+                raise Refused("invalid_urbackup_package_status")
+            package_status = "installed" if fields[0] == "installed" else "partial"
+            package_version = fields[1] if package_status == "installed" else None
+        units = [system_state(unit) for unit in ("urbackupsrv.service", "urbackup-server.service")]
+        unit_names = ("urbackupsrv.service", "urbackup-server.service")
+        selected = next((i for i, state in enumerate(units) if state["load"] != "not-found"), None)
+        unit = units[selected] if selected is not None else {
+            "load": "not-found", "active": "inactive", "enabled": "disabled"}
+        service_status = ("active" if unit["active"] == "active" else
+                          "failed" if unit["active"] == "failed" else
+                          "inactive" if unit["load"] == "loaded" else
+                          "not_installed" if unit["load"] == "not-found" else "unavailable")
+        supported = (values.get("ID") == "debian" and values.get("VERSION_ID") == "13" and
+                     values.get("VERSION_CODENAME") == "trixie" and architecture == "amd64" and
+                     Path("/usr/bin/apt-get").is_file())
+        clean = (package_status == "not_installed" and
+                 all(state["load"] == "not-found" for state in units) and
+                 not Path("/usr/bin/urbackupsrv").exists() and
+                 not Path("/usr/sbin/urbackupsrv").exists())
+        return {"available": True, "source": "local_dpkg_systemd_read_only",
+                "package": "urbackup-server", "version": package_version,
+                "package_status": package_status,
+                "service_unit": unit_names[selected] if selected is not None else None,
+                "service_status": service_status, "service_active": service_status == "active",
+                "install_supported": supported, "install_available": supported and clean,
+                "version_for_install": "2.5.38" if supported else None,
+                "admin_account_verified": False, "backup_restore_verified": False}
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return {"available": False, "source": "local_dpkg_systemd_read_only",
+                "package": "urbackup-server", "version": None,
+                "package_status": "unavailable", "service_unit": None,
+                "service_status": "unavailable", "service_active": None,
+                "install_supported": False, "install_available": False,
+                "version_for_install": None, "admin_account_verified": False,
+                "backup_restore_verified": False}
+
+
+def observe_mergerfs():
+    """Report the optional mergerfs package without inferring pool health."""
+    try:
+        result = subprocess.run(
+            ["/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}\t${Version}\n", "mergerfs"],
+            env=ENV, text=True, capture_output=True, timeout=5, check=False)
+        status, version = "not_installed", None
+        if result.returncode == 0:
+            fields = result.stdout.strip().split("\t")
+            if len(fields) != 2:
+                raise Refused("invalid_mergerfs_package_status")
+            status = "installed" if fields[0] == "installed" else "partial"
+            version = fields[1] if status == "installed" else None
+        values = {}
+        for line in Path("/etc/os-release").read_text(encoding="utf-8").splitlines():
+            if "=" in line:
+                key, value = line.split("=", 1)
+                values[key] = value.strip().strip('"').strip("'")
+        architecture = command("/usr/bin/dpkg", "--print-architecture", timeout=3).strip()
+        supported = (values.get("ID") == "debian" and values.get("VERSION_ID") == "13" and
+                     values.get("VERSION_CODENAME") == "trixie" and architecture == "amd64" and
+                     Path("/usr/bin/apt-get").is_file())
+        return {"available": True, "source": "local_dpkg_read_only", "package_status": status,
+                "version": version, "install_supported": supported,
+                "install_available": supported and status == "not_installed",
+                "pool_configured": False, "pool_health_verified": False}
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        return {"available": False, "source": "local_dpkg_read_only",
+                "package_status": "unavailable", "version": None,
+                "install_supported": False, "install_available": False,
+                "pool_configured": False, "pool_health_verified": False}
+
+
 def virsh(*arguments, timeout=5):
     if not Path("/usr/bin/virsh").is_file() or len(arguments) > 4:
         raise Refused("libvirt_client_unavailable")
@@ -558,7 +660,7 @@ def validate_request(raw):
     action, args, confirm = raw["action"], raw["arguments"], raw["confirm"]
     if not isinstance(action, str) or not isinstance(args, dict) or not isinstance(confirm, str):
         raise Refused("invalid_request")
-    if action in ("status", "hardware-status", "service-status") and args == {} and confirm == "":
+    if action in ("status", "hardware-status", "service-status", "maintenance-status") and args == {} and confirm == "":
         return action, args
     expected_confirmation = ACTION_CONFIRMATIONS.get(action, action.upper())
     if action not in ACTIONS or set(args) != ACTIONS[action] or confirm != expected_confirmation:
@@ -591,6 +693,19 @@ def validate_request(raw):
                 args["name"] != args["name"].strip() or
                 not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _.-]{0,47}", args["name"])):
             raise Refused("invalid_music_sharing_configuration")
+    if action == "urbackup-install":
+        path = args["backup_path"]
+        if (not isinstance(path, str) or
+                not re.fullmatch(r"/(?:mnt|media|srv)/[A-Za-z0-9._/-]{1,480}", path) or
+                os.path.normpath(path) != path or path.endswith("/") or
+                any(part in ("", ".", "..") for part in Path(path).parts[1:]) or
+                args["secure_admin_ack"] != "true"):
+            raise Refused("invalid_urbackup_install_request")
+    if action in maintenance.ACTIONS:
+        try:
+            maintenance.validate(action, args)
+        except maintenance.Refused as exc:
+            raise Refused(str(exc)) from None
     if action == "rdp-enable" and (not isinstance(args["user"], str) or not USER.fullmatch(args["user"])):
         raise Refused("invalid_debian_username")
     if action in ("wol-enable", "wol-disable") and (not isinstance(args["interface"], str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,14}", args["interface"])):
@@ -667,7 +782,9 @@ def atomic_write(path, data, mode=0o600):
 
 def default_progress():
     return {"version": 1, "finished": False, "network_review": None,
-            "backup_review": None, "job": None}
+            "backup_review": None, "job": None, "update_plan": None,
+            "updates_applied": False, "autoremove_completed": False,
+            "autoremove_pending_review": False, "reboot_requested": False}
 
 
 def load_progress(path=JOURNAL):
@@ -680,7 +797,14 @@ def load_progress(path=JOURNAL):
         if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077 or info.st_nlink != 1:
             raise Refused("unsafe_setup_state")
         data = json.loads(f.read(65537))
-    if (not isinstance(data, dict) or set(data) != set(default_progress()) or data["version"] != 1 or
+    if not isinstance(data, dict):
+        raise Refused("invalid_setup_state")
+    defaults = default_progress()
+    legacy_fields = {"version", "finished", "network_review", "backup_review", "job"}
+    if set(data) == legacy_fields:
+        data.update({key: value for key, value in defaults.items() if key not in legacy_fields})
+        atomic_write(path, data)
+    if (set(data) != set(defaults) or data["version"] != 1 or
             type(data["finished"]) is not bool or (data["job"] is not None and
             (not isinstance(data["job"], dict) or data["job"].get("state") not in {"running", "completed", "failed", "interrupted"}))):
         raise Refused("invalid_setup_state")
@@ -928,6 +1052,27 @@ def perform(action, args):
                ACTION_CONFIRMATIONS[action], timeout=240)
     elif action == "music-sharing-disable":
         mutate("/usr/bin/nexus-music", "sharing-disable", ACTION_CONFIRMATIONS[action], timeout=240)
+    elif action == "urbackup-install":
+        mutate("/usr/bin/nexus-urbackup-install", "install",
+               "--backup-path", args["backup_path"],
+               "--admin-warning-accepted", args["secure_admin_ack"],
+               "--confirm", ACTION_CONFIRMATIONS["urbackup-install"],
+               timeout=3600)
+    elif action == "mergerfs-install":
+        observed = observe_mergerfs()
+        if not observed["install_supported"] or observed["package_status"] != "not_installed":
+            raise Refused("mergerfs_install_requires_supported_clean_state")
+        env = {**ENV, "DEBIAN_FRONTEND": "noninteractive"}
+        apt_flags = ("--no-remove", "--no-upgrade", "--no-install-recommends")
+        mutate("/usr/bin/apt-get", "update", timeout=900, env=env)
+        mutate("/usr/bin/apt-get", "-s", *apt_flags, "install", "mergerfs", "fuse3",
+               timeout=300, env=env)
+        mutate("/usr/bin/apt-get", "-y", *apt_flags, "install", "mergerfs", "fuse3",
+               timeout=1800, env=env)
+        if observe_mergerfs()["package_status"] != "installed":
+            raise Refused("mergerfs_package_install_not_verified")
+    elif action in maintenance.ACTIONS:
+        maintenance.perform(action, args)
     elif action == "smb-enable":
         mutate("/usr/bin/nexus-smbctl", "activate", "--confirm",
                ACTION_CONFIRMATIONS[action], timeout=180)
@@ -1048,6 +1193,15 @@ class Controller:
         self.path = path
         self.lock = threading.Lock()
         self.progress = load_progress(path)
+        # Invalidate the old combined transaction and never claim an old broker
+        # restart proves a machine reboot. Preserve the legacy journal schema.
+        legacy = ("update_plan", "updates_applied", "autoremove_completed",
+                  "autoremove_pending_review", "reboot_requested")
+        if any(self.progress[key] for key in legacy):
+            if self.progress["reboot_requested"] and self.progress["job"]:
+                self.progress["job"]["message"] = "Legacy reboot request is unverified; inspect actual host state."
+            self.progress.update({key: default_progress()[key] for key in legacy})
+            atomic_write(self.path, self.progress)
 
     def status(self):
         with self.lock:
@@ -1056,6 +1210,8 @@ class Controller:
         return {"ok": True, "progress": progress, "hostname": socket.gethostname(),
                 "network": observe_network(), "rdp": observe_rdp(busy),
                 "gnome_rdp": observe_gnome_rdp(busy),
+                "urbackup": observe_urbackup_server(),
+                "mergerfs": observe_mergerfs(),
                 "health": observe_health(),
                 "power": observe_power(),
                 "smart": {"tools_installed": Path("/usr/sbin/smartctl").is_file(),
@@ -1075,8 +1231,15 @@ class Controller:
         if action == "service-status":
             return observe_service_status()
         with self.lock:
-            if self.progress["job"] and self.progress["job"]["state"] == "running":
+            busy = bool(self.progress["job"] and self.progress["job"]["state"] == "running")
+            if action == "maintenance-status":
+                return {"ok": True, "maintenance": maintenance.status(busy),
+                        "job": self.progress["job"], "hostname": socket.gethostname()}
+            if busy:
                 return {"ok": False, "error": "another_job_running"}
+            if ((action in maintenance.ACTIONS or maintenance.JOURNAL.exists() or maintenance.JOURNAL.is_symlink()) and
+                    maintenance.reconcile(False)["state"] == "reboot_pending"):
+                return {"ok": False, "error": "maintenance_reboot_pending"}
             job = {"action": action, "state": "running", "started": int(time.time()),
                    "message": "Action accepted; completion not yet verified."}
             next_state = {**self.progress, "job": job}
@@ -1089,6 +1252,8 @@ class Controller:
         try:
             updates = perform(action, args)
             state, message = "completed", "Action completed; review observed status."
+            if action in maintenance.ACTIONS:
+                message = "Review the independent maintenance journal for the result."
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
             updates = {}
             state, message = "failed", "Action refused or failed. Inspect actual status; see local service journal."
@@ -1120,7 +1285,7 @@ def main():
                     raw = stream.readline(8193)
                 if len(raw) > 8192 or not raw.endswith(b"\n"):
                     continue
-                action, args = validate_request(json.loads(raw))
+                action, args = validate_request(json.loads(raw, object_pairs_hook=unique_json_object))
                 result = controller.submit(action, args)
             except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError):
                 result = {"ok": False, "error": "request_refused"}

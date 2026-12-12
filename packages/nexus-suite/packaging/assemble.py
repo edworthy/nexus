@@ -373,6 +373,8 @@ def assemble(components: Path, staging: Path, repo: Path, versions: dict[str, st
         (assets / "assets/nexus-containers").read_bytes(), 0o755)
     put(staging, "usr/bin/nexus-music",
         (assets / "assets/nexus-music").read_bytes(), 0o755)
+    for name in ("nexus-maintenance", "nexus-urbackup-install"):
+        put(staging, "usr/bin/" + name, (assets / "assets" / name).read_bytes(), 0o755)
     put(staging, "usr/share/doc/nexus-suite/README.Debian",
         (assets / "README.Debian").read_bytes())
     put(staging, "usr/share/doc/nexus-suite/component-versions.json",
@@ -399,7 +401,8 @@ Conflicts: {conflicts}
 Replaces: {conflicts}
 Description: Nexus all-in-one local server console (pre-alpha)
  Integrates Core, Recovery, HTTPS owner Auth, compiled Classic Glass,
- diagnostics, network metrics and read-only disk monitoring.
+ diagnostics, network metrics and read-only disk monitoring. Owner-reviewed
+ package transactions and a separate reboot action are development features.
  Core/Recovery run locally; private LAN HTTPS defaults on for fresh installs; owner enrolment requires a local one-time code. Disk formatting is only an owner-visible command for a local root terminal; it never runs from the web console or package setup.
  Storage layout commands support independent-volume records and an optional local mergerfs pool over already-mounted persistent ext4/XFS filesystems. They require operator review in a terminal and do not import or format disks.
  This is not a finished backup, verified pool recovery or verified recovery server.

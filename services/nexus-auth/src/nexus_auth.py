@@ -1048,6 +1048,9 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=(),
             if path in ('/console/', '/console/index.html'):
                 target = WEB_ROOT / 'index.html'
                 content_type = 'text/html; charset=utf-8'
+            elif path == '/console/components-setup.html':
+                target = WEB_ROOT / 'components-setup.html'
+                content_type = 'text/html; charset=utf-8'
             elif path.startswith('/console/assets/'):
                 leaf = path[len('/console/assets/'):]
                 if not WEB_ASSET.fullmatch(leaf):
@@ -1607,6 +1610,9 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=(),
                                               'music-install', 'music-enable', 'music-disable', 'music-restart',
                                               'music-library-set', 'music-rescan',
                                               'music-sharing-enable', 'music-sharing-disable',
+                                              'urbackup-install',
+                                              'mergerfs-install',
+                                              'system-update-check', 'system-update-review', 'system-update-apply', 'system-reboot',
                                               'vm-host-install', 'vm-host-enable', 'vm-start', 'vm-shutdown',
                                               'smb-enable', 'smb-disable',
                                               'storage-format-arm', 'storage-format-commit',
@@ -1721,11 +1727,15 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=(),
                         }, head=head)
                     except (OSError, ValueError, UnicodeError):
                         return self.respond(503, {'error': 'linux_client_download_unavailable'}, head=head)
-                if path in ('/api/v1/admin/setup/status', '/api/v1/admin/hardware/status'):
+                if path in ('/api/v1/admin/setup/status', '/api/v1/admin/hardware/status',
+                            '/api/v1/admin/maintenance/status'):
                     if user['role'] != 'owner':
                         return self.respond(403, {'error': 'owner_required'}, head=head)
                     try:
-                        result = broker_request({'action': 'hardware-status' if path == '/api/v1/admin/hardware/status' else 'status', 'arguments': {}, 'confirm': ''})
+                        action = {'/api/v1/admin/setup/status': 'status',
+                                  '/api/v1/admin/hardware/status': 'hardware-status',
+                                  '/api/v1/admin/maintenance/status': 'maintenance-status'}[path]
+                        result = broker_request({'action': action, 'arguments': {}, 'confirm': ''})
                         return self.respond(200 if result['ok'] else 503, result, head=head)
                     except (OSError, ValueError, TypeError):
                         return self.respond(503, {'error': 'setup_controller_unavailable'}, head=head)

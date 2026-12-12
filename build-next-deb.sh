@@ -63,6 +63,8 @@ python3 -m unittest discover -s packages/nexus-linux-client/tests -p 'test_*.py'
 # Keep the duplicate-source and asset-regex guard in --fast mode too.
 python3 -m unittest discover -s services/nexus-auth/tests -p 'test_source_integrity.py' -q
 
+python3 -m unittest discover -s packages/nexus-suite/tests -p 'test_alpha3_79_maintenance.py' -q
+
 if [[ "$MODE" == "--preflight" ]]; then
   printf 'PREFLIGHT PASSED: Python source, integrated backup modules, and Auth source integrity.\n'
   printf 'No Node modules were installed, no DEB was created, and no services were changed.\n'
@@ -89,6 +91,10 @@ else
   # The whole Auth suite is inexpensive and protects every owner/CSRF
   # route used by Computer Backups, not only the UrBackup parser.
   python3 -m unittest discover -s services/nexus-auth/tests -q
+fi
+
+if [[ "$MODE" == "--fast" ]]; then
+  python3 -m unittest discover -s packages/nexus-suite/tests -p 'test_alpha3_79_maintenance_auth.py' -q
 fi
 
 printf '[2/4] Building and testing Classic Glass (locked npm dependencies)...\n'

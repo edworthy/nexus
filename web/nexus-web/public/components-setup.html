@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10233a">
+  <meta name="description" content="Install Nexus server components and manage system updates">
+  <title>Nexus · Components and maintenance</title>
+  <link rel="stylesheet" href="/console/assets/nexus-components-setup.css">
+  <script defer src="/console/assets/nexus-components-setup.js"></script>
+</head>
+<body>
+  <main class="page-shell">
+    <header class="page-header">
+      <div>
+        <div class="eyebrow">NEXUS · SERVER ADMINISTRATION</div>
+        <h1>Components &amp; maintenance</h1>
+        <p>Install optional server features and review system updates from the console.</p>
+      </div>
+      <a class="button button-quiet" href="/console/">Back to Nexus console</a>
+    </header>
+
+    <div id="notice" class="notice" role="status" aria-live="polite">Checking your Nexus session…</div>
+
+    <section class="panel maintenance-panel" aria-labelledby="maintenance-title">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">SYSTEM</div>
+          <h2 id="maintenance-title">Updates and reboot</h2>
+        </div>
+        <span id="host-name" class="host-badge">Nexus server</span>
+      </div>
+      <p class="muted">Refresh APT indexes, then review and approve one transaction at a time. Repairs, upgrades and cleanup never automatically reboot. Optional component installation remains separate below.</p>
+      <div class="maintenance-summary" aria-label="Observed maintenance status">
+        <div><span>Package indexes</span><strong id="last-check">Not checked</strong></div>
+        <div><span>Reboot indicator</span><strong id="reboot-indicator">Not checked</strong></div>
+        <div><span>Workloads</span><strong id="workload-state">Checking…</strong></div>
+      </div>
+      <div class="toolbar">
+        <button id="check-updates" class="button button-primary" type="button" disabled>Check for updates</button>
+        <button class="button button-quiet review-action" data-operation="repair" type="button" disabled>Review dependency repair</button>
+        <button class="button button-quiet review-action" data-operation="upgrade" type="button" disabled>Review full upgrade</button>
+        <button class="button button-quiet review-action" data-operation="autoremove" type="button" disabled>Review autoremove</button>
+        <button id="reboot-now" class="button button-danger" type="button" disabled>Reboot server</button>
+      </div>
+      <div id="workload-blockers" class="job-status" data-tone="warning" hidden></div>
+      <div id="job-status" class="job-status" role="status" aria-live="polite" hidden></div>
+      <details class="maintenance-help"><summary>Before changing the server</summary>
+        <p>Verify an independent backup and recovery access. Finish backup jobs and gracefully shut down VMs. Stop and temporarily mask the listed backup/VM services and sockets in a trusted local terminal. Nexus never cancels jobs or force-stops guests. Review container, SMB and music downtime too.</p>
+        <p>After maintenance, restore only masks you added and verify services, backups and guests. For a local diagnostic use <code>sudo journalctl -u nexus-setup.service -b</code> and <code>sudo nexus-maintenance status</code>.</p>
+      </details>
+      <div id="update-plan" class="update-plan" hidden></div>
+    </section>
+
+    <section class="panel" aria-labelledby="components-title">
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">OPTIONAL FEATURES</div>
+          <h2 id="components-title">Install server components</h2>
+        </div>
+        <a class="text-link" href="/console/">Open the full Nexus console</a>
+      </div>
+      <p class="muted">The Nexus package installs its required runtime dependencies. Choose optional components here when you need them; they are not installed through an interactive Debian package prompt.</p>
+      <div class="component-grid">
+        <article class="component-card" data-component="urbackup">
+          <div class="card-top"><div class="component-icon">BU</div><span class="status-pill" data-status>Checking…</span></div>
+          <h3>UrBackup Server</h3>
+          <p>Install the pinned Debian 13 server package and choose an empty backup folder on a mounted data volume.</p>
+          <button class="button button-primary component-action" data-action="urbackup-install" type="button" disabled>Install UrBackup</button>
+          <small>Create an UrBackup admin account after installation. Backup restore is not verified by Nexus.</small>
+        </article>
+        <article class="component-card" data-component="docker">
+          <div class="card-top"><div class="component-icon">DK</div><span class="status-pill" data-status>Checking…</span></div>
+          <h3>Docker Engine</h3>
+          <p>Install and enable Docker for optional containers. Docker may add its own firewall rules.</p>
+          <button class="button button-primary component-action" data-action="docker-install" type="button" disabled>Install Docker</button>
+          <small>The Nexus sample container stays a separate, opt-in action in Components.</small>
+        </article>
+        <article class="component-card" data-component="music">
+          <div class="card-top"><div class="component-icon">♪</div><span class="status-pill" data-status>Checking…</span></div>
+          <h3>OwnTone music server</h3>
+          <p>Install the optional music library service. Select its library folder and sharing settings separately.</p>
+          <button class="button button-primary component-action" data-action="music-install" type="button" disabled>Install OwnTone</button>
+          <small>Library indexing and DAAP sharing are not enabled by installation.</small>
+        </article>
+        <article class="component-card" data-component="virtualisation">
+          <div class="card-top"><div class="component-icon">VM</div><span class="status-pill" data-status>Checking…</span></div>
+          <h3>QEMU &amp; libvirt</h3>
+          <p>Install the virtualisation host packages and enable the detected libvirt socket.</p>
+          <button class="button button-primary component-action" data-action="vm-host-install" type="button" disabled>Install virtualisation</button>
+          <small>Guest creation and guest data recovery are separate tasks.</small>
+        </article>
+        <article class="component-card" data-component="rdp">
+          <div class="card-top"><div class="component-icon">RDP</div><span class="status-pill" data-status>Checking…</span></div>
+          <h3>Nexus RDP</h3>
+          <p>Install the managed remote desktop profile for a lightweight remote session.</p>
+          <button class="button button-primary component-action" data-action="rdp-install" type="button" disabled>Install Nexus RDP</button>
+          <small>Network access and a user account are configured separately.</small>
+        </article>
+        <article class="component-card" data-component="gnome-rdp">
+          <div class="card-top"><div class="component-icon">GR</div><span class="status-pill" data-status>Checking…</span></div>
+          <h3>GNOME Remote Desktop</h3>
+          <p>Install the GNOME remote desktop integration while keeping its service masked until configured.</p>
+          <button class="button button-primary component-action" data-action="gnome-rdp-install" type="button" disabled>Install GNOME RDP</button>
+          <small>Use the full Nexus console to prepare and enable a reviewed profile.</small>
+        </article>
+        <article class="component-card" data-component="smart">
+          <div class="card-top"><div class="component-icon">SMART</div><span class="status-pill" data-status>Checking…</span></div>
+          <h3>SMART disk tools</h3>
+          <p>Install smartmontools for disk health reporting. Installation does not start the distribution SMART service.</p>
+          <button class="button button-primary component-action" data-action="smart-install" type="button" disabled>Install SMART tools</button>
+          <small>Enable Nexus sampling separately from the Storage or Components view.</small>
+        </article>
+        <article class="component-card" data-component="mergerfs">
+          <div class="card-top"><div class="component-icon">FS</div><span class="status-pill" data-status>Checking…</span></div>
+          <h3>MergerFS pooling support</h3>
+          <p>Install mergerfs and fuse3. This installs packages only; it does not create or mount a pool.</p>
+          <button class="button button-primary component-action" data-action="mergerfs-install" type="button" disabled>Install pooling support</button>
+          <small>Pool setup is reviewed separately and uses already-mounted persistent ext4 or XFS volumes.</small>
+        </article>
+        <article class="component-card component-card-link" data-component="shares">
+          <div class="card-top"><div class="component-icon">SMB</div><span class="status-pill" data-status>Managed in console</span></div>
+          <h3>Shared folders</h3>
+          <p>Review storage targets and configure Nexus SMB from the full console.</p>
+          <a class="button button-quiet" href="/console/">Open storage and sharing</a>
+          <small>SMB is configured for a selected private network; installation can expose services.</small>
+        </article>
+      </div>
+    </section>
+
+    <footer class="page-footer">Nexus asks for the owner password again before making server changes.</footer>
+  </main>
+
+  <dialog id="confirm-dialog" class="confirm-dialog" aria-labelledby="dialog-title">
+    <form id="confirm-form" method="dialog">
+      <div class="eyebrow">OWNER CONFIRMATION</div>
+      <h2 id="dialog-title">Confirm server action</h2>
+      <p id="dialog-description" class="muted"></p>
+      <div id="extra-fields"></div>
+      <label class="field-label" for="typed-confirmation">Type the confirmation phrase</label>
+      <code id="confirmation-phrase" class="confirmation-phrase"></code>
+      <input id="typed-confirmation" autocomplete="off" required>
+      <label class="field-label" for="owner-password">Current Nexus owner password</label>
+      <input id="owner-password" type="password" autocomplete="current-password" required>
+      <div id="dialog-error" class="dialog-error" role="alert" hidden></div>
+      <div class="dialog-actions">
+        <button id="cancel-action" class="button button-quiet" type="button">Cancel</button>
+        <button id="submit-action" class="button button-primary" type="submit">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

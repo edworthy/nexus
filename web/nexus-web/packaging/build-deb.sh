@@ -21,22 +21,27 @@ src, dst = Path(sys.argv[1]), Path(sys.argv[2])
 assets = src / 'assets'
 expected = re.compile(r'^[A-Za-z0-9_-]+\.(?:js|css)$')
 items = list(src.iterdir())
-if set(p.name for p in items) != {'index.html', 'assets'}:
+if set(p.name for p in items) != {'index.html', 'components-setup.html', 'assets'}:
     raise SystemExit('Unapproved entry in built web root')
 files = list(assets.iterdir())
 if not files or not any(p.suffix == '.js' for p in files) or not any(p.suffix == '.css' for p in files):
     raise SystemExit('Missing compiled JavaScript/CSS')
-for source in [src / 'index.html', *files]:
+html_names = {'index.html', 'components-setup.html'}
+for source in [src / 'index.html', src / 'components-setup.html', *files]:
     if not source.is_file() or source.is_symlink() or source.stat().st_size > 4 * 1024 * 1024:
         raise SystemExit('Unsafe asset: ' + source.name)
-    if source.name != 'index.html' and not expected.fullmatch(source.name):
+    if source.name not in html_names and not expected.fullmatch(source.name):
         raise SystemExit('Unsafe asset name: ' + source.name)
-    target = dst / ('index.html' if source.name == 'index.html' else 'assets/' + source.name)
+    target = dst / (source.name if source.name in html_names else 'assets/' + source.name)
     target.write_bytes(source.read_bytes())
     target.chmod(0o644)
-html = (dst / 'index.html').read_text(encoding='utf-8')
-if '/console/assets/' not in html or '/src/' in html or '<script>' in html or 'http://' in html or 'https://' in html:
-    raise SystemExit('HTML must use prebuilt local modules with no inline/external scripts')
+for name in html_names:
+    html = (dst / name).read_text(encoding='utf-8')
+    if '/console/assets/' not in html or '/src/' in html or '<script>' in html or 'http://' in html or 'https://' in html:
+        raise SystemExit('HTML must use prebuilt local modules with no inline/external scripts: ' + name)
+for name in ('nexus-components-setup.js', 'nexus-components-setup.css', 'nexus-components-launcher.js', 'nexus-components-launcher.css'):
+    if not (dst / 'assets' / name).is_file():
+        raise SystemExit('Missing component setup asset: ' + name)
 PY
 cat > "$TMP/DEBIAN/control" <<EOF
 Package: nexus-web
@@ -45,7 +50,7 @@ Section: web
 Priority: optional
 Architecture: all
 Maintainer: Project Nexus <noreply@github.com>
-Depends: nexus-auth (>= 0.1.0-27)
+Depends: nexus-auth (>= 0.1.0-47)
 Description: Nexus Classic Glass compiled React console (B007 pre-alpha)
  Serves a local HTTPS login and read-only module dashboard through the
  existing Nexus Auth gateway. Does not ship credentials, sample data,

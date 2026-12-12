@@ -1,0 +1,224 @@
+#!/usr/bin/python3 -I
+"""Install the pinned upstream UrBackup Server package on Debian 13 amd64."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import tempfile
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+VERSION = "2.5.38"
+PACKAGE = "urbackup-server"
+ARCH = "amd64"
+URL = ("https://hndl.urbackup.org/Server/2.5.38/"
+       "urbackup-server_2.5.38_amd64.deb")
+PACKAGE_BYTES = 4_927_752
+APT = "/usr/bin/apt-get"
+DPKG_QUERY = "/usr/bin/dpkg-query"
+DPKG_DEB = "/usr/bin/dpkg-deb"
+SYSTEMCTL = "/usr/bin/systemctl"
+DEBCONF_SET = "/usr/bin/debconf-set-selections"
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
+APT_FLAGS = ("--no-remove", "--no-upgrade", "--no-install-recommends",
+             "-o", "Dpkg::Options::=--force-confold")
+ALLOWED_ROOTS = (Path("/mnt"), Path("/media"), Path("/srv"))
+BACKUP_PATH = re.compile(r"/(?:mnt|media|srv)/[A-Za-z0-9._/-]{1,480}\Z")
+
+
+class InstallRefused(ValueError):
+    pass
+
+
+class SameHostRedirect(HTTPRedirectHandler):
+    def redirect_request(self, request, file, code, message, headers, new_url):
+        target = urlsplit(new_url)
+        if target.scheme != "https" or target.hostname != "hndl.urbackup.org" or target.port:
+            raise InstallRefused("urbackup_download_redirect_refused")
+        return super().redirect_request(request, file, code, message, headers, new_url)
+
+
+def run(argv, *, timeout=30, input_text=None, capture=True, env=None):
+    options = {"env": env or ENV, "text": True, "check": True, "timeout": timeout}
+    if input_text is None:
+        options["stdin"] = subprocess.DEVNULL
+    else:
+        options["input"] = input_text
+    if capture:
+        options["capture_output"] = True
+    return subprocess.run(argv, **options)
+
+
+def package_status():
+    result = subprocess.run(
+        [DPKG_QUERY, "-W", "-f=${db:Status-Status}\t${Version}\t${Architecture}\n", PACKAGE],
+        env=ENV, text=True, capture_output=True, timeout=5, check=False)
+    if result.returncode != 0:
+        return None
+    fields = result.stdout.strip().split("\t")
+    if len(fields) != 3:
+        raise InstallRefused("urbackup_package_state_unavailable")
+    return fields
+
+
+def service_state(unit):
+    result = subprocess.run(
+        [SYSTEMCTL, "show", "-p", "LoadState", "-p", "ActiveState", unit],
+        env=ENV, text=True, capture_output=True, timeout=5, check=False)
+    if result.returncode != 0:
+        return {"load": "unknown", "active": "unknown"}
+    fields = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+    return {"load": fields.get("LoadState", "unknown"),
+            "active": fields.get("ActiveState", "unknown")}
+
+
+def supported_host():
+    values = {}
+    try:
+        for line in Path("/etc/os-release").read_text(encoding="utf-8").splitlines():
+            if "=" in line:
+                key, value = line.split("=", 1)
+                values[key] = value.strip().strip('"').strip("'")
+        architecture = run(["/usr/bin/dpkg", "--print-architecture"], timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return (values.get("ID") == "debian" and values.get("VERSION_ID") == "13" and
+            values.get("VERSION_CODENAME") == "trixie" and architecture == ARCH)
+
+
+def validate_backup_path(raw):
+    if (not isinstance(raw, str) or not BACKUP_PATH.fullmatch(raw) or
+            os.path.normpath(raw) != raw or raw.endswith("/") or
+            any(part in ("", ".", "..") for part in Path(raw).parts[1:])):
+        raise InstallRefused("invalid_urbackup_backup_path")
+    path = Path(raw)
+    if not any(path.is_relative_to(root) for root in ALLOWED_ROOTS):
+        raise InstallRefused("invalid_urbackup_backup_path")
+
+    current = Path("/")
+    for part in path.parts[1:]:
+        current = current / part
+        try:
+            info = current.lstat()
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(info.st_mode):
+            raise InstallRefused("urbackup_backup_path_symlink_refused")
+        if current != path and not stat.S_ISDIR(info.st_mode):
+            raise InstallRefused("urbackup_backup_parent_not_directory")
+
+    parent = path.parent
+    if not parent.is_dir():
+        raise InstallRefused("urbackup_backup_parent_missing")
+    mount = path if path.exists() else parent
+    while mount != Path("/") and not os.path.ismount(mount):
+        mount = mount.parent
+    if mount == Path("/") or mount == path or not os.path.ismount(mount):
+        raise InstallRefused("urbackup_backup_path_must_be_on_mounted_data_volume")
+    if path.exists():
+        if not path.is_dir() or any(path.iterdir()):
+            raise InstallRefused("urbackup_backup_directory_must_be_empty")
+    return path
+
+
+def clean_install_target():
+    state = package_status()
+    if state:
+        if state[0] == "installed":
+            raise InstallRefused("urbackup_server_already_installed")
+        raise InstallRefused("urbackup_partial_package_requires_manual_review")
+    units = (service_state("urbackupsrv.service"), service_state("urbackup-server.service"))
+    if (any(item["load"] != "not-found" for item in units) or
+            Path("/usr/bin/urbackupsrv").exists() or Path("/usr/sbin/urbackupsrv").exists()):
+        raise InstallRefused("existing_urbackup_install_requires_manual_review")
+
+
+def download_package(destination):
+    request = Request(URL, headers={
+        "User-Agent": "Nexus-UrBackup-Installer/1",
+        "Accept": "application/vnd.debian.binary-package",
+    })
+    try:
+        with build_opener(SameHostRedirect()).open(request, timeout=120) as response:
+            final = urlsplit(response.geturl())
+            if (final.scheme != "https" or final.hostname != "hndl.urbackup.org" or
+                    final.port not in (None, 443) or final.username or final.password):
+                raise InstallRefused("urbackup_download_origin_refused")
+            length = response.headers.get("Content-Length")
+            if length and length.isdigit() and int(length) != PACKAGE_BYTES:
+                raise InstallRefused("urbackup_package_size_mismatch")
+            data = response.read(PACKAGE_BYTES + 1)
+    except (HTTPError, URLError, OSError, TimeoutError) as exc:
+        raise InstallRefused("urbackup_download_failed") from exc
+    if len(data) != PACKAGE_BYTES:
+        raise InstallRefused("urbackup_package_size_mismatch")
+    fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def ensure_debconf_set_selections():
+    if Path(DEBCONF_SET).is_file():
+        return
+    env = {**ENV, "DEBIAN_FRONTEND": "noninteractive"}
+    run([APT, "update"], timeout=900, capture=False, env=env)
+    run([APT, "-s", *APT_FLAGS, "install", "debconf-utils"], timeout=300, env=env)
+    run([APT, "-y", *APT_FLAGS, "install", "debconf-utils"],
+        timeout=900, capture=False, env=env)
+    if not Path(DEBCONF_SET).is_file():
+        raise InstallRefused("debconf_tools_not_installed")
+
+
+def install(backup_path):
+    if not supported_host():
+        raise InstallRefused("urbackup_install_requires_debian_13_amd64")
+    clean_install_target()
+    path = validate_backup_path(backup_path)
+    env = {**ENV, "DEBIAN_FRONTEND": "noninteractive",
+           "APT_LISTCHANGES_FRONTEND": "none"}
+    with tempfile.TemporaryDirectory(prefix="nexus-urbackup-") as temporary:
+        package_path = Path(temporary) / "urbackup-server_2.5.38_amd64.deb"
+        download_package(package_path)
+        fields = [run([DPKG_DEB, "-f", str(package_path), field], timeout=10).stdout.strip()
+                  for field in ("Package", "Version", "Architecture")]
+        if fields != [PACKAGE, VERSION, ARCH]:
+            raise InstallRefused("urbackup_package_identity_mismatch")
+        run([APT, "update"], timeout=900, capture=False, env=env)
+        ensure_debconf_set_selections()
+        run([DEBCONF_SET], input_text=f"{PACKAGE} urbackup/backuppath string {path}\n",
+            timeout=10)
+        run([APT, "-s", *APT_FLAGS, "install", str(package_path)],
+            timeout=600, capture=False, env=env)
+        run([APT, "-y", *APT_FLAGS, "install", str(package_path)],
+            timeout=3600, capture=False, env=env)
+    state = package_status()
+    if state != ["installed", VERSION, ARCH]:
+        raise InstallRefused("urbackup_package_install_not_verified")
+    print("UrBackup Server package installed. Create an UrBackup admin account before allowing web access.")
+
+
+def main():
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("operation", choices=("install",))
+    parser.add_argument("--backup-path", required=True)
+    parser.add_argument("--admin-warning-accepted", required=True, choices=("true",))
+    parser.add_argument("--confirm", required=True, choices=("INSTALL URBACKUP SERVER",))
+    args = parser.parse_args()
+    if os.geteuid() != 0:
+        raise SystemExit("Run through the Nexus setup controller.")
+    try:
+        install(args.backup_path)
+    except (InstallRefused, OSError, subprocess.SubprocessError, ValueError) as exc:
+        print(str(exc) or "urbackup_install_failed")
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()
