@@ -204,7 +204,13 @@ def audit_package(path):
         html = data['usr/share/nexus-web/index.html'][1].decode('utf-8')
         if '/console/assets/' not in html or '<script>' in html or '/src/' in html:
             raise ValueError('Web bundle must use CSP-compatible local modules')
-        static_files = [p for p, (member, _) in data.items() if p.startswith('usr/share/nexus-web/') and member.isfile() and p != 'usr/share/nexus-web/index.html']
+        setup_html = 'usr/share/nexus-web/components-setup.html'
+        if setup_html not in data:
+            raise ValueError('Component setup page missing')
+        setup = data[setup_html][1].decode('utf-8')
+        if '/console/assets/nexus-components-setup.js' not in setup or '<script>' in setup or '/src/' in setup or 'http://' in setup or 'https://' in setup:
+            raise ValueError('Component setup page must use CSP-compatible local modules')
+        static_files = [p for p, (member, _) in data.items() if p.startswith('usr/share/nexus-web/') and member.isfile() and p not in {'usr/share/nexus-web/index.html', setup_html}]
         if not static_files or not any(p.endswith('.js') for p in static_files) or not any(p.endswith('.css') for p in static_files):
             raise ValueError('Web bundle JS or CSS missing')
         import re

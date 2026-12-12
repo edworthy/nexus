@@ -87,6 +87,13 @@ REQUIRED_FILES = {
     "usr/bin/nexus-storage-pool",
     "usr/bin/nexus-containers",
     "usr/bin/nexus-music",
+    "usr/bin/nexus-maintenance",
+    "usr/bin/nexus-urbackup-install",
+    "usr/share/nexus-web/components-setup.html",
+    "usr/share/nexus-web/assets/nexus-components-setup.js",
+    "usr/share/nexus-web/assets/nexus-components-setup.css",
+    "usr/share/nexus-web/assets/nexus-components-launcher.js",
+    "usr/share/nexus-web/assets/nexus-components-launcher.css",
     "usr/bin/nexus-auth-setup",
     "usr/share/nexus-web/index.html",
     "usr/share/applications/nexus-console.desktop",
@@ -229,7 +236,7 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
         raise ValueError("First-run setup must recover local read-only services after modular replacement")
     if data["usr/bin/nexus-suite-setup"][0].mode & 0o111 == 0:
         raise ValueError("Setup helper not executable")
-    for name in ("usr/bin/nexus-first-run", "usr/bin/nexus-doctor", "usr/bin/nexus-power", "usr/bin/nexus-hardware", "usr/bin/nexus-gnome-rdp", "usr/bin/nexus-rdp", "usr/lib/nexus-suite/nexus-rdp-session", "usr/bin/nexus-storage-format", "usr/bin/nexus-storage-pool", "usr/bin/nexus-containers", "usr/bin/nexus-music"):
+    for name in ("usr/bin/nexus-first-run", "usr/bin/nexus-doctor", "usr/bin/nexus-power", "usr/bin/nexus-hardware", "usr/bin/nexus-gnome-rdp", "usr/bin/nexus-rdp", "usr/lib/nexus-suite/nexus-rdp-session", "usr/bin/nexus-storage-format", "usr/bin/nexus-storage-pool", "usr/bin/nexus-containers", "usr/bin/nexus-music", "usr/bin/nexus-maintenance", "usr/bin/nexus-urbackup-install"):
         if not data[name][0].mode & 0o111:
             raise ValueError("Missing executable setup/RDP asset: " + name)
     containers = data["usr/bin/nexus-containers"][1].decode()

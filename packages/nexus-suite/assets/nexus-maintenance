@@ -1,0 +1,533 @@
+#!/usr/bin/python3 -I
+"""Alpha3-79: owner-reviewed maintenance through Nexus Auth and the setup broker.
+
+The no-argument APT hook is internal. Interactive commands use the same HTTPS
+owner/CSRF/password boundary and job serialization as the browser.
+"""
+import argparse
+from contextlib import contextmanager
+import fcntl
+import getpass
+import hashlib
+import http.cookiejar
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import ssl
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.request import (Request, build_opener, HTTPSHandler, ProxyHandler,
+                            HTTPCookieProcessor, HTTPRedirectHandler)
+from urllib.error import HTTPError, URLError
+
+STATE = Path('/var/lib/nexus-setup')
+JOURNAL = STATE / 'maintenance-v2.json'
+GUARD = '/usr/bin/nexus-maintenance'
+APT = ('/usr/bin/apt-get', '-o', 'DPkg::Lock::Timeout=0', '-o', 'APT::Get::Purge=false',
+       '-o', 'APT::Get::allow-Downgrades=false', '-o', 'APT::Get::allow-Change-Held-Packages=false',
+       '-o', 'APT::Get::AllowUnauthenticated=false', '-o', 'Acquire::AllowInsecureRepositories=false',
+       '-o', 'APT::Get::allow-Remove-Essential=false', '--no-install-recommends')
+CONF = ('-o', 'DPkg::Options::=--force-confold', '-o', 'DPkg::ConfigurePending=false')
+ENV = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL': 'C', 'DEBIAN_FRONTEND': 'noninteractive',
+       'APT_LISTCHANGES_FRONTEND': 'none', 'NEEDRESTART_MODE': 'l'}
+OPERATIONS = {'repair': ('-f', 'install'), 'upgrade': ('dist-upgrade',), 'autoremove': ('autoremove',)}
+ACTIONS = {'system-update-check': set(), 'system-update-review': {'operation'},
+           'system-update-apply': {'plan_id', 'backup_confirmed'}, 'system-reboot': {'backup_confirmed'}}
+PHRASES = {'system-update-check': 'CHECK FOR SYSTEM UPDATES',
+           'system-update-review': 'REVIEW PACKAGE TRANSACTION',
+           'system-update-apply': 'APPLY REVIEWED TRANSACTION', 'system-reboot': 'REBOOT NEXUS SERVER'}
+NAME = r'[a-z0-9][a-z0-9+.-]{0,127}'
+VERSION = r'[0-9A-Za-z.+:~_-]{1,128}'
+ARCH = r'[a-z0-9-]{1,32}'
+PLAN_ID = re.compile(r'[A-Za-z0-9_-]{32}\Z')
+TTL = 300
+MAX_ROWS = 200
+OPTIONAL = ('urbackup', 'docker', 'containerd', 'owntone', 'qemu', 'libvirt', 'virt-install',
+            'samba', 'smbd', 'cloudflared', 'xrdp', 'gnome-remote-desktop', 'mergerfs', 'smartmontools')
+PROTECTED = OPTIONAL + ('nexus-', 'linux-image', 'linux-base', 'grub', 'shim', 'systemd', 'udev',
+                        'openssh', 'network-manager', 'ifupdown', 'iproute', 'cryptsetup', 'lvm2',
+                        'mdadm', 'zfs', 'sudo', 'apt', 'dpkg', 'base-', 'libc6', 'initramfs', 'firmware-')
+BACKUP_UNITS = ('urbackupsrv.service', 'urbackup-server.service', 'urbackupclientbackend.service',
+                'urbackup-client.service', 'urbackup-client-backend.service')
+VM_UNITS = ('libvirtd.service', 'libvirtd.socket', 'libvirtd-ro.socket', 'libvirtd-admin.socket',
+            'libvirtd-tcp.socket', 'libvirtd-tls.socket', 'virtqemud.service', 'virtqemud.socket',
+            'virtqemud-ro.socket', 'virtqemud-admin.socket', 'libvirt-guests.service')
+CORE_UNITS = ('nexus-auth.service', 'nexus-core.service', 'nexus-recovery.service')
+
+class Refused(ValueError):
+    """Fixed non-secret reason code suitable for owner status."""
+
+
+def validate(action, args):
+    if action not in ACTIONS or not isinstance(args, dict) or set(args) != ACTIONS[action]:
+        raise Refused('invalid_maintenance_arguments')
+    if action == 'system-update-review' and (not isinstance(args['operation'], str) or args['operation'] not in OPERATIONS):
+        raise Refused('invalid_maintenance_operation')
+    if action in ('system-update-apply', 'system-reboot') and args['backup_confirmed'] != 'true':
+        raise Refused('backup_confirmation_required')
+    if action == 'system-update-apply' and (not isinstance(args['plan_id'], str) or not PLAN_ID.fullmatch(args['plan_id'])):
+        raise Refused('invalid_plan_id')
+
+
+def empty():
+    return {'version': 2, 'state': 'idle', 'stage': 'idle', 'action': None, 'message': 'No maintenance action yet.',
+            'checked_epoch': None, 'started': None, 'finished': None, 'plan': None, 'running_plan': None,
+            'hook_verified': False, 'boot_before': None, 'completed_operation': None}
+
+
+def safe_state():
+    info = STATE.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+        raise Refused('unsafe_maintenance_state')
+
+
+def read():
+    safe_state()
+    try:
+        fd = os.open(JOURNAL, os.O_RDONLY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        return empty()
+    with os.fdopen(fd, 'r', encoding='utf-8') as f:
+        info = os.fstat(f.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077 or info.st_nlink != 1 or info.st_size > 56000:
+            raise Refused('unsafe_maintenance_journal')
+        record = json.load(f)
+    if (not isinstance(record, dict) or set(record) != set(empty()) or record['version'] != 2 or
+            record['state'] not in ('idle', 'running', 'completed', 'failed', 'interrupted', 'reboot_pending')):
+        raise Refused('invalid_maintenance_journal')
+    return record
+
+
+def save(record, **updates):
+    safe_state()
+    record.update(updates)
+    fd, tmp = tempfile.mkstemp(dir=STATE, prefix='.maintenance-v2-')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            os.fchmod(f.fileno(), 0o600)
+            json.dump(record, f, separators=(',', ':'))
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, JOURNAL)
+        directory = os.open(STATE, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def query(*argv, timeout=15):
+    result = subprocess.run(argv, env=ENV, stdin=subprocess.DEVNULL, capture_output=True,
+                            text=True, check=True, timeout=timeout)
+    if len(result.stdout.encode()) > 100000:
+        raise Refused('observation_too_large')
+    return result.stdout
+
+
+def execute(*argv, timeout=None):
+    # Actual dpkg transactions are deliberately not killed by a UI timeout.
+    # The root service journal receives the real output, not the browser.
+    subprocess.run(argv, env=ENV, stdin=subprocess.DEVNULL, check=True, timeout=timeout)
+
+
+def boot_id():
+    value = Path('/proc/sys/kernel/random/boot_id').read_text(encoding='ascii').strip()
+    if not re.fullmatch(r'[0-9a-f-]{36}', value):
+        raise Refused('boot_identity_unavailable')
+    return value
+
+
+def unit(name):
+    result = subprocess.run(['/usr/bin/systemctl', 'show', '-p', 'LoadState', '-p', 'ActiveState',
+                             '-p', 'UnitFileState', '--', name], env=ENV, stdin=subprocess.DEVNULL,
+                            capture_output=True, text=True, timeout=3, check=False)
+    data = dict(line.split('=', 1) for line in result.stdout.splitlines() if '=' in line)
+    if set(data) - {'LoadState', 'ActiveState', 'UnitFileState'} or not {'LoadState', 'ActiveState'} <= set(data):
+        raise Refused('workload_state_unavailable')
+    load, active = data['LoadState'], data['ActiveState']
+    if result.returncode and not (load == 'not-found' and active == 'inactive'):
+        raise Refused('workload_state_unavailable')
+    return load, active, data.get('UnitFileState', '')
+
+
+def workloads():
+    """Require an explicit maintenance window. Never shut down or mask automatically."""
+    blockers = []
+    try:
+        for name in BACKUP_UNITS + VM_UNITS:
+            load, active, enabled = unit(name)
+            if active != 'inactive' or (load != 'not-found' and
+                    (load != 'masked' or enabled not in ('masked', 'masked-runtime'))):
+                blockers.append(name + ': drain, stop and temporarily mask before maintenance.')
+        for process in Path('/proc').iterdir():
+            if not process.name.isdecimal():
+                continue
+            try:
+                name = (process / 'comm').read_text().strip().lower()
+            except (FileNotFoundError, ProcessLookupError):
+                continue
+            if name.startswith(('urbackup', 'qemu-system', 'qemu-kvm', 'qemu-storage', 'kvm')):
+                blockers.append('A backup or QEMU process is still running.')
+                break
+    except (OSError, ValueError, subprocess.SubprocessError):
+        blockers.append('Cannot verify workload safety. Inspect the server locally.')
+    return blockers
+
+
+def require_idle():
+    if workloads():
+        raise Refused('backup_or_vm_not_quiesced')
+
+
+def native_arch():
+    arch = query('/usr/bin/dpkg', '--print-architecture').strip()
+    if not re.fullmatch(ARCH, arch) or query('/usr/bin/dpkg', '--print-foreign-architectures').strip():
+        raise Refused('foreign_architectures_require_local_review')
+    return arch
+
+
+def parse_simulation(output, native):
+    """Strict C-locale APT simulation parser; reject unrecognised actions."""
+    rows = []
+    for line in output.splitlines():
+        if not re.match(r'^(?:Inst|Remv|Conf|Purg)\b', line):
+            continue
+        if line.startswith('Remv '):
+            m = re.fullmatch(r'Remv (' + NAME + r') \[(' + VERSION + r')\](?: \[[^\r\n]*\])?', line)
+            if not m:
+                raise Refused('unsupported_apt_removal_format')
+            name, old = m.groups()
+            rows.append({'action': 'remove', 'package': name, 'old': old, 'new': None, 'arch': None})
+            continue
+        m = re.fullmatch(r'(Inst|Conf) (' + NAME + r')(?: \[(' + VERSION + r')\])? \((' + VERSION +
+                         r')(?: [^()\r\n]*?)? \[(' + ARCH + r')\]\)(?: \[[^\r\n]*\])?', line)
+        if not m:
+            raise Refused('unsupported_apt_transaction_format')
+        kind, name, old, new, arch = m.groups()
+        if arch not in (native, 'all'):
+            raise Refused('foreign_package_requires_local_review')
+        rows.append({'action': 'install' if kind == 'Inst' else 'configure', 'package': name,
+                     'old': old if kind == 'Inst' else None, 'new': new, 'arch': arch})
+    if len(rows) > MAX_ROWS or len({(r['action'], r['package']) for r in rows}) != len(rows):
+        raise Refused('ambiguous_or_oversized_transaction')
+    if not rows and not re.search(r'0 upgraded, 0 newly installed, 0 to remove', output):
+        raise Refused('unrecognised_empty_transaction')
+    return sorted(rows, key=lambda r: (r['package'], r['action']))
+
+
+def policy(rows, native):
+    blockers = []
+    for row in rows:
+        name, kind = row['package'], row['action']
+        if name.startswith('nexus-'):
+            blockers.append(name + ': use the separate Nexus Suite release process.')
+        if kind == 'install' and row['old'] is None and name.startswith(OPTIONAL):
+            blockers.append(name + ': new optional components belong in Components.')
+        if kind == 'remove':
+            info = query('/usr/bin/dpkg-query', '-W', '-f=${Essential}\t${Protected}\t${Priority}\t${Architecture}', name).rstrip('\r\n').split('\t')
+            if (len(info) != 4 or info[3] not in (native, 'all') or
+                    any(value not in ('', 'yes', 'no') for value in info[:2])):
+                raise Refused('removal_metadata_unavailable')
+            row['arch'] = info[3]
+            if (name.startswith(PROTECTED) or info[0] == 'yes' or info[1] == 'yes' or
+                    info[2] not in ('standard', 'optional', 'extra')):
+                blockers.append(name + ': protected or unverified removal.')
+        if kind == 'install' and row['old'] is not None:
+            compare = subprocess.run(['/usr/bin/dpkg', '--compare-versions', row['old'], 'le', row['new']],
+                                     env=ENV, stdin=subprocess.DEVNULL, check=False, timeout=3)
+            if compare.returncode != 0:
+                blockers.append(name + ': downgrade or version comparison unavailable.')
+    return blockers
+
+
+def fingerprint(operation, native, rows):
+    return hashlib.sha256(json.dumps([operation, native, rows], sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def simulate(operation):
+    native = native_arch()
+    rows = parse_simulation(query(*APT, *CONF, '-s', *OPERATIONS[operation], timeout=180), native)
+    blockers = policy(rows, native)
+    now = int(time.time())
+    plan = {'source': 'nexus_apt_simulation_v2', 'operation': operation, 'native': native, 'rows': rows,
+            'blockers': blockers, 'plan_id': secrets.token_urlsafe(24), 'created_epoch': now,
+            'expires_epoch': now + TTL, 'fingerprint': fingerprint(operation, native, rows), 'data_simulated': False}
+    if len(json.dumps(plan, separators=(',', ':')).encode()) > 32000:
+        raise Refused('transaction_too_large_for_review')
+    return plan
+
+
+def healthy_packages(timeout=30):
+    if query('/usr/bin/dpkg', '--audit', timeout=timeout).strip():
+        raise Refused('dpkg_audit_requires_attention')
+    query(*APT, 'check', timeout=timeout)
+
+
+def validate_hook(raw, plan):
+    """APT Pre-Install-Pkgs protocol 3 (apt.conf(5)), before dpkg changes."""
+    header, blank, actions = raw.partition('\n\n')
+    if not blank or not header.splitlines() or header.splitlines()[0] != 'VERSION 3':
+        raise Refused('unsupported_apt_hook_protocol')
+    expected = {(r['action'], r['package']): r for r in plan['rows']}
+    seen = set()
+    for line in actions.splitlines():
+        fields = line.split(maxsplit=8)
+        if len(fields) != 9:
+            raise Refused('invalid_apt_hook_action')
+        name, old, oldarch, oldmulti, direction, new, newarch, newmulti, action = fields
+        if (oldarch not in ('-', plan['native'], 'all') or newarch not in ('-', plan['native'], 'all') or
+                oldmulti not in ('none', 'no', 'same', 'foreign', 'allowed') or
+                newmulti not in ('none', 'no', 'same', 'foreign', 'allowed')):
+            raise Refused('unsupported_apt_hook_architecture')
+        kind = 'remove' if action == '**REMOVE**' else 'configure' if action == '**CONFIGURE**' else 'install'
+        if kind == 'install' and (not action.startswith('/') or not action.endswith('.deb')):
+            raise Refused('unknown_apt_hook_action')
+        key = (kind, name)
+        row = expected.get(key)
+        if not row or key in seen or direction not in ('<', '=', '>'):
+            raise Refused('apt_transaction_changed')
+        if kind == 'remove':
+            if old != row['old'] or oldarch != row['arch'] or new != '-' or newarch != '-':
+                raise Refused('apt_removal_changed')
+        elif (new != row['new'] or newarch != row['arch'] or direction == '>' or
+              (kind == 'install' and old != (row['old'] or '-'))):
+            raise Refused('apt_package_version_changed')
+        seen.add(key)
+    if seen != set(expected):
+        raise Refused('apt_transaction_incomplete')
+
+
+def apt_hook():
+    if os.geteuid() != 0 or os.environ.get('APT_HOOK_INFO_FD') != '0':
+        raise Refused('internal_apt_hook_only')
+    record = read()
+    plan = record['running_plan']
+    if record['state'] != 'running' or record['stage'] != 'applying' or not plan:
+        raise Refused('no_reviewed_running_transaction')
+    raw = sys.stdin.read(1024 * 1024 + 1)
+    if len(raw) > 1024 * 1024:
+        raise Refused('apt_hook_too_large')
+    validate_hook(raw, plan)
+    require_idle()
+    if (policy(plan['rows'], plan['native']) or
+            fingerprint(plan['operation'], plan['native'], plan['rows']) != plan['fingerprint']):
+        raise Refused('package_policy_changed')
+    save(record, hook_verified=True, message='APT confirmed the reviewed transaction. Applying packages; do not interrupt.')
+
+
+@contextmanager
+def dpkg_reboot_locks():
+    """Hold existing dpkg locks while requesting a normal, inhibitor-aware reboot."""
+    fds = []
+    try:
+        for path in ('/var/lib/dpkg/lock-frontend', '/var/lib/dpkg/lock'):
+            fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW)
+            fds.append(fd)
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != 0:
+                raise Refused('unsafe_dpkg_lock')
+            try:
+                fcntl.lockf(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as exc:
+                raise Refused('package_manager_busy') from exc
+        yield
+    finally:
+        for fd in reversed(fds):
+            os.close(fd)
+
+
+def reconcile(busy):
+    record = read()
+    if busy:
+        return record
+    if record['state'] == 'running':
+        save(record, state='interrupted', stage='inspect', plan=None, running_plan=None,
+             finished=int(time.time()), message='Maintenance interrupted. Inspect dpkg and the local journal. No transaction is automatically retried.')
+    elif record['state'] == 'reboot_pending':
+        try:
+            if record['boot_before'] == boot_id():
+                if time.time() - record['started'] > 300:
+                    save(record, state='interrupted', stage='reboot_unverified', finished=int(time.time()),
+                         message='Reboot was not observed. Inspect the host before another request.')
+            elif all(unit(name)[1] == 'active' for name in CORE_UNITS):
+                healthy_packages(timeout=10)
+                save(record, state='completed', stage='recovered', finished=int(time.time()),
+                     message='New boot observed; Nexus Auth, Core and Recovery active; package checks passed. Verify workloads and restore separately.')
+            elif time.time() - record['started'] > 600:
+                save(record, state='failed', stage='recovery', finished=int(time.time()),
+                     message='New boot observed, but Nexus services are not all active. Inspect locally.')
+        except (OSError, ValueError, subprocess.SubprocessError):
+            save(record, state='failed', stage='recovery', finished=int(time.time()),
+                 message='Post-reboot checks failed. Inspect dpkg and Nexus services locally.')
+    return record
+
+
+def status(busy):
+    record = reconcile(busy)
+    result = {k: v for k, v in record.items() if k not in ('running_plan', 'boot_before')}
+    if result['plan'] and result['plan']['expires_epoch'] <= time.time():
+        result['plan'] = None
+    return {**result, 'workload_blockers': workloads() if not busy else None,
+            'reboot_required': Path('/run/reboot-required').exists(), 'backup_restore_verified': False,
+            'service_restart_scope': 'Any affected service may restart; exact maintainer-script effects are not known.'}
+
+
+def perform(action, args):
+    validate(action, args)
+    record = read()
+    if record['state'] == 'reboot_pending':
+        raise Refused('reboot_pending')
+    prior = record['plan']
+    # Consume the approval BEFORE any further command, including a refused attempt.
+    save(record, state='running', stage='preflight', action=action, plan=None, running_plan=None,
+         hook_verified=False, started=int(time.time()), finished=None, boot_before=None,
+         message='Checking maintenance prerequisites.')
+    try:
+        if action == 'system-update-check':
+            save(record, stage='refreshing', message='Refreshing APT package indexes; packages are not being changed.')
+            execute(*APT, '-o', 'APT::Update::Error-Mode=any', 'update', timeout=1800)
+            save(record, checked_epoch=int(time.time()), message='Indexes refreshed. Choose a package transaction to review.')
+        elif action == 'system-update-review':
+            save(record, stage='simulating', message='Simulating the selected package transaction.')
+            plan = simulate(args['operation'])
+            save(record, plan=plan, message='Review all listed changes. APT may restart affected services.')
+        elif action == 'system-update-apply':
+            if (not prior or prior['plan_id'] != args['plan_id'] or prior['expires_epoch'] <= time.time() or
+                    prior['created_epoch'] > time.time() or prior['blockers']):
+                raise Refused('review_expired_changed_or_blocked')
+            require_idle()
+            save(record, stage='revalidating', message='Rechecking the exact approved package transaction.')
+            current = simulate(prior['operation'])
+            if current['fingerprint'] != prior['fingerprint'] or current['blockers'] or prior['expires_epoch'] <= time.time():
+                raise Refused('transaction_changed_review_again')
+            require_idle()
+            if current['rows']:
+                save(record, stage='applying', running_plan=current, message='APT is applying the reviewed changes; do not interrupt.')
+                flags = ('--no-remove',) if not any(r['action'] == 'remove' for r in current['rows']) else ()
+                execute('/usr/bin/systemd-inhibit', '--what=shutdown:sleep', '--mode=block',
+                        '--who=Nexus maintenance', '--why=Reviewed package transaction',
+                        *APT, *CONF, *flags, '--assume-yes',
+                        '-o', 'DPkg::Pre-Install-Pkgs::=' + GUARD,
+                        '-o', 'DPkg::Tools::options::' + GUARD + '::Version=3',
+                        '-o', 'DPkg::Tools::options::' + GUARD + '::InfoFD=0',
+                        *OPERATIONS[current['operation']])
+                # The hook writes independently while APT runs. Do not overwrite its record.
+                record = read()
+                if record['hook_verified'] is not True:
+                    raise Refused('apt_hook_not_verified_inspect_locally')
+            save(record, stage='verifying', running_plan=None, message='Checking dpkg and APT package consistency.')
+            healthy_packages()
+            save(record, completed_operation=current['operation'], message='Package checks passed. Review services; no reboot was requested.')
+        elif action == 'system-reboot':
+            require_idle()
+            healthy_packages()
+            with dpkg_reboot_locks():
+                require_idle()
+                save(record, state='reboot_pending', stage='reboot_requested', boot_before=boot_id(),
+                     message='Reboot requested; waiting for a different boot identity and service checks.')
+                execute('/usr/bin/systemctl', '--check-inhibitors=yes', 'reboot', timeout=30)
+            return
+        save(record, state='completed', stage='complete', finished=int(time.time()), running_plan=None)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        reason = str(exc) if isinstance(exc, Refused) else 'local_command_failed'
+        save(record, state='failed', finished=int(time.time()), plan=None, running_plan=None,
+             message=reason + '. Inspect the setup journal and actual package state; do not blindly retry.')
+        raise
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def cli(argv):
+    parser = argparse.ArgumentParser(description='Nexus host maintenance through the authenticated console API')
+    sub = parser.add_subparsers(dest='command', required=True)
+    sub.add_parser('status'); sub.add_parser('check'); sub.add_parser('reboot')
+    review = sub.add_parser('review'); review.add_argument('operation', choices=tuple(OPERATIONS))
+    apply = sub.add_parser('apply'); apply.add_argument('plan_id')
+    args = parser.parse_args(argv)
+    if os.geteuid() != 0 or not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise Refused('Run with sudo from a trusted interactive server terminal; owner credentials are still required.')
+    config = json.loads(Path('/etc/nexus-auth/config.json').read_text())
+    port = config['bind_port']
+    if config['bind_host'] != '127.0.0.1' or type(port) is not int or not 1024 <= port <= 65535:
+        raise Refused('invalid_loopback_configuration')
+    origin = f'https://127.0.0.1:{port}'
+    cert = Path('/var/lib/nexus-auth/https.crt')
+    context = ssl.create_default_context(cafile=str(cert))
+    opener = build_opener(ProxyHandler({}), HTTPSHandler(context=context), NoRedirect(),
+                          HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    def call(path, body=None, csrf=None):
+        headers = {'Accept': 'application/json'}
+        if body is not None:
+            headers.update({'Content-Type': 'application/json', 'Origin': origin})
+        if csrf:
+            headers['X-CSRF-Token'] = csrf
+        req = Request(origin + '/api/v1/' + path, data=None if body is None else json.dumps(body).encode(), headers=headers)
+        with opener.open(req, timeout=75) as response:
+            raw = response.read(65537)
+            if len(raw) > 65536:
+                raise Refused('response_too_large')
+            return json.loads(raw)
+    username = input('Nexus owner username: ').strip()
+    password = getpass.getpass('Nexus owner password: ')
+    csrf = None
+    try:
+        call('auth/login', {'username': username, 'password': password})
+        me = call('auth/me')
+        csrf = me['csrf']
+        if me['role'] != 'owner':
+            raise Refused('owner_required')
+        if args.command == 'status':
+            print(json.dumps(call('admin/maintenance/status'), indent=2))
+            return
+        action = {'check': 'system-update-check', 'review': 'system-update-review', 'apply': 'system-update-apply', 'reboot': 'system-reboot'}[args.command]
+        fields = {'operation': args.operation} if args.command == 'review' else {}
+        if args.command in ('apply', 'reboot'):
+            report = call('admin/maintenance/status')['maintenance']
+            if report['workload_blockers'] != []:
+                raise Refused('Workload safety not established. Read maintenance status.')
+            if args.command == 'apply':
+                plan = report['plan']
+                if not plan or plan['plan_id'] != args.plan_id or plan['blockers']:
+                    raise Refused('review_expired_changed_or_blocked')
+                print(json.dumps(plan, indent=2))
+                fields['plan_id'] = args.plan_id
+            if input('Verified independent backup/recovery access, workloads drained, downtime accepted? Type BACKUP VERIFIED: ') != 'BACKUP VERIFIED':
+                raise Refused('backup_confirmation_required')
+            fields['backup_confirmed'] = 'true'
+        phrase = input('Type ' + PHRASES[action] + ': ')
+        if phrase != PHRASES[action]:
+            raise Refused('confirmation_mismatch')
+        result = call('admin/setup/action', {'action': action, 'arguments': fields, 'confirm': phrase,
+                                              'current_password': password}, csrf)
+        if result.get('ok') is not True:
+            raise Refused('action_not_accepted')
+        print('Accepted, not completed. Run sudo nexus-maintenance status to inspect the persistent result.')
+    finally:
+        password = None
+        if csrf:
+            try:
+                call('auth/logout', {}, csrf)
+            except (OSError, ValueError, URLError):
+                pass
+
+
+if __name__ == '__main__':
+    try:
+        if len(sys.argv) == 1 and os.environ.get('APT_HOOK_INFO_FD') is not None:
+            apt_hook()
+        else:
+            cli(sys.argv[1:])
+    except (Refused, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, HTTPError, URLError) as exc:
+        print(str(exc) if isinstance(exc, Refused) else 'Maintenance request failed; inspect local Nexus status.', file=sys.stderr)
+        raise SystemExit(1)

@@ -1,0 +1,24 @@
+#nexus-component-launcher {
+  position: fixed;
+  z-index: 40;
+  right: 22px;
+  bottom: 22px;
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  padding: 10px 15px;
+  border: 1px solid rgba(171, 216, 250, .44);
+  border-radius: 999px;
+  color: #f2f8ff;
+  background: linear-gradient(135deg, rgba(34, 126, 188, .96), rgba(20, 77, 122, .97));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .36), inset 0 1px rgba(255, 255, 255, .23);
+  font: 700 13px/1.1 system-ui, sans-serif;
+  text-decoration: none;
+  backdrop-filter: blur(12px);
+}
+#nexus-component-launcher[hidden] { display: none !important; }
+#nexus-component-launcher:hover { filter: brightness(1.1); }
+#nexus-component-launcher:focus-visible { outline: 3px solid #b4e2ff; outline-offset: 3px; }
+@media (max-width: 560px) {
+  #nexus-component-launcher { right: 12px; bottom: 12px; min-height: 40px; max-width: calc(100% - 24px); font-size: 12px; }
+}

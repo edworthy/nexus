@@ -1,4 +1,4 @@
-Nexus Suite - Debian 13.8/Trixie pre-alpha3
+Nexus Suite - Debian 13.8/Trixie pre-alpha3-78
 
 This all-in-one package installs the functional Nexus modules implemented so
 far; it is not a verified backup, recovery or drive pooling product.
@@ -31,10 +31,46 @@ private HTTPS listener accepts the selected LAN subnet plus trusted private
 routed/VPN source addresses; never forward it to the public Internet.
 
 The owner Storage page can prepare local disk-format and layout commands. They
-run only after a local operator copies and reviews them in a terminal. Mergerfs
-is optional and must be installed separately; pool setup only uses already-
-mounted persistent ext4/XFS filesystems and does not import files or provide
-redundancy. See the project's Drive Extender documentation for exact limits.
+run only after a local operator copies and reviews them in a terminal. MergerFS
+pooling support can be installed from the Components & maintenance page; pool
+setup only uses already-mounted persistent ext4/XFS filesystems and does not
+import files or provide redundancy. See the project's Drive Extender
+documentation for exact limits.
+
+Optional components are installed from the owner-only Nexus Console after
+first-run setup. The DEB installs the required runtime dependencies; it does
+not pause for an interactive optional-component selection. Use the **Server
+setup · components & updates** link to install UrBackup Server, Docker,
+OwnTone, QEMU/libvirt, remote desktop support, SMART tools or MergerFS. Existing
+component pages handle service configuration and shared-folder setup.
+
+UrBackup Server installation is currently offered for Debian 13 amd64 and
+downloads the pinned upstream 2.5.38 DEB. Choose an empty directory on a mounted
+data volume under `/mnt`, `/media` or `/srv`. After installation, create an
+UrBackup admin account before allowing access to its web interface. Nexus does
+not open firewall ports or verify backup completion or restore.
+The installer downloads directly from `hndl.urbackup.org`; Debian 13 does not
+use the Ubuntu PPA instructions.
+
+The Components & maintenance page refreshes APT indexes, then reviews dependency
+repair, full upgrade or autoremove separately. The one-use review expires after
+five minutes. Each apply requires a fresh owner password, typed confirmation,
+independent backup acknowledgement, quiesced/masked known backup and VM units,
+and an exact package transaction recheck with the APT pre-install gate.
+No transaction automatically reboots or installs a new optional component.
+A separate normal reboot request persists until a new boot and basic service and
+package checks are observed. Backups and restore are not verified by Nexus.
+
+Headless equivalents, through the same authenticated local HTTPS broker path:
+    sudo nexus-maintenance status
+    sudo nexus-maintenance check
+    sudo nexus-maintenance review repair
+    sudo nexus-maintenance review upgrade
+    sudo nexus-maintenance review autoremove
+    sudo nexus-maintenance apply PLAN_ID_FROM_STATUS
+    sudo nexus-maintenance reboot
+Only run changes during an approved maintenance window. Check the persistent
+status and the local journal; never blindly retry an interrupted transaction.
 
 The optional root helper (nexus-helper.service) and root SMART sampling timer
 (nexus-disk-probe.timer) are disabled; don't enable them without reviewing

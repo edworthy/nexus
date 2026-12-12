@@ -42,6 +42,10 @@ class WebDebTests(unittest.TestCase):
             (cls.staging/'index.html').write_text('<!doctype html><script type="module" src="/console/assets/index-12345.js"></script><link href="/console/assets/index-12345.css" rel="stylesheet">')
             (cls.staging/'assets'/'index-12345.js').write_text('console.log("fixture")')
             (cls.staging/'assets'/'index-12345.css').write_text('body{}')
+            import shutil
+            shutil.copy2(HERE/'public'/'components-setup.html', cls.staging/'components-setup.html')
+            for source in (HERE/'public'/'assets').glob('nexus-components-*'):
+                shutil.copy2(source, cls.staging/'assets'/source.name)
         subprocess.run(['sh',str(BUILD),str(cls.build_dir)],check=True,capture_output=True)
         cls.deb=cls.build_dir/('nexus-web_' + WEB_VERSION + '_all.deb')
         cls.data=contents(subprocess.check_output(['dpkg-deb','--fsys-tarfile',str(cls.deb)]))
@@ -56,6 +60,9 @@ class WebDebTests(unittest.TestCase):
 
     def test_only_compiled_static_content_and_no_credentials(self):
         self.assertIn('usr/share/nexus-web/index.html',self.data)
+        self.assertIn('usr/share/nexus-web/components-setup.html',self.data)
+        for name in ('setup.js', 'setup.css', 'launcher.js', 'launcher.css'):
+            self.assertIn('usr/share/nexus-web/assets/nexus-components-'+name,self.data)
         assets=[x for x in self.data if x.startswith('usr/share/nexus-web/assets/') and x.endswith(('.js','.css'))]
         self.assertTrue(assets)
         self.assertFalse(any('etc/' in x or 'var/lib' in x or 'private' in x for x in self.data))
