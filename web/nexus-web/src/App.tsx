@@ -1191,6 +1191,7 @@ function DriveExtenderManager({report,owner,csrf,onRefresh}:{report:DiskInventor
   const imported=status?.drives??[];
   const readyDrives=imported.filter(d=>d.valid);
   const snapshots=status?.recovery?.snapshots??[];
+  const validationErrors=status?.errors??[];
   const busy=job?.state==='running';
   const workflowStep=authorization?3:imported.length?2:1;
   const formatCapacity=(bytes:number)=>bytes>=1e12?`${(bytes/1e12).toFixed(2)} TB`:bytes>=1e9?`${(bytes/1e9).toFixed(1)} GB`:`${(bytes/1024**3).toFixed(1)} GiB`;
@@ -1304,7 +1305,7 @@ function DriveExtenderManager({report,owner,csrf,onRefresh}:{report:DiskInventor
     {error&&<div className="notice notice-error" role="alert"><Icon name="alert"/><div>{error}</div></div>}
     {notice&&<div className="notice" role="status"><Icon name="clock"/><div>{notice}</div></div>}
     {job&&['storage-drive-arm','storage-drive-commit','mergerfs-install'].includes(job.action)&&<div className="storage-job-state" role="status"><strong>{job.action==='storage-drive-arm'?'Storage review':job.action==='storage-drive-commit'?'Applying storage change':'MergerFS setup'} · {job.state}</strong><span>{job.message}</span></div>}
-    {status?.errors?.length>0&&<div className="drive-extender-validation"><strong>{status.state==='invalid'?'Configuration needs recovery':'Storage validation'}</strong><ul>{status.errors.map((item,index)=><li key={index}>{item}</li>)}</ul></div>}
+    {validationErrors.length>0&&<div className="drive-extender-validation"><strong>{status?.state==='invalid'?'Configuration needs recovery':'Storage validation'}</strong><ul>{validationErrors.map((item,index)=><li key={index}>{item}</li>)}</ul></div>}
     {status?.state==='invalid'&&<p className="storage-format-warning"><strong>New changes are paused.</strong> Use a valid saved recovery snapshot below to restore the Nexus storage configuration, or inspect the disks and configuration manually.</p>}
     <div className="drive-extender-grid">
       <section className="drive-extender-panel">
