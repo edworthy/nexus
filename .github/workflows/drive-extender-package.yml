@@ -6,6 +6,7 @@ on:
       - dev/alpha3-81-drive-extender-ui
     paths:
       - .github/workflows/drive-extender-package.yml
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
