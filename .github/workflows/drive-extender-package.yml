@@ -1,0 +1,56 @@
+name: Build Drive Extender server DEB
+on:
+  push:
+    branches:
+      - dev/alpha3-81-drive-extender-ui
+    paths:
+      - .github/workflows/drive-extender-package.yml
+permissions:
+  contents: read
+jobs:
+  build-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/nexus-web/package-lock.json
+      - name: Compile Glass production assets
+        working-directory: web/nexus-web
+        run: |
+          npm ci
+          npm run build:assets
+      - name: Assemble server and component DEBs (no test suite)
+        shell: bash
+        run: |
+          set -euo pipefail
+          source installer/packaging/versions.env
+          components="$RUNNER_TEMP/nexus-components"
+          client_out="$RUNNER_TEMP/nexus-client"
+          staging="$RUNNER_TEMP/nexus-suite-staging"
+          mkdir -p "$components"
+          bash packages/nexus-linux-client/build-deb.sh "$client_out"
+          client="$client_out/nexus-linux-client_${NEXUS_LINUX_CLIENT_VERSION}_all.deb"
+          bash services/nexus-recovery/packaging/build-deb.sh "$components"
+          bash services/nexus-core/packaging/build-deb.sh "$components"
+          bash services/nexus-helper/packaging/build-deb.sh "$components"
+          bash services/nexus-auth/packaging/build-deb.sh "$components"
+          bash web/nexus-web/packaging/build-deb.sh "$components"
+          NEXUS_WELCOME_DEVELOPMENT=1 bash installer/packages/nexus-welcome/build-deb.sh "$components"
+          python3 packages/nexus-suite/packaging/assemble.py --components "$components" --staging "$staging" --repo "$PWD" --linux-client "$client"
+          deb="$RUNNER_TEMP/nexus-suite_${NEXUS_SUITE_VERSION}_all.deb"
+          dpkg-deb --root-owner-group --build "$staging" "$deb"
+          sha256sum "$deb" > "$deb.sha256"
+          printf 'Built %s\n' "$deb"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexus-server-deb-alpha3-81
+          path: |
+            ${{ runner.temp }}/nexus-suite_*.deb
+            ${{ runner.temp }}/nexus-suite_*.deb.sha256
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
