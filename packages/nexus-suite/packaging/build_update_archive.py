@@ -18,11 +18,14 @@ MAX_DEB_BYTES = 150 * 1024 * 1024
 
 
 def package_fields(path: Path) -> tuple[str, str, str]:
-    result = subprocess.run(
-        ['/usr/bin/dpkg-deb', '-f', str(path), 'Package', 'Version', 'Architecture'],
-        check=True, capture_output=True, text=True, env={'PATH': '/usr/bin:/bin', 'LC_ALL': 'C'})
-    fields = result.stdout.splitlines()
-    if (len(fields) != 3 or fields[0] != 'nexus-suite' or
+    fields = [
+        subprocess.run(
+            ['/usr/bin/dpkg-deb', '-f', str(path), key],
+            check=True, capture_output=True, text=True,
+            env={'PATH': '/usr/bin:/bin', 'LC_ALL': 'C'}).stdout.strip()
+        for key in ('Package', 'Version', 'Architecture')
+    ]
+    if (fields[0] != 'nexus-suite' or
             not VERSION.fullmatch(fields[1]) or fields[2] != 'all'):
         raise ValueError('Input must be an Architecture: all nexus-suite package.')
     return fields[0], fields[1], fields[2]
