@@ -167,3 +167,7 @@ retain ordinary service shutdown. Unknown unshipped alpha3-77/78 source changes
 cannot be reconstructed from the binary. This branch is a development candidate,
 not the original alpha3-78 checkout or proof of Debian 13 runtime acceptance.
 No automatic merge, installation, reboot, or deployment is authorized.
+
+## Follow-up
+
+Alpha3-80 supersedes the separate page and repeated password prompts. See [native console integration](ALPHA3_80_CONSOLE_INTEGRATION.md). Historical alpha3-79 instructions above apply only to that version.

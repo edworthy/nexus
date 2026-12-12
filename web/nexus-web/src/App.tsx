@@ -5,6 +5,7 @@ import {
 } from './api';
 import { reviewObservedTarget } from './backupReview';
 import ServerSetup from './ServerSetup';
+import MaintenancePage from './MaintenancePage';
 import WindowsFirstBackup from './WindowsFirstBackup';
 import BackupPolicyWizard from './BackupPolicyWizard';
 import BackupManagementPanel from './BackupManagementPanel';
@@ -15,7 +16,7 @@ import GlassIcon from './GlassIcon';
 import ServerClock from './ServerClock';
 import { addHostPoint, trendPath, observedPercent, gpuKey, buildLabel, cpuTeam, type HostPoint } from './hostReadings';
 
-type Page = 'overview' | 'backups' | 'recovery' | 'storage' | 'network' | 'apps' | 'virtualisation' | 'users' | 'settings' | 'server-setup' | 'shares';
+type Page = 'overview' | 'backups' | 'recovery' | 'storage' | 'network' | 'apps' | 'components' | 'virtualisation' | 'users' | 'settings' | 'server-setup' | 'shares';
 type IconName = 'grid' | 'backup' | 'recovery' | 'storage' | 'network' | 'app' | 'vm' | 'users' | 'settings' | 'shield' | 'logout' | 'refresh' | 'lock' | 'moon' | 'sun' | 'alert' | 'check' | 'clock' | 'arrow' | 'server' | 'sparkles' | 'cpu' | 'memory' | 'gpu';
 const PAGES: { id: Page; name: string; icon: IconName; group: string }[] = [
   { id: 'overview', name: 'Server overview', icon: 'grid', group: 'CONSOLE' },
@@ -24,7 +25,8 @@ const PAGES: { id: Page; name: string; icon: IconName; group: string }[] = [
   { id: 'storage', name: 'Drive Extender', icon: 'storage', group: 'STORAGE' },
   { id: 'shares', name: 'Shared folders', icon: 'storage', group: 'STORAGE' },
   { id: 'network', name: 'Network insights', icon: 'network', group: 'SERVER' },
-  { id: 'apps', name: 'Components', icon: 'app', group: 'SERVER' },
+  { id: 'apps', name: 'Applications', icon: 'app', group: 'SERVER' },
+  { id: 'components', name: 'Components & maintenance', icon: 'server', group: 'SERVER' },
   { id: 'virtualisation', name: 'Virtual machines', icon: 'vm', group: 'SERVER' },
   { id: 'users', name: 'User accounts', icon: 'users', group: 'SETTINGS' },
   { id: 'server-setup', name: 'Server setup', icon: 'server', group: 'SETTINGS' },
@@ -405,8 +407,6 @@ function ApplicationsPage({owner,csrf,onNavigate}:{owner:boolean;csrf:string;onN
   const [musicShareAddress,setMusicShareAddress]=useState('');
   const [musicShareName,setMusicShareName]=useState('Nexus Music');
   const [showDaapPassword,setShowDaapPassword]=useState(false);
-  const [phrase,setPhrase]=useState('');
-  const [password,setPassword]=useState('');
   const [saving,setSaving]=useState(false);
   const [job,setJob]=useState<SetupJob|null>(null);
   const [notice,setNotice]=useState<string|null>(null);
@@ -493,25 +493,25 @@ function ApplicationsPage({owner,csrf,onNavigate}:{owner:boolean;csrf:string;onN
   const jumpTo=(id:string)=>document.getElementById(id)?.scrollIntoView({behavior:'smooth',block:'start'});
   const engineReady=Boolean(app?.available&&engine?.service.active==='active'&&app.compose.available);
   const configNeedsReview=sample?.state==='review_required';
-  const chooseAction=(next:ApplicationAction)=>{setAction(next);setPhrase('');setPassword('');setNotice(null);};
+  const chooseAction=(next:ApplicationAction)=>{setAction(next);setNotice(null);};
   useEffect(()=>{
     if(music?.sharing.enabled&&music.sharing.address){setMusicShareAddress(music.sharing.address);if(music.sharing.name)setMusicShareName(music.sharing.name);}
     else if(!musicShareAddress&&music?.lan_addresses[0])setMusicShareAddress(music.lan_addresses[0].address);
   },[music?.sharing.enabled,music?.sharing.address,music?.sharing.name,music?.lan_addresses,musicShareAddress]);
   const actionInfo=action?APPLICATION_ACTIONS[action]:null;
   const submitAction=async()=>{
-    if(!action||phrase!==APPLICATION_ACTIONS[action].confirmation||password.length===0)return;
+    if(!owner||!action||saving||job?.state==='running')return;
     setSaving(true);setError(null);setNotice(null);
     try{
       const args:Record<string,string|number>=action==='music-library-set'?{path:musicPath.trim()}:
         action==='music-sharing-enable'?{address:musicShareAddress,name:musicShareName.trim()}:{};
-      const result=await api.setupAction(csrf,action,args,password,APPLICATION_ACTIONS[action].confirmation);
-      setJob(result.job);setAction(null);setPhrase('');setPassword('');
+      const result=await api.setupAction(csrf,action,args,'',APPLICATION_ACTIONS[action].confirmation);
+      setJob(result.job);setAction(null);
       setNotice('Action accepted. Nexus will show the observed status when it finishes.');
     }catch(e){setError(e instanceof ApiError?`Action could not be started (${e.code}).`:'Action could not be started.');}
     finally{setSaving(false);}
   };
-  if(!owner)return <div className="content-stack"><Tile className="module-hero"><span className="eyebrow">SERVER COMPONENTS</span><h2>Components</h2><p>Only the server owner can inspect or manage optional services.</p><div className="notice"><Icon name="lock"/><div>Component status and management require an owner account.</div></div></Tile></div>;
+  if(!owner)return <div className="content-stack"><Tile className="module-hero"><span className="eyebrow">SERVER COMPONENTS</span><h2>Applications</h2><p>Only the server owner can inspect or manage optional services.</p><div className="notice"><Icon name="lock"/><div>Component status and management require an owner account.</div></div></Tile></div>;
   const actionButtons:Array<{id:ApplicationAction;disabled?:boolean;danger?:boolean}> = [];
   const musicButtons:Array<{id:ApplicationAction;danger?:boolean}> = [];
   if(engine?.installed&&engine.service.load!=='not-found'&&engine.service.active!=='active')actionButtons.push({id:'docker-engine-start'});
@@ -532,7 +532,7 @@ function ApplicationsPage({owner,csrf,onNavigate}:{owner:boolean;csrf:string;onN
     if(!music.enabled&&music.service.active==='active')musicButtons.push({id:'music-disable',danger:true});
   }
   return <div className="content-stack applications-page">
-    <Tile className="module-hero"><div className="module-hero-top"><span className="eyebrow">SERVER COMPONENTS · STATUS &amp; MANAGEMENT</span><button className="btn btn-light btn-small" type="button" onClick={()=>void load()} disabled={refreshing}><Icon name="refresh" size={14}/>{refreshing?'Checking…':'Refresh all status'}</button></div><h2>Components</h2><p>Check what is installed and running, then open the relevant setup or management controls. Refresh reads the host package and service state; it does not change the server.</p>
+    <Tile className="module-hero"><div className="module-hero-top"><span className="eyebrow">APPLICATIONS · STATUS &amp; MANAGEMENT</span><button className="btn btn-light btn-small" type="button" onClick={()=>void load()} disabled={refreshing}><Icon name="refresh" size={14}/>{refreshing?'Checking…':'Refresh all status'}</button></div><h2>Applications</h2><p>Check what is installed and running, then open the relevant setup or management controls. Refresh reads the host package and service state; it does not change the server.</p>
       <small className="component-last-checked">{statusChecked?`Last checked ${timeLabel(statusChecked)}`:'Status has not been checked yet'}</small>
       {error&&<div className="error-note"><Icon name="alert"/><span>{error}</span></div>}
       {notice&&<div className="notice"><Icon name="check"/><div>{notice}</div></div>}
@@ -560,7 +560,7 @@ function ApplicationsPage({owner,csrf,onNavigate}:{owner:boolean;csrf:string;onN
           detail={app?.smb?.configured===true?'Share configured · client access not verified':'No configured share or status unavailable'}
           action="Shared folders" onAction={()=>onNavigate('shares')} />
       </div>
-      <p className="small-muted component-summary-note">“Running” reflects the observed local service or Core readiness. QEMU is a per-guest process, so its binary is shown as installed; the libvirt service and KVM device are checked separately. This page reports installed versions and service state; it does not yet check package update candidates or perform system package upgrades. A package being present does not mean backups, guest access or restore have been verified.</p>
+      <p className="small-muted component-summary-note">“Running” reflects the observed local service or Core readiness. QEMU is a per-guest process, so its binary is shown as installed; the libvirt service and KVM device are checked separately. This page reports installed versions and service state; use Components for system package updates. A package being present does not mean backups, guest access or restore have been verified.</p>
     </Tile>
     <Tile id="docker-component"><div className="tile-title"><span><Icon name="app"/> Docker &amp; Compose</span><span className="tag">B032</span></div><p className="small-muted">The optional Engine manages a constrained loopback sample. Nexus does not expose Docker socket access to the web process.</p>
       <div className="container-status-grid">
@@ -648,7 +648,7 @@ function ApplicationsPage({owner,csrf,onNavigate}:{owner:boolean;csrf:string;onN
       <p className="small-muted">OwnTone shares only locally owned, non-DRM files. Spotify downloads and DRM removal are not supported.</p>
       {music?.package_source&&<a className="text-action music-source-link" href={music.package_source} target="_blank" rel="noreferrer">OwnTone package source</a>}
     </Tile>
-    {action&&actionInfo&&<Tile className="container-confirm"><div className="tile-title"><span><Icon name="shield"/> Confirm {actionInfo.label}</span><button type="button" className="text-action" onClick={()=>setAction(null)}>Cancel</button></div><p className="small-muted">{actionInfo.description}</p>{action==='music-library-set'&&<p>Selected folder: <code>{musicPath.trim()||'No folder entered'}</code></p>}{action==='music-sharing-enable'&&<p>Selected address: <code>{musicShareAddress||'No address selected'}</code> · Library name: <code>{musicShareName.trim()||'No name entered'}</code></p>}<div className="field-form"><label htmlFor="application-confirm-phrase">Type this phrase to continue: <strong>{actionInfo.confirmation}</strong></label><input id="application-confirm-phrase" autoComplete="off" value={phrase} onChange={event=>setPhrase(event.target.value)}/><label htmlFor="application-owner-password">Current owner password</label><input id="application-owner-password" type="password" autoComplete="current-password" value={password} onChange={event=>setPassword(event.target.value)}/><button type="button" className="btn btn-primary" disabled={saving||phrase!==actionInfo.confirmation||password.length===0||(action==='music-library-set'&&!musicPath.trim())||(action==='music-sharing-enable'&&(!musicShareAddress||!musicShareName.trim()))} onClick={()=>void submitAction()}>{saving?'Submitting…':actionInfo.label}</button></div></Tile>}
+    {action&&actionInfo&&<Tile className="container-confirm"><div className="tile-title"><span><Icon name="shield"/> Confirm {actionInfo.label}</span><button type="button" className="text-action" onClick={()=>setAction(null)}>Cancel</button></div><p className="small-muted">{actionInfo.description}</p>{action==='music-library-set'&&<p>Selected folder: <code>{musicPath.trim()||'No folder entered'}</code></p>}{action==='music-sharing-enable'&&<p>Selected address: <code>{musicShareAddress||'No address selected'}</code> · Library name: <code>{musicShareName.trim()||'No name entered'}</code></p>}<div className="field-form"><p className="small-muted">Authorised by your current owner session.</p><button type="button" className="btn btn-primary" disabled={saving||job?.state==='running'||(action==='music-library-set'&&!musicPath.trim())||(action==='music-sharing-enable'&&(!musicShareAddress||!musicShareName.trim()))} onClick={()=>void submitAction()}>{saving?'Submitting…':actionInfo.label}</button></div></Tile>}
     {job&&<Tile className="setup-job"><div className="tile-title"><span><Icon name={job.state==='failed'?'alert':'clock'}/> Latest action</span><span className="tag">{job.state}</span></div><p>{job.message}</p></Tile>}
     <Tile><div className="notice"><Icon name="lock"/><div><strong>Socket access stays private.</strong> Nexus does not expose Docker’s root-equivalent socket to the web process and does not add users to the Docker group. The sample binds only to server loopback at <code>127.0.0.1:8180</code>; network reachability is not assumed.</div></div></Tile>
   </div>;
@@ -668,8 +668,6 @@ function VirtualMachinesPage({owner,csrf}:{owner:boolean;csrf:string}) {
   const [notice,setNotice]=useState<string|null>(null);
   const [job,setJob]=useState<SetupJob|null>(null);
   const [pending,setPending]=useState<{action:VirtualMachineAction;guest?:VirtualisationStatus['guests']['items'][number]}|null>(null);
-  const [phrase,setPhrase]=useState('');
-  const [password,setPassword]=useState('');
   const [saving,setSaving]=useState(false);
   const load=useCallback(async()=>{
     if(!owner)return;
@@ -705,15 +703,15 @@ function VirtualMachinesPage({owner,csrf}:{owner:boolean;csrf:string}) {
     return()=>window.clearInterval(timer);
   },[job?.action,job?.state]);
   const chooseAction=(action:VirtualMachineAction,guest?:VirtualisationStatus['guests']['items'][number])=>{
-    setPending({action,guest});setPhrase('');setPassword('');setNotice(null);setError(null);
+    setPending({action,guest});setNotice(null);setError(null);
   };
   const submitAction=async()=>{
-    if(!pending||phrase!==VM_ACTIONS[pending.action].confirmation||!password)return;
+    if(!owner||!pending||saving||job?.state==='running')return;
     setSaving(true);setError(null);setNotice(null);
     try{
       const args:Record<string,string|number>=pending.guest?{uuid:pending.guest.uuid}:{};
-      const result=await api.setupAction(csrf,pending.action,args,password,VM_ACTIONS[pending.action].confirmation);
-      setJob(result.job);setPending(null);setPhrase('');setPassword('');
+      const result=await api.setupAction(csrf,pending.action,args,'',VM_ACTIONS[pending.action].confirmation);
+      setJob(result.job);setPending(null);
       setNotice('Action accepted. Nexus is checking the host or guest state.');
     }catch(e){setError(e instanceof ApiError?`Action could not be started (${e.code}).`:'Action could not be started.');}
     finally{setSaving(false);}
@@ -769,9 +767,9 @@ function VirtualMachinesPage({owner,csrf}:{owner:boolean;csrf:string}) {
       {vm?.guests.status==='available'&&vm.guests.truncated&&<p className="small-muted">The inventory is capped at 64 guests.</p>}
       <div className="notice"><Icon name="lock"/><div>Start and graceful shutdown require owner reauthentication and typed confirmation. Nexus never force-stops a guest. Guest creation, browser consoles, VM storage pools and backup/restore are not included yet.</div></div>
     </Tile>
-    {actionInfo&&pending&&<Tile className="vm-confirm container-confirm"><div className="tile-title"><span><Icon name="shield"/> Confirm {actionInfo.label}</span><button type="button" className="text-action" onClick={()=>{setPending(null);setPhrase('');setPassword('');}}>Cancel</button></div>
+    {actionInfo&&pending&&<Tile className="vm-confirm container-confirm"><div className="tile-title"><span><Icon name="shield"/> Confirm {actionInfo.label}</span><button type="button" className="text-action" onClick={()=>{setPending(null);}}>Cancel</button></div>
       <p className="small-muted">{actionInfo.description}</p>{pending.guest&&<p>Virtual machine: <strong>{pending.guest.name}</strong> · <code>{pending.guest.uuid}</code></p>}
-      <div className="field-form"><label htmlFor="vm-confirm-phrase">Type this phrase to continue: <strong>{actionInfo.confirmation}</strong></label><input id="vm-confirm-phrase" autoComplete="off" value={phrase} onChange={event=>setPhrase(event.target.value)}/><label htmlFor="vm-owner-password">Current owner password</label><input id="vm-owner-password" type="password" autoComplete="current-password" value={password} onChange={event=>setPassword(event.target.value)}/><button type="button" className={pending.action==='vm-shutdown'?'btn btn-danger':'btn btn-primary'} disabled={saving||busy||phrase!==actionInfo.confirmation||password.length===0} onClick={()=>void submitAction()}>{saving?'Submitting…':actionInfo.label}</button></div>
+      <div className="field-form"><p className="small-muted">Authorised by your current owner session.</p><button type="button" className={pending.action==='vm-shutdown'?'btn btn-danger':'btn btn-primary'} disabled={saving||busy} onClick={()=>void submitAction()}>{saving?'Submitting…':actionInfo.label}</button></div>
     </Tile>}
     {job&&<Tile className="setup-job"><div className="tile-title"><span><Icon name={job.state==='failed'?'alert':'clock'}/> Latest VM action</span><span className="tag">{job.state}</span></div><p>{job.message}</p></Tile>}
   </div>;
@@ -1388,8 +1386,6 @@ function SharedFoldersPage({smb,error,targets,targetsError,onOpenStorage,owner,c
   const [managementError,setManagementError]=useState<string|null>(null);
   const [managementJob,setManagementJob]=useState<SetupJob|null>(null);
   const [managementAction,setManagementAction]=useState<Extract<SetupAction,'smb-enable'|'smb-disable'>|null>(null);
-  const [managementPhrase,setManagementPhrase]=useState('');
-  const [ownerPassword,setOwnerPassword]=useState('');
   const [managementSaving,setManagementSaving]=useState(false);
   const [managementNotice,setManagementNotice]=useState('');
   const loadManagement=useCallback(async()=>{
@@ -1462,14 +1458,14 @@ function SharedFoldersPage({smb,error,targets,targetsError,onOpenStorage,owner,c
   const smbInactive=management?.active===false||(management?.active!==true&&smb?.status==='inactive');
   const managementBusy=managementJob?.state==='running';
   function chooseManagementAction(next:Extract<SetupAction,'smb-enable'|'smb-disable'>){
-    setManagementAction(next);setManagementPhrase('');setOwnerPassword('');setManagementNotice('');setManagementError(null);
+    setManagementAction(next);setManagementNotice('');setManagementError(null);
   }
   async function submitManagementAction(){
-    if(!managementAction||!selectedActionInfo||managementPhrase!==selectedActionInfo.confirmation||ownerPassword.length===0)return;
+    if(!owner||!managementAction||!selectedActionInfo||managementSaving||managementBusy)return;
     setManagementSaving(true);setManagementError(null);setManagementNotice('');
     try{
-      const result=await api.setupAction(csrf,managementAction,{},ownerPassword,selectedActionInfo.confirmation);
-      setManagementJob(result.job);setManagementAction(null);setManagementPhrase('');setOwnerPassword('');
+      const result=await api.setupAction(csrf,managementAction,{},'',selectedActionInfo.confirmation);
+      setManagementJob(result.job);setManagementAction(null);
       setManagementNotice('Request accepted. Nexus is checking the resulting SMB service state.');
     }catch(e){setManagementError(e instanceof ApiError?`SMB action could not be started (${e.code}).`:'SMB action could not be started.');}
     finally{setManagementSaving(false);}
@@ -1492,7 +1488,7 @@ function SharedFoldersPage({smb,error,targets,targetsError,onOpenStorage,owner,c
           {smbActive&&<button type="button" className="btn btn-danger" disabled={managementBusy} onClick={()=>chooseManagementAction('smb-disable')}>Disable SMB sharing</button>}
           <button type="button" className="btn btn-subtle btn-small" disabled={managementBusy} onClick={()=>void loadManagement()}>{managementBusy?'Checking…':'Refresh SMB status'}</button>
         </div>}
-        {owner&&selectedActionInfo&&<div className="smb-command smb-confirm-action"><div><strong>Confirm {selectedActionInfo.label}</strong><button type="button" className="btn btn-subtle btn-small" onClick={()=>{setManagementAction(null);setManagementPhrase('');setOwnerPassword('');}}>Cancel</button></div><p className="small-muted">{selectedActionInfo.description}</p><div className="field-form"><label htmlFor="smb-action-confirm">Type this phrase: <strong>{selectedActionInfo.confirmation}</strong></label><input id="smb-action-confirm" autoComplete="off" value={managementPhrase} onChange={event=>setManagementPhrase(event.target.value)}/><label htmlFor="smb-owner-password">Current owner password</label><input id="smb-owner-password" type="password" autoComplete="current-password" value={ownerPassword} onChange={event=>setOwnerPassword(event.target.value)}/><button type="button" className={managementAction==='smb-disable'?'btn btn-danger':'btn btn-primary'} disabled={managementSaving||managementBusy||managementPhrase!==selectedActionInfo.confirmation||ownerPassword.length===0} onClick={()=>void submitManagementAction()}>{managementSaving?'Submitting…':selectedActionInfo.label}</button></div></div>}
+        {owner&&selectedActionInfo&&<div className="smb-command smb-confirm-action"><div><strong>Confirm {selectedActionInfo.label}</strong><button type="button" className="btn btn-subtle btn-small" onClick={()=>{setManagementAction(null);}}>Cancel</button></div><p className="small-muted">{selectedActionInfo.description}</p><div className="field-form"><p className="small-muted">Authorised by your current owner session.</p><button type="button" className={managementAction==='smb-disable'?'btn btn-danger':'btn btn-primary'} disabled={managementSaving||managementBusy} onClick={()=>void submitManagementAction()}>{managementSaving?'Submitting…':selectedActionInfo.label}</button></div></div>}
         {owner&&management?.configured!==true&&<p className="small-muted">After preparing a share and its dedicated account/ACL with the local administrator commands below, the owner can enable it here. Nexus never creates accounts or changes share permissions from the browser.</p>}
         <p className="small-muted">A configured share is not proof of Windows/Linux access or a successful backup/restore. Nexus does not install Samba or change firewall rules.</p>
       </Tile>
@@ -1565,7 +1561,7 @@ function Overview({ modules, checked, error, telemetry, telemetryError, network,
     </div><div className="overview-column overview-main-column"><Tile className="overview-history"><div className="tile-title"><span><Icon name="network"/> Historic network traffic</span><div className="net-periods" role="group" aria-label="History timeframe"><button type="button" aria-pressed={period==='24h'} onClick={()=>onPeriod('24h')}>24 hours</button><button type="button" aria-pressed={period==='7d'} onClick={()=>onPeriod('7d')}>7 days</button></div></div><HistoryBars history={history?.period===period?history:null}/><p className="small-muted">Physical host interfaces only. Gaps mean not measured.</p></Tile>
       <Tile className="overview-breakdown"><div className="tile-title"><span><Icon name="network"/> Web traffic breakdown</span><button type="button" className="overview-link" onClick={()=>onNavigate('network')}>Collection scope <Icon name="arrow" size={14}/></button></div><div className="overview-breakdown-grid"><div><strong>Top sources</strong><p>Not connected</p></div><div><strong>Top destinations</strong><p>Not connected</p></div></div><p className="small-muted">No client attribution or destination URLs are available from host counters.</p></Tile>
     </div><div className="overview-column"><Tile className="overview-platform"><div className="tile-title"><span><Icon name="shield"/> Network health</span><button type="button" className="overview-link" onClick={()=>onNavigate('network')}>View network <Icon name="arrow" size={14}/></button></div><div className="overview-health-summary"><Icon name="network" size={25}/><div><strong>{networkAvailable(network)?'Host network counters':'Network counters unavailable'}</strong><small>{networkAvailable(network)?'Host interfaces observed; connection health is not verified.':'No verified host network sample.'}</small></div></div><div className="overview-status-list">{highlights.map(item=><button type="button" key={item.id} className="overview-status-row" onClick={()=>onNavigate(item.page)}><span><Icon name={item.icon} size={15}/>{item.title}</span><Status cap={get(item.id)}/></button>)}</div><p className="small-muted">Last checked {timeLabel(checked)}</p></Tile>
-      <Tile><div className="tile-title"><span><Icon name="app"/> Components</span><button type="button" className="overview-link" onClick={()=>onNavigate('apps')}>Open component status <Icon name="arrow" size={14}/></button></div><p className="small-muted">Check Nexus, Docker, OwnTone, UrBackup, SMB and QEMU/libvirt installation and service state in one place.</p><Status cap={get('applications')}/></Tile>
+      <Tile><div className="tile-title"><span><Icon name="app"/> Components</span><button type="button" className="overview-link" onClick={()=>onNavigate('components')}>Open component status <Icon name="arrow" size={14}/></button></div><p className="small-muted">Check Nexus, Docker, OwnTone, UrBackup, SMB and QEMU/libvirt installation and service state in one place.</p><Status cap={get('applications')}/></Tile>
       <Tile><div className="tile-title"><span><Icon name="clock"/> Recent activity</span></div><p className="small-muted">No server activity feed is connected on this page.</p></Tile></div></div>
     </HostSnapshot>
     <Tile><div className="tile-title"><span><Icon name="grid"/> All Nexus capabilities</span><span className="tag">From Core API</span></div><div className="capability-rows">{modules?.length ? modules.map(cap=><div className="capability-row" key={cap.id}><div><strong>{cap.name}</strong><small>{cap.description}</small></div><Status cap={cap}/></div>) : <div className="empty-state">No verified Core capabilities available. Check the local service and refresh.</div>}</div></Tile>
@@ -1622,7 +1618,12 @@ export default function App(){
   const [phase,setPhase]=useState<'loading'|'setup'|'login'|'ready'|'offline'>('loading');
   const [startupError,setStartupError]=useState('The local authentication gateway cannot be reached.');
   const [session,setSession]=useState<Me|null>(null);
-  const [page,setPage]=useState<Page>('overview');
+  const [page,setPage]=useState<Page>(()=>window.location.hash==='#components'?'components':'overview');
+  useEffect(()=>{
+    const hash=window.location.hash;
+    if(page==='components'&&hash!=='#components')window.history.replaceState(null,'',window.location.pathname+'#components');
+    else if(page!=='components'&&hash==='#components')window.history.replaceState(null,'',window.location.pathname);
+  },[page]);
   const [dark,setDark]=useState(true);
   const [modules,setModules]=useState<Capability[]|null>(null);
   const [telemetry,setTelemetry]=useState<HostTelemetry|null>(null);
@@ -1741,7 +1742,7 @@ export default function App(){
     const timer=window.setInterval(()=>void read(),30000);
     return()=>{alive=false;buildRefresh.current=()=>{};window.clearInterval(timer);};
   },[phase,session?.username]);
-  async function login(user:string,password:string){await api.login(user,password);const me=await api.me();setSession(me);setPhase('ready');setPage('overview');}
+  async function login(user:string,password:string){await api.login(user,password);const me=await api.me();setSession(me);setPhase('ready');setPage(window.location.hash==='#components'?'components':'overview');}
   async function downloadSupport(){
     if (session?.role !== 'owner') return;
     try {
@@ -1781,14 +1782,14 @@ export default function App(){
     </div><nav className="top-nav" aria-label="Main navigation">{([
       ['overview','Overview','overview'], ['backups','Computers & Backup','backups'], ['recovery','Recovery','recovery'],
       ['users','User Accounts','users'], ['shares','Shared Folders','shares'], ['storage','Server Storage','storage'],
-      ['apps','Components','docker'], ['virtualisation','Virtual Machines','vms'], ['network','Network Health','health']
+      ['apps','Applications','docker'], ['components','Components','components'], ['virtualisation','Virtual Machines','vms'], ['network','Network Health','health']
     ] as [Page,string,string][]).map(([id,label,art])=>{
       const item=PAGES.find(entry=>entry.id===id)!;
-      return <button type="button" key={id} className={`top-nav-button ${page===id?'selected':''}`} aria-label={label===item.name?label:`${label} (${item.name})`} aria-current={page===id?'page':undefined} onClick={()=>setPage(id)}><GlassIcon name={art}/><span>{label}</span></button>;
+      return <button type="button" key={id} className={`top-nav-button ${page===id?'selected':''}`} aria-label={label===item.name?label:`${label} (${item.name})`} aria-current={page===id?'page':undefined} onClick={()=>setPage(id)}>{id==='components'?<span className="glass-icon"><Icon name="server" size={32}/></span>:<GlassIcon name={art}/>}<span>{label}</span></button>;
     })}</nav></header>
     <div className="workspace"><div className="console-toolbar"><button className="btn btn-light btn-small" disabled={refreshing} onClick={()=>{void refresh();liveRefresh.current();buildRefresh.current();}}><Icon name="refresh" size={15}/><span>{refreshing?'Checking…':'Refresh'}</span></button><span><Icon name="lock" size={13}/> Nexus console</span></div>
       <main id="main-content" tabIndex={-1} className="main-content"><header className="topbar"><div className="topbar-text"><span className="eyebrow">NEXUS CONSOLE / {page==='overview'?'DASHBOARD':current.group}</span><h1>{current.name}</h1>{page==='overview'&&<p>Everything at home. All in one place.</p>}</div><span className="last-checked"><Icon name="clock" size={14}/> Last checked {timeLabel(checked)}</span></header>
-        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} disks={disks} diskError={disksError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError} owner={session.role==='owner'} csrf={session.csrf} onRefresh={refreshAfterStorage}/>:page==='shares'?<SharedFoldersPage smb={smbStatus} error={smbStatusError} targets={backupTargets} targetsError={backupTargetsError} onOpenStorage={()=>setPage('storage')} owner={session.role==='owner'} csrf={session.csrf}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='server-setup'?<ServerSetup me={session} targets={backupTargets} onDashboard={()=>setPage('overview')}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:page==='apps'?<ApplicationsPage owner={session.role==='owner'} csrf={session.csrf} onNavigate={setPage}/>:page==='virtualisation'?<VirtualMachinesPage owner={session.role==='owner'} csrf={session.csrf}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap} owner={session.role==='owner'} csrf={session.csrf}/></>}
+        {page==='overview'?<Overview modules={modules} checked={checked} error={apiError} telemetry={telemetry} telemetryError={telemetryError} network={network} networkError={networkError} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} disks={disks} diskError={disksError} owner={session.role === 'owner'} onDownload={()=>void downloadSupport()} onNavigate={setPage}/>:page==='storage'?<DiskInventoryPage report={disks} error={disksError} targets={backupTargets} targetError={backupTargetsError} smb={smbStatus} smbError={smbStatusError} owner={session.role==='owner'} csrf={session.csrf} onRefresh={refreshAfterStorage}/>:page==='shares'?<SharedFoldersPage smb={smbStatus} error={smbStatusError} targets={backupTargets} targetsError={backupTargetsError} onOpenStorage={()=>setPage('storage')} owner={session.role==='owner'} csrf={session.csrf}/>:page==='network'?<NetworkPage live={network} history={history} period={networkPeriod} onPeriod={setNetworkPeriod} error={networkError} checked={checked}/>:page==='users'?<UserAdmin me={session}/>:page==='server-setup'?<ServerSetup me={session} targets={backupTargets} onDashboard={()=>setPage('overview')}/>:page==='settings'?<Account me={session} onSignedOut={()=>{setSession(null);setPhase('login');}}/>:page==='components'?<MaintenancePage me={session} onApplications={()=>setPage('apps')} onVMs={()=>setPage('virtualisation')} onBackups={()=>setPage('backups')} onStorage={()=>setPage('storage')} onSetup={()=>setPage('server-setup')}/>:page==='apps'?<ApplicationsPage owner={session.role==='owner'} csrf={session.csrf} onNavigate={setPage}/>:page==='virtualisation'?<VirtualMachinesPage owner={session.role==='owner'} csrf={session.csrf}/>:<><ErrorMessage message={apiError}/><ModulePage id={CAPABILITY_BY_PAGE[page]||'backup'} cap={cap} owner={session.role==='owner'} csrf={session.csrf}/></>}
       </main><footer className="footer"><span><Icon name="shield" size={15}/> Project Nexus · Local console · No sample data presented as live</span><span>Installed {buildLabel(installedBuild)} · Connection {checked?'checked':'unverified'}</span></footer>
     </div>
   </div>;

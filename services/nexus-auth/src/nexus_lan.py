@@ -155,9 +155,11 @@ def management_peer_allowed(policy, peer):
         current, allow_external = _read_policy_details()
         if current is None or current != policy:
             return False
-        if peer_allowed(current, peer):
-            return True
         ip = ipaddress.IPv4Address(peer)
+        if ip in ipaddress.IPv4Network(current["network"]):
+            # Do not let the routed-private fallback re-admit this LAN's
+            # own network or broadcast address.
+            return peer_allowed(current, peer)
         return allow_external and any(
             ip in network and ip not in (network.network_address, network.broadcast_address)
             for network in PRIVATE_PEERS

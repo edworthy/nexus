@@ -35,6 +35,21 @@ VERSION = '0.1.0-alpha.1'
 API = 'v1'
 COOKIE_NAME = '__Host-nexus_session'
 SESSION_AGE = 8 * 60 * 60
+# Explicit session-authorised setup operations. Disk erasure and remote access
+# security changes retain their existing password reauthentication.
+SESSION_SETUP_ACTIONS = frozenset({
+    'hostname', 'rdp-install', 'gnome-rdp-install', 'power-always-on',
+    'power-allow-os-sleep', 'wol-enable', 'wol-disable', 'hardware-profile',
+    'hardware-governor', 'smart-install', 'smart-enable', 'smart-disable',
+    'docker-install', 'docker-engine-start', 'docker-sample-up', 'docker-sample-update',
+    'docker-sample-restart', 'docker-sample-stop', 'docker-sample-remove', 'music-install',
+    'music-enable', 'music-disable', 'music-restart', 'music-library-set',
+    'music-rescan', 'music-sharing-enable', 'music-sharing-disable', 'urbackup-install',
+    'mergerfs-install', 'vm-host-install', 'vm-host-enable', 'vm-start',
+    'vm-shutdown', 'smb-enable', 'smb-disable', 'system-update-check',
+    'system-update-review', 'system-update-apply', 'system-reboot',
+})
+
 SETUP_AGE = 15 * 60
 MAX_JSON = 8192
 HASH_ITERATIONS = 600000
@@ -479,6 +494,17 @@ class Store:
                 if result.rowcount:
                     self._event(db, 'viewer_revoked', actor, username)
                 return result.rowcount == 1
+
+    def authorize_setup_session(self, user, action):
+        """Audit a bounded action from an already authenticated owner session."""
+        if action not in SESSION_SETUP_ACTIONS or user['role'] != 'owner' or user['expires'] <= self.clock():
+            raise AuthError('owner_session_required')
+        with self.lock, closing(connect(self.path)) as db:
+            row = db.execute("SELECT username FROM users WHERE id=? AND role='owner'", (user['id'],)).fetchone()
+            if row is None or row[0] != user['username']:
+                raise AuthError('owner_session_required')
+            with db:
+                self._event(db, 'setup_action_session_authorized', user['username'], action)
 
     def authorize_setup_action(self, user, password, peer, action):
         with self.lock, closing(connect(self.path)) as db:
@@ -1597,7 +1623,8 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=(),
                 origin = self.headers.get('Origin', '')
                 if origin not in allowed_origins:
                     return self.respond(403, {'error': 'invalid_origin'})
-                if set(payload) != {'action', 'arguments', 'confirm', 'current_password'} or not isinstance(payload['action'], str):
+                if (set(payload) != {'action', 'arguments', 'confirm', 'current_password'} or
+                        not isinstance(payload['action'], str) or not isinstance(payload['current_password'], str)):
                     return self.respond(400, {'error': 'invalid_fields'})
                 if payload['action'] not in {'hostname', 'network-review', 'backup-review', 'rdp-install', 'rdp-enable',
                                               'rdp-disable', 'gnome-rdp-install', 'gnome-rdp-prepare', 'gnome-rdp-enable',
@@ -1620,7 +1647,10 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=(),
                     return self.respond(400, {'error': 'invalid_action'})
                 if payload['action'] not in {'network-review', 'backup-review', 'finish'}:
                     try:
-                        store.authorize_setup_action(user, payload['current_password'], peer, payload['action'])
+                        if payload['action'] in SESSION_SETUP_ACTIONS and payload['current_password'] == '':
+                            store.authorize_setup_session(user, payload['action'])
+                        else:
+                            store.authorize_setup_action(user, payload['current_password'], peer, payload['action'])
                     except AuthError:
                         return self.respond(403, {'error': 'owner_reauthentication_required'})
                 try:
@@ -1672,6 +1702,13 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=(),
             if method in ('GET', 'HEAD') and path == '/' and location.query:
                 self.send_response(303)
                 self.send_header('Location', '/download/')
+                self.send_header('Content-Length', '0')
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                return
+            if method in ('GET', 'HEAD') and path == '/console/components-setup.html':
+                self.send_response(303)
+                self.send_header('Location', '/console/#components')
                 self.send_header('Content-Length', '0')
                 self.send_header('Cache-Control', 'no-store')
                 self.end_headers()

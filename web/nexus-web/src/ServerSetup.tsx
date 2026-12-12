@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent, useRef } from 'react';
 import HardwarePerformance from './HardwarePerformance';
 import CloudflareTunnelSetup from './CloudflareTunnelSetup';
-import { api, ApiError, type BackupTargets, type Me, type SetupAction, type SetupStatus } from './api';
+import { api, ApiError, SESSION_SETUP_ACTIONS, type BackupTargets, type Me, type SetupAction, type SetupStatus } from './api';
 
 type Pending = {action:SetupAction;args:Record<string,string|number>;description:string};
 const advisory = new Set<SetupAction>(['network-review','backup-review','finish']);
+const needsPassword=(action:SetupAction)=>!advisory.has(action)&&!SESSION_SETUP_ACTIONS.has(action);
 
 export default function ServerSetup({me,targets,onDashboard}: {me:Me;targets:BackupTargets|null;onDashboard:()=>void}) {
   const [status,setStatus]=useState<SetupStatus|null>(null);
@@ -46,7 +47,7 @@ export default function ServerSetup({me,targets,onDashboard}: {me:Me;targets:Bac
     if(!pending||!status||busy)return;
     setSending(true);setError(null);
     try{
-      const response=await api.setupAction(me.csrf,pending.action,pending.args,advisory.has(pending.action)?'':password);
+      const response=await api.setupAction(me.csrf,pending.action,pending.args,needsPassword(pending.action)?password:'');
       if(response.ok!==true)throw Error('refused');
       setPending(null);
       await refresh();
@@ -206,7 +207,7 @@ export default function ServerSetup({me,targets,onDashboard}: {me:Me;targets:Bac
     </section>}
     </>}
     {pending&&<section className="tile" aria-label="Confirm setup action"><h3>Confirm {pending.action.replaceAll('-',' ')}</h3><p>{pending.description}</p><form className="field-form narrow-form" onSubmit={submit}>
-      {!advisory.has(pending.action)&&<><label htmlFor="setup-owner-password">Confirm Nexus owner password</label><input id="setup-owner-password" type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/></>}
+      {needsPassword(pending.action)&&<><label htmlFor="setup-owner-password">Confirm Nexus owner password</label><input id="setup-owner-password" type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/></>}
       <button className="btn btn-primary" disabled={!!busy} type="submit">Confirm action</button><button className="btn" type="button" disabled={sending} onClick={()=>{setPending(null);setPassword('');}}>Cancel</button>
     </form></section>}
   </div>;

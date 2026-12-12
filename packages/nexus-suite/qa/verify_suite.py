@@ -316,15 +316,15 @@ def inspect(package: Path, component_audit: dict | None = None) -> dict:
                             if name.startswith("usr/share/nexus-web/assets/") and name.endswith(".js"))
     if ("Installed component summary" not in web_assets or "Refresh all status" not in web_assets or
             "QEMU" not in web_assets or "UrBackup" not in web_assets or
-            "does not yet check package update candidates" not in web_assets):
+            "use Components for system package updates" not in web_assets):
         raise ValueError("Unified component status page is missing its live component summary or update boundary")
     if ("Virtual machines" not in web_assets or "Existing virtual machines" not in web_assets or
             "Shut down gracefully" not in web_assets or "Install QEMU and libvirt" not in web_assets or
             "Guest creation, browser consoles" not in web_assets or
-            "Current owner password" not in web_assets):
+            "Authorised by your current owner session" not in web_assets):
         raise ValueError("Virtual Machines page is missing observed guests, owner-confirmed controls or scope boundaries")
     if ("Enable SMB sharing" not in web_assets or "Disable SMB sharing" not in web_assets or
-            "Current owner password" not in web_assets or "smb-enable" not in web_assets):
+            "Authorised by your current owner session" not in web_assets or "smb-enable" not in web_assets):
         raise ValueError("SMB owner controls are missing from the compiled Glass console")
     if ("Set up a Linux computer over VPN or another subnet" not in web_assets or
             "Create one-time setup code" not in web_assets or

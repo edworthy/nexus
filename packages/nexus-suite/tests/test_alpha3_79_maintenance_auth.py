@@ -76,12 +76,33 @@ class MaintenanceAuthTests(unittest.TestCase):
             broker.assert_not_called()
             self.assertEqual(self.request(route,'POST',self.owner_cookie,self.owner_csrf,self.body())[0],202)
             broker.assert_called_once_with({'action':'system-update-review','arguments':{'operation':'upgrade'},'confirm':'REVIEW PACKAGE TRANSACTION'})
-    def test_reboot_and_apply_share_owner_reauthentication(self):
+    def test_reboot_and_apply_allow_existing_owner_session(self):
         route='/api/v1/admin/setup/action'
         with patch.object(self.auth,'broker_request',return_value={'ok':True,'job':{'state':'running'}}) as broker:
             for action,fields,phrase in [('system-update-apply',{'plan_id':'A'*32,'backup_confirmed':'true'},'APPLY REVIEWED TRANSACTION'),('system-reboot',{'backup_confirmed':'true'},'REBOOT NEXUS SERVER')]:
-                body={'action':action,'arguments':fields,'confirm':phrase,'current_password':self.password}
+                body={'action':action,'arguments':fields,'confirm':phrase,'current_password':''}
                 self.assertEqual(self.request(route,'POST',self.owner_cookie,self.owner_csrf,body)[0],202)
                 self.assertEqual(broker.call_args.args[0],{'action':action,'arguments':fields,'confirm':phrase})
+
+    def test_session_action_without_password(self):
+        route='/api/v1/admin/setup/action'
+        with patch.object(self.auth,'broker_request',return_value={'ok':True,'job':{'state':'running'}}) as broker:
+            body=self.body();body['current_password']=''
+            self.assertEqual(self.request(route,'POST',self.owner_cookie,self.owner_csrf,body)[0],202)
+            broker.assert_called_once_with({'action':'system-update-review','arguments':{'operation':'upgrade'},'confirm':'REVIEW PACKAGE TRANSACTION'})
+            broker.reset_mock()
+            self.assertEqual(self.request(route,'POST',self.viewer_cookie,self.viewer_csrf,body)[0],403)
+            self.assertEqual(self.request(route,'POST',self.owner_cookie,None,body)[0],403)
+            self.assertEqual(self.request(route,'POST',self.owner_cookie,self.owner_csrf,body,origin='https://other.test')[0],403)
+            self.assertEqual(self.request(route,'POST','expired-session',self.owner_csrf,body)[0],401)
+            broker.assert_not_called()
+
+    def test_sensitive_actions_still_require_password(self):
+        route='/api/v1/admin/setup/action'
+        with patch.object(self.auth,'broker_request') as broker:
+            for action in ('storage-format-arm','storage-format-commit','cloudflare-hostname','rdp-enable','gnome-rdp-prepare'):
+                body={'action':action,'arguments':{},'confirm':action.upper(),'current_password':''}
+                self.assertEqual(self.request(route,'POST',self.owner_cookie,self.owner_csrf,body)[0],403)
+            broker.assert_not_called()
 
 if __name__=='__main__':unittest.main()
