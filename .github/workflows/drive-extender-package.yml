@@ -1,5 +1,5 @@
 name: Build Drive Extender server DEB
-# Temporary build-only runner for the Alpha3-81 storage package.
+# Build-only runner for the Alpha3-82 storage package and owner-upload update archive.
 on:
   push:
     branches:
@@ -47,12 +47,15 @@ jobs:
           dpkg-deb --root-owner-group --build "$staging" "$deb"
           sha256sum "$deb" > "$deb.sha256"
           printf 'Built %s\n' "$deb"
+          python3 packages/nexus-suite/packaging/build_update_archive.py "$deb" "$RUNNER_TEMP"
       - uses: actions/upload-artifact@v4
         with:
-          name: nexus-server-deb-alpha3-81
+          name: nexus-server-deb-alpha3-82
           path: |
             ${{ runner.temp }}/nexus-suite_*.deb
             ${{ runner.temp }}/nexus-suite_*.deb.sha256
+            ${{ runner.temp }}/nexus-suite-update_*.zip
+            ${{ runner.temp }}/nexus-suite-update_*.zip.sha256
           if-no-files-found: error
           retention-days: 3
           compression-level: 0
