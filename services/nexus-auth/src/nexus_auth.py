@@ -7,6 +7,7 @@ The B004 Core API remains read-only and is queried at a fixed loopback address.
 from __future__ import annotations
 
 import argparse
+import base64
 from contextlib import closing
 import hashlib
 import hmac
@@ -52,6 +53,7 @@ SESSION_SETUP_ACTIONS = frozenset({
 
 SETUP_AGE = 15 * 60
 MAX_JSON = 8192
+MAX_UPDATE_UPLOAD = 151 * 1024 * 1024
 HASH_ITERATIONS = 600000
 MIN_PASSWORD = 14
 MAX_PASSWORD = 1024
@@ -62,6 +64,7 @@ CF_LABEL = re.compile(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$')
 CF_CONFIG = Path('/etc/nexus-auth/cloudflare.json')
 CF_ORIGIN_PORT = 8769
 LOG = logging.getLogger('nexus-auth')
+_suite_update_upload_slots = threading.BoundedSemaphore(1)
 # No user-supplied executable, URL, command or service target is accepted.
 CORE_HOST, CORE_PORT = '127.0.0.1', 8767
 # B007: Optional, root-owned, prebuilt React assets. Never accept a client path on disk.
@@ -1128,6 +1131,109 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=(),
                 return None, None
             return (store.current_user(token), token) if token else (None, None)
 
+        def receive_suite_update(self):
+            if local_http or not isinstance(self.connection, ssl.SSLSocket):
+                return self.respond(403, {'error': 'direct_https_required'})
+            user, _token = self.session()
+            if not user:
+                return self.respond(401, {'error': 'authentication_required'})
+            if user['role'] != 'owner':
+                return self.respond(403, {'error': 'owner_required'})
+            for header in ('Content-Length', 'Content-Type', 'Origin', 'X-CSRF-Token',
+                           'X-Nexus-Current-Password'):
+                if len(self.headers.get_all(header, [])) != 1:
+                    return self.respond(400, {'error': 'invalid_update_headers'})
+            supplied = self.headers.get('X-CSRF-Token', '')
+            if not supplied or not hmac.compare_digest(supplied, user['csrf']):
+                return self.respond(403, {'error': 'csrf_denied'})
+            if self.headers.get('Origin', '') not in allowed_origins:
+                return self.respond(403, {'error': 'invalid_origin'})
+            if (self.headers.get('Transfer-Encoding') or self.headers.get('Content-Encoding') or
+                    self.headers.get('Content-Type', '').split(';')[0].strip().lower() != 'application/zip'):
+                return self.respond(400, {'error': 'zip_upload_required'})
+            length = self.headers.get('Content-Length')
+            if not length or len(length) > 12 or not length.isdecimal():
+                return self.respond(413, {'error': 'update_archive_size_invalid'})
+            if not 22 <= int(length) <= MAX_UPDATE_UPLOAD:
+                return self.respond(413, {'error': 'update_archive_size_invalid'})
+            encoded_password = self.headers.get('X-Nexus-Current-Password', '')
+            if not encoded_password or len(encoded_password) > 6000:
+                return self.respond(403, {'error': 'owner_reauthentication_required'})
+            try:
+                password = base64.b64decode(encoded_password, altchars=b'-_', validate=True).decode('utf-8')
+                if not 1 <= len(password) <= MAX_PASSWORD:
+                    raise ValueError('invalid_password_header')
+                store.authorize_setup_action(user, password, self.client_address[0], 'nexus_update_upload')
+            except (AuthError, ValueError, UnicodeError):
+                return self.respond(403, {'error': 'owner_reauthentication_required'})
+            if not _suite_update_upload_slots.acquire(blocking=False):
+                return self.respond(429, {'error': 'update_upload_busy'})
+            temp_path = None
+            target = None
+            broker_attempted = False
+            try:
+                state_info = store.dir.lstat()
+                if (not stat.S_ISDIR(state_info.st_mode) or state_info.st_uid != os.geteuid() or
+                        state_info.st_mode & 0o077):
+                    return self.respond(503, {'error': 'update_upload_unavailable'})
+                inbox = store.dir / 'update-inbox'
+                try:
+                    inbox.mkdir(mode=0o700)
+                except FileExistsError:
+                    pass
+                inbox_info = inbox.lstat()
+                if (not stat.S_ISDIR(inbox_info.st_mode) or inbox_info.st_uid != os.geteuid() or
+                        inbox_info.st_mode & 0o077):
+                    return self.respond(503, {'error': 'update_upload_unavailable'})
+                fd, temp_path = tempfile.mkstemp(dir=inbox, prefix='.upload-')
+                os.fchmod(fd, 0o600)
+                digest = hashlib.sha256()
+                remaining = int(length)
+                total = 0
+                with os.fdopen(fd, 'wb') as output:
+                    while remaining:
+                        block = self.rfile.read(min(1024 * 1024, remaining))
+                        if not block:
+                            return self.respond(400, {'error': 'incomplete_upload'})
+                        total += len(block)
+                        remaining -= len(block)
+                        digest.update(block)
+                        output.write(block)
+                    output.flush()
+                    os.fsync(output.fileno())
+                if total != int(length):
+                    return self.respond(400, {'error': 'incomplete_upload'})
+                upload_id = secrets.token_urlsafe(24)
+                target = inbox / (upload_id + '.zip')
+                os.link(temp_path, target, follow_symlinks=False)
+                os.unlink(temp_path)
+                temp_path = None
+                broker_attempted = True
+                result = broker_request({
+                    'action': 'system-update-package-review',
+                    'arguments': {'upload_id': upload_id, 'upload_sha256': digest.hexdigest()},
+                    'confirm': 'REVIEW NEXUS SERVER UPDATE ARCHIVE',
+                })
+                if result.get('ok') is not True:
+                    target.unlink(missing_ok=True)
+                    target = None
+                    return self.respond(409, result)
+                return self.respond(202, result)
+            except (OSError, ValueError, TypeError):
+                if not broker_attempted and target is not None:
+                    try:
+                        target.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                return self.respond(503, {'error': 'update_upload_unavailable'})
+            finally:
+                if temp_path is not None:
+                    try:
+                        os.unlink(temp_path)
+                    except FileNotFoundError:
+                        pass
+                _suite_update_upload_slots.release()
+
         def request_body(self):
             if self.headers.get('Transfer-Encoding'):
                 raise AuthError('invalid_request')
@@ -1640,6 +1746,8 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=(),
                                               'urbackup-install',
                                               'mergerfs-install',
                                               'system-update-check', 'system-update-review', 'system-update-apply', 'system-reboot',
+                                              'system-update-package-apply', 'system-update-rollback-review',
+                                              'system-update-rollback-apply',
                                               'vm-host-install', 'vm-host-enable', 'vm-start', 'vm-shutdown',
                                               'smb-enable', 'smb-disable',
                                               'storage-format-arm', 'storage-format-commit',
@@ -1821,6 +1929,8 @@ def make_server(config, store, *, tls_context, lan_policy=None, lan_names=(),
             if method == 'POST':
                 if not store.healthy():
                     return self.respond(503, {'error': 'state_unavailable'}, head=head)
+                if path == '/api/v1/admin/maintenance/update-upload':
+                    return self.receive_suite_update()
                 try:
                     body = self.request_body()
                 except (AuthError, ValueError, UnicodeError, json.JSONDecodeError):

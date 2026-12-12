@@ -22,12 +22,18 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from urllib.request import (Request, build_opener, HTTPSHandler, ProxyHandler,
                             HTTPCookieProcessor, HTTPRedirectHandler)
 from urllib.error import HTTPError, URLError
 
 STATE = Path('/var/lib/nexus-setup')
 JOURNAL = STATE / 'maintenance-v2.json'
+UPDATE_STATE = STATE / 'suite-update-v1.json'
+UPDATE_AUTH_INBOX = Path('/var/lib/nexus-auth/update-inbox')
+UPDATE_CANDIDATE_MAX = 150 * 1024 * 1024
+UPDATE_ARCHIVE_MAX = UPDATE_CANDIDATE_MAX + 1024 * 1024
+UPDATE_MANIFEST_MAX = 8192
 GUARD = '/usr/bin/nexus-maintenance'
 APT = ('/usr/bin/apt-get', '-o', 'DPkg::Lock::Timeout=0', '-o', 'APT::Get::Purge=false',
        '-o', 'APT::Get::allow-Downgrades=false', '-o', 'APT::Get::allow-Change-Held-Packages=false',
@@ -38,14 +44,26 @@ ENV = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL': 'C', 'DEBIAN_FRONTEND'
        'APT_LISTCHANGES_FRONTEND': 'none', 'NEEDRESTART_MODE': 'l'}
 OPERATIONS = {'repair': ('-f', 'install'), 'upgrade': ('dist-upgrade',), 'autoremove': ('autoremove',)}
 ACTIONS = {'system-update-check': set(), 'system-update-review': {'operation'},
-           'system-update-apply': {'plan_id', 'backup_confirmed'}, 'system-reboot': {'backup_confirmed'}}
+           'system-update-apply': {'plan_id', 'backup_confirmed'},
+           'system-update-package-review': {'upload_id', 'upload_sha256'},
+           'system-update-package-apply': {'plan_id', 'backup_confirmed', 'typed_confirmation'},
+           'system-update-rollback-review': set(),
+           'system-update-rollback-apply': {'plan_id', 'backup_confirmed', 'typed_confirmation'},
+           'system-reboot': {'backup_confirmed'}}
 PHRASES = {'system-update-check': 'CHECK FOR SYSTEM UPDATES',
            'system-update-review': 'REVIEW PACKAGE TRANSACTION',
-           'system-update-apply': 'APPLY REVIEWED TRANSACTION', 'system-reboot': 'REBOOT NEXUS SERVER'}
+           'system-update-apply': 'APPLY REVIEWED TRANSACTION',
+           'system-update-package-review': 'REVIEW NEXUS SERVER UPDATE ARCHIVE',
+           'system-update-package-apply': 'APPLY NEXUS SERVER UPDATE',
+           'system-update-rollback-review': 'REVIEW NEXUS SERVER ROLLBACK',
+           'system-update-rollback-apply': 'APPLY NEXUS SERVER ROLLBACK',
+           'system-reboot': 'REBOOT NEXUS SERVER'}
 NAME = r'[a-z0-9][a-z0-9+.-]{0,127}'
 VERSION = r'[0-9A-Za-z.+:~_-]{1,128}'
 ARCH = r'[a-z0-9-]{1,32}'
 PLAN_ID = re.compile(r'[A-Za-z0-9_-]{32}\Z')
+SHA256 = re.compile(r'[0-9a-f]{64}\Z')
+UPLOAD_ID = re.compile(r'[A-Za-z0-9_-]{32}\Z')
 TTL = 300
 MAX_ROWS = 200
 OPTIONAL = ('urbackup', 'docker', 'containerd', 'owntone', 'qemu', 'libvirt', 'virt-install',
@@ -73,6 +91,19 @@ def validate(action, args):
         raise Refused('backup_confirmation_required')
     if action == 'system-update-apply' and (not isinstance(args['plan_id'], str) or not PLAN_ID.fullmatch(args['plan_id'])):
         raise Refused('invalid_plan_id')
+    if action == 'system-update-package-review' and (
+            not isinstance(args['upload_id'], str) or not UPLOAD_ID.fullmatch(args['upload_id']) or
+            not isinstance(args['upload_sha256'], str) or not SHA256.fullmatch(args['upload_sha256'])):
+        raise Refused('invalid_update_upload_id')
+    if action in ('system-update-package-apply', 'system-update-rollback-apply'):
+        if not isinstance(args['plan_id'], str) or not PLAN_ID.fullmatch(args['plan_id']):
+            raise Refused('invalid_plan_id')
+        phrase = args['typed_confirmation']
+        if (not isinstance(phrase, str) or len(phrase) > 180 or
+                any(ord(ch) < 32 or ord(ch) == 127 for ch in phrase)):
+            raise Refused('update_confirmation_required')
+        if args['backup_confirmed'] != 'true':
+            raise Refused('backup_confirmation_required')
 
 
 def empty():
@@ -274,6 +305,458 @@ def simulate(operation):
     return plan
 
 
+def _version_ok(value):
+    return isinstance(value, str) and re.fullmatch(VERSION, value) is not None
+
+
+def _duplicate_free_json(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise Refused('duplicate_update_manifest_key')
+        result[key] = value
+    return result
+
+
+def update_archive_path(sha256):
+    if not isinstance(sha256, str) or not SHA256.fullmatch(sha256):
+        raise Refused('invalid_update_archive_id')
+    return STATE / ('suite-update-' + sha256 + '.deb')
+
+
+def _safe_regular(path, *, limit, owner=0):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != owner or
+            info.st_nlink != 1 or info.st_mode & 0o022 or
+            info.st_size <= 0 or info.st_size > limit):
+        raise Refused('unsafe_update_archive')
+    return info
+
+
+def _hash_file(path, limit):
+    info = _safe_regular(path, limit=limit)
+    if info is None:
+        raise Refused('update_archive_missing')
+    digest = hashlib.sha256()
+    total = 0
+    flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_CLOEXEC', 0)
+    fd = os.open(path, flags)
+    try:
+        opened = os.fstat(fd)
+        if (not stat.S_ISREG(opened.st_mode) or opened.st_uid != 0 or
+                opened.st_nlink != 1 or opened.st_size != info.st_size or
+                opened.st_mode & 0o022):
+            raise Refused('unsafe_update_archive')
+        while True:
+            block = os.read(fd, 1024 * 1024)
+            if not block:
+                break
+            total += len(block)
+            if total > limit:
+                raise Refused('update_archive_too_large')
+            digest.update(block)
+    finally:
+        os.close(fd)
+    if total != info.st_size:
+        raise Refused('update_archive_size_changed')
+    return digest.hexdigest()
+
+
+def verify_update_archive(sha256, *, hash_contents=True):
+    path = update_archive_path(sha256)
+    info = _safe_regular(path, limit=UPDATE_CANDIDATE_MAX)
+    if info is None:
+        raise Refused('update_archive_missing')
+    if hash_contents and _hash_file(path, UPDATE_CANDIDATE_MAX) != sha256:
+        raise Refused('update_archive_hash_mismatch')
+    return path
+
+
+def suite_package_metadata(path):
+    raw = query('/usr/bin/dpkg-deb', '-f', str(path), 'Package', 'Version', 'Architecture', timeout=20)
+    fields = raw.splitlines()
+    if (len(fields) != 3 or fields[0] != 'nexus-suite' or
+            not _version_ok(fields[1]) or fields[2] != 'all'):
+        raise Refused('update_deb_identity_invalid')
+    return {'package': fields[0], 'version': fields[1], 'architecture': fields[2]}
+
+
+def installed_suite_version():
+    try:
+        version = query('/usr/bin/dpkg-query', '-W', '-f=' + chr(36) + '{Version}', 'nexus-suite',
+                        timeout=10).strip()
+    except subprocess.CalledProcessError as exc:
+        raise Refused('nexus_suite_not_installed') from exc
+    if not _version_ok(version):
+        raise Refused('installed_nexus_suite_version_invalid')
+    return version
+
+
+def update_state_empty():
+    return {'version': 1, 'current': None, 'rollback': None}
+
+
+def read_update_state():
+    safe_state()
+    try:
+        fd = os.open(UPDATE_STATE, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return update_state_empty()
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or
+                info.st_nlink != 1 or info.st_mode & 0o077 or info.st_size > 4096):
+            raise Refused('unsafe_suite_update_state')
+        with os.fdopen(fd, 'r', encoding='utf-8', closefd=False) as stream:
+            data = json.load(stream, object_pairs_hook=_duplicate_free_json)
+    finally:
+        os.close(fd)
+    if (not isinstance(data, dict) or set(data) != {'version', 'current', 'rollback'} or
+            data['version'] != 1):
+        raise Refused('invalid_suite_update_state')
+    for key in ('current', 'rollback'):
+        item = data[key]
+        if item is not None and (not isinstance(item, dict) or set(item) != {'version', 'sha256'} or
+                                 not _version_ok(item['version']) or
+                                 not isinstance(item['sha256'], str) or not SHA256.fullmatch(item['sha256'])):
+            raise Refused('invalid_suite_update_archive_record')
+    return data
+
+
+def save_update_state(value):
+    safe_state()
+    fd, tmp = tempfile.mkstemp(dir=STATE, prefix='.suite-update-state-')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            json.dump(value, stream, separators=(',', ':'), sort_keys=True)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(tmp, UPDATE_STATE)
+        directory = os.open(STATE, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def update_archive_entry_valid(item, *, hash_contents=False):
+    if item is None:
+        return False
+    try:
+        verify_update_archive(item['sha256'], hash_contents=hash_contents)
+        return True
+    except (OSError, Refused):
+        return False
+
+
+def prune_unreferenced_update_archives():
+    state = read_update_state()
+    keep = {item['sha256'] for item in (state['current'], state['rollback']) if item is not None}
+    for path in STATE.glob('suite-update-*.deb'):
+        match = re.fullmatch(r'suite-update-([0-9a-f]{64})\.deb', path.name)
+        if match and match.group(1) not in keep:
+            try:
+                if _safe_regular(path, limit=UPDATE_CANDIDATE_MAX) is not None:
+                    path.unlink()
+            except (OSError, Refused):
+                raise Refused('unsafe_unreferenced_update_archive')
+
+
+def suite_update_status():
+    try:
+        installed = installed_suite_version()
+    except Refused:
+        installed = None
+    try:
+        state = read_update_state()
+    except (OSError, ValueError, TypeError):
+        return {'source': 'nexus_uploaded_deb_archive_v1', 'installed_version': installed,
+                'current_archive_version': None, 'rollback_version': None,
+                'rollback_available': False, 'archive_state': 'invalid',
+                'publisher_signature_verified': False}
+    current_valid = update_archive_entry_valid(state['current'])
+    rollback_file_valid = update_archive_entry_valid(state['rollback'])
+    rollback_valid = (installed is not None and state['current'] is not None and
+                      state['current']['version'] == installed and
+                      rollback_file_valid)
+    has_records = state['current'] is not None or state['rollback'] is not None
+    archive_invalid = ((state['current'] is not None and not current_valid) or
+                       (state['rollback'] is not None and not rollback_file_valid))
+    return {'source': 'nexus_uploaded_deb_archive_v1', 'installed_version': installed,
+            'current_archive_version': state['current']['version'] if current_valid else None,
+            'rollback_version': state['rollback']['version'] if rollback_valid else None,
+            'rollback_available': rollback_valid,
+            'archive_state': 'invalid' if archive_invalid else 'present' if has_records else 'none',
+            'publisher_signature_verified': False}
+
+
+def _copy_auth_upload(upload_id, upload_sha256):
+    if not UPLOAD_ID.fullmatch(upload_id) or not SHA256.fullmatch(upload_sha256):
+        raise Refused('invalid_update_upload_id')
+    base = UPDATE_AUTH_INBOX.parent
+    try:
+        parent = base.lstat()
+        directory = UPDATE_AUTH_INBOX.lstat()
+    except OSError as exc:
+        raise Refused('update_upload_unavailable') from exc
+    if (not stat.S_ISDIR(parent.st_mode) or parent.st_mode & 0o022 or
+            not stat.S_ISDIR(directory.st_mode) or directory.st_uid != parent.st_uid or
+            parent.st_uid == 0 or directory.st_mode & 0o077):
+        raise Refused('unsafe_update_upload_directory')
+    dir_fd = os.open(UPDATE_AUTH_INBOX, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    source_fd = None
+    archive_fd = None
+    archive_tmp = None
+    source_name = upload_id + '.zip'
+    try:
+        source_fd = os.open(source_name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=dir_fd)
+        info = os.fstat(source_fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != directory.st_uid or
+                info.st_nlink != 1 or info.st_mode & 0o077 or
+                info.st_size < 22 or info.st_size > UPDATE_ARCHIVE_MAX):
+            raise Refused('unsafe_update_upload')
+        archive_fd, archive_tmp = tempfile.mkstemp(dir=STATE, prefix='.suite-update-upload-')
+        os.fchmod(archive_fd, 0o600)
+        digest = hashlib.sha256()
+        total = 0
+        while True:
+            block = os.read(source_fd, 1024 * 1024)
+            if not block:
+                break
+            total += len(block)
+            if total > UPDATE_ARCHIVE_MAX:
+                raise Refused('update_upload_too_large')
+            digest.update(block)
+            view = memoryview(block)
+            while view:
+                written = os.write(archive_fd, view)
+                view = view[written:]
+        if total != info.st_size or digest.hexdigest() != upload_sha256:
+            raise Refused('update_upload_hash_mismatch')
+        os.fsync(archive_fd)
+        os.close(archive_fd)
+        archive_fd = None
+        return archive_tmp
+    except Exception:
+        if archive_fd is not None:
+            os.close(archive_fd)
+        if archive_tmp:
+            try:
+                os.unlink(archive_tmp)
+            except FileNotFoundError:
+                pass
+        raise
+    finally:
+        if source_fd is not None:
+            os.close(source_fd)
+        try:
+            os.unlink(source_name, dir_fd=dir_fd)
+        except FileNotFoundError:
+            pass
+        os.close(dir_fd)
+
+
+def _stage_deb_from_zip(archive_tmp):
+    manifest_keys = {'format', 'package', 'version', 'architecture', 'filename', 'sha256'}
+    staged_tmp = None
+    staged_fd = None
+    try:
+        with zipfile.ZipFile(archive_tmp, 'r') as archive:
+            entries = archive.infolist()
+            if len(entries) != 2 or {entry.filename for entry in entries} != {'manifest.json', 'nexus-suite.deb'}:
+                raise Refused('update_archive_file_set_invalid')
+            for entry in entries:
+                mode = entry.external_attr >> 16
+                if (entry.is_dir() or entry.compress_type != zipfile.ZIP_STORED or
+                        entry.flag_bits & 0x1 or not stat.S_ISREG(mode) or mode & 0o022):
+                    raise Refused('update_archive_entry_invalid')
+            manifest_info = next(item for item in entries if item.filename == 'manifest.json')
+            deb_info = next(item for item in entries if item.filename == 'nexus-suite.deb')
+            if not 1 <= manifest_info.file_size <= UPDATE_MANIFEST_MAX or not 1 <= deb_info.file_size <= UPDATE_CANDIDATE_MAX:
+                raise Refused('update_archive_entry_size_invalid')
+            with archive.open(manifest_info, 'r') as stream:
+                manifest_raw = stream.read(UPDATE_MANIFEST_MAX + 1)
+            if len(manifest_raw) > UPDATE_MANIFEST_MAX:
+                raise Refused('update_manifest_too_large')
+            manifest = json.loads(manifest_raw.decode('utf-8'), object_pairs_hook=_duplicate_free_json)
+            if (not isinstance(manifest, dict) or set(manifest) != manifest_keys or
+                    manifest.get('format') != 'nexus_server_update_v1' or
+                    manifest.get('package') != 'nexus-suite' or manifest.get('architecture') != 'all' or
+                    manifest.get('filename') != 'nexus-suite.deb' or not _version_ok(manifest.get('version')) or
+                    not isinstance(manifest.get('sha256'), str) or not SHA256.fullmatch(manifest['sha256'])):
+                raise Refused('update_manifest_invalid')
+            staged_fd, staged_tmp = tempfile.mkstemp(dir=STATE, prefix='.suite-update-deb-')
+            os.fchmod(staged_fd, 0o600)
+            digest = hashlib.sha256()
+            total = 0
+            with archive.open(deb_info, 'r') as source:
+                while True:
+                    block = source.read(1024 * 1024)
+                    if not block:
+                        break
+                    total += len(block)
+                    if total > UPDATE_CANDIDATE_MAX:
+                        raise Refused('update_deb_too_large')
+                    digest.update(block)
+                    view = memoryview(block)
+                    while view:
+                        written = os.write(staged_fd, view)
+                        view = view[written:]
+            if total != deb_info.file_size or digest.hexdigest() != manifest['sha256']:
+                raise Refused('update_deb_hash_mismatch')
+            os.fsync(staged_fd)
+            os.close(staged_fd)
+            staged_fd = None
+        metadata = suite_package_metadata(staged_tmp)
+        if metadata['version'] != manifest['version']:
+            raise Refused('update_deb_version_mismatch')
+        destination = update_archive_path(manifest['sha256'])
+        existing = _safe_regular(destination, limit=UPDATE_CANDIDATE_MAX)
+        if existing is None:
+            os.replace(staged_tmp, destination)
+            staged_tmp = None
+        elif _hash_file(destination, UPDATE_CANDIDATE_MAX) != manifest['sha256']:
+            raise Refused('update_archive_hash_mismatch')
+        return metadata, manifest['sha256']
+    except (zipfile.BadZipFile, UnicodeError, json.JSONDecodeError, KeyError, StopIteration) as exc:
+        raise Refused('update_archive_invalid') from exc
+    finally:
+        if staged_fd is not None:
+            os.close(staged_fd)
+        if staged_tmp:
+            try:
+                os.unlink(staged_tmp)
+            except FileNotFoundError:
+                pass
+
+
+def _compare_versions(left, operator, right):
+    result = subprocess.run(['/usr/bin/dpkg', '--compare-versions', left, operator, right],
+                            env=ENV, stdin=subprocess.DEVNULL, check=False, timeout=5)
+    if result.returncode not in (0, 1):
+        raise Refused('debian_version_comparison_failed')
+    return result.returncode == 0
+
+
+def suite_update_policy(rows, *, installed, target, role):
+    blockers = []
+    installs = [row for row in rows if row['action'] == 'install']
+    if any(row['package'] != 'nexus-suite' or row['action'] == 'remove' for row in rows):
+        blockers.append('The transaction changes packages outside the Nexus Suite.')
+    if (len(installs) != 1 or installs[0]['package'] != 'nexus-suite' or
+            installs[0]['old'] != installed or installs[0]['new'] != target or
+            installs[0]['arch'] != 'all'):
+        blockers.append('APT did not propose only the reviewed Nexus Suite version.')
+    if any(row['package'] != 'nexus-suite' or row['arch'] != 'all' for row in rows):
+        blockers.append('APT proposed a removal, dependency or architecture change.')
+    if role == 'rollback':
+        if not _compare_versions(target, 'lt', installed):
+            blockers.append('The selected rollback is not older than the installed release.')
+    elif not _compare_versions(target, 'gt', installed):
+        blockers.append('The uploaded release must be newer than the installed release.')
+    return blockers
+
+
+def simulate_suite_update(sha256, role):
+    path = verify_update_archive(sha256, hash_contents=True)
+    metadata = suite_package_metadata(path)
+    installed = installed_suite_version()
+    if role not in ('upload', 'rollback'):
+        raise Refused('invalid_suite_update_role')
+    state = read_update_state()
+    if role == 'rollback':
+        if (not state['rollback'] or state['rollback']['sha256'] != sha256 or
+                state['current'] is None or state['current']['version'] != installed):
+            raise Refused('rollback_archive_not_available')
+        if metadata['version'] != state['rollback']['version']:
+            raise Refused('rollback_archive_version_mismatch')
+    elif not _compare_versions(metadata['version'], 'gt', installed):
+        raise Refused('uploaded_release_not_newer')
+    native = native_arch()
+    downgrade = role == 'rollback'
+    override = ('-o', 'APT::Get::allow-Downgrades=true') if downgrade else ()
+    rows = parse_simulation(query(*APT, *override, *CONF, '-s', '--no-remove', 'install',
+                                  str(path), timeout=240), native)
+    blockers = suite_update_policy(rows, installed=installed, target=metadata['version'], role=role)
+    now = int(time.time())
+    operation = 'nexus-suite-rollback' if downgrade else 'nexus-suite-update'
+    plan = {'source': 'nexus_local_suite_update_v1', 'operation': operation,
+            'archive_role': role, 'archive_sha256': sha256,
+            'candidate_version': metadata['version'], 'installed_version': installed,
+            'native': native, 'rows': rows, 'blockers': blockers,
+            'plan_id': secrets.token_urlsafe(24), 'created_epoch': now,
+            'expires_epoch': now + TTL,
+            'fingerprint': fingerprint(operation + ':' + sha256, native, rows),
+            'data_simulated': False}
+    if len(json.dumps(plan, separators=(',', ':')).encode()) > 32000:
+        raise Refused('transaction_too_large_for_review')
+    return plan
+
+
+def stage_uploaded_suite_update(upload_id, upload_sha256):
+    prune_unreferenced_update_archives()
+    archive_tmp = _copy_auth_upload(upload_id, upload_sha256)
+    try:
+        metadata, sha256 = _stage_deb_from_zip(archive_tmp)
+        try:
+            plan = simulate_suite_update(sha256, 'upload')
+            if metadata['version'] != plan['candidate_version']:
+                raise Refused('update_deb_version_mismatch')
+            return plan
+        except Exception:
+            state = read_update_state()
+            if sha256 not in {item['sha256'] for item in (state['current'], state['rollback']) if item is not None}:
+                update_archive_path(sha256).unlink(missing_ok=True)
+            raise
+    finally:
+        try:
+            os.unlink(archive_tmp)
+        except FileNotFoundError:
+            pass
+
+
+def review_suite_rollback():
+    state = read_update_state()
+    if not state['rollback'] or not state['current']:
+        raise Refused('rollback_archive_not_available')
+    installed = installed_suite_version()
+    if state['current']['version'] != installed:
+        raise Refused('rollback_current_archive_does_not_match_installed')
+    if not update_archive_entry_valid(state['rollback'], hash_contents=True):
+        raise Refused('rollback_archive_invalid')
+    return simulate_suite_update(state['rollback']['sha256'], 'rollback')
+
+
+def finalize_suite_update(plan):
+    installed = installed_suite_version()
+    if installed != plan['candidate_version']:
+        raise Refused('installed_nexus_suite_version_mismatch')
+    verify_update_archive(plan['archive_sha256'], hash_contents=True)
+    prior = read_update_state()
+    previous = prior['current']
+    rollback = (previous if previous is not None and
+                previous['version'] == plan['installed_version'] and
+                update_archive_entry_valid(previous, hash_contents=True) else None)
+    current = {'version': plan['candidate_version'], 'sha256': plan['archive_sha256']}
+    save_update_state({'version': 1, 'current': current, 'rollback': rollback})
+    for item in (prior['current'], prior['rollback']):
+        if item is None or item['sha256'] in (current['sha256'], rollback['sha256'] if rollback else ''):
+            continue
+        try:
+            path = update_archive_path(item['sha256'])
+            _safe_regular(path, limit=UPDATE_CANDIDATE_MAX)
+            path.unlink()
+        except (OSError, Refused):
+            pass
+
+
 def healthy_packages(timeout=30):
     if query('/usr/bin/dpkg', '--audit', timeout=timeout).strip():
         raise Refused('dpkg_audit_requires_attention')
@@ -309,11 +792,17 @@ def validate_hook(raw, plan):
         else:
             install = expected.get(('install', name))
             previous = row['old'] if kind == 'install' else (install['old'] if install else row['new'])
-            if (new != row['new'] or newarch != row['arch'] or direction == '>' or
+            required_direction = '>' if plan.get('archive_role') == 'rollback' else '<'
+            if (new != row['new'] or newarch != row['arch'] or
                     old != (previous or '-') or (old == '-' and oldarch != '-') or
                     (old != '-' and oldarch == '-') or
-                    (old == new and direction != '=') or (old != new and direction != '<')):
+                    (old == new and direction != '=') or (old != new and direction != required_direction)):
                 raise Refused('apt_package_version_changed')
+            if (kind == 'install' and plan.get('source') == 'nexus_local_suite_update_v1' and
+                    (not action.startswith('/') or not action.endswith('.deb') or
+                     _hash_file(Path(action), UPDATE_CANDIDATE_MAX) != plan['archive_sha256'] or
+                     suite_package_metadata(Path(action))['version'] != plan['candidate_version'])):
+                raise Refused('apt_update_archive_changed')
         seen.add(key)
     if seen != set(expected):
         raise Refused('apt_transaction_incomplete')
@@ -331,8 +820,15 @@ def apt_hook():
         raise Refused('apt_hook_too_large')
     validate_hook(raw, plan)
     require_idle()
-    if (policy(plan['rows'], plan['native']) or
-            fingerprint(plan['operation'], plan['native'], plan['rows']) != plan['fingerprint']):
+    current_fingerprint = fingerprint(plan['operation'], plan['native'], plan['rows'])
+    if plan.get('source') == 'nexus_local_suite_update_v1':
+        policy_blockers = suite_update_policy(plan['rows'], installed=plan['installed_version'],
+                                              target=plan['candidate_version'], role=plan['archive_role'])
+        current_fingerprint = fingerprint(plan['operation'] + ':' + plan['archive_sha256'],
+                                          plan['native'], plan['rows'])
+    else:
+        policy_blockers = policy(plan['rows'], plan['native'])
+    if (policy_blockers or current_fingerprint != plan['fingerprint']):
         raise Refused('package_policy_changed')
     save(record, hook_verified=True, message='APT confirmed the reviewed transaction. Applying packages; do not interrupt.')
 
@@ -407,6 +903,7 @@ def status(busy):
     if result['plan'] and result['plan']['expires_epoch'] <= time.time():
         result['plan'] = None
     return {**result, 'workload_blockers': workloads() if not busy else None,
+            'suite_update': suite_update_status(),
             'reboot_required': Path('/run/reboot-required').exists(), 'backup_restore_verified': False,
             'service_restart_scope': 'Any affected service may restart; exact maintainer-script effects are not known.'}
 
@@ -430,6 +927,14 @@ def perform(action, args):
             save(record, stage='simulating', message='Simulating the selected package transaction.')
             plan = simulate(args['operation'])
             save(record, plan=plan, message='Review all listed changes. APT may restart affected services.')
+        elif action == 'system-update-package-review':
+            save(record, stage='validating_archive', message='Validating the uploaded Nexus Suite ZIP and simulating its package transaction.')
+            plan = stage_uploaded_suite_update(args['upload_id'], args['upload_sha256'])
+            save(record, plan=plan, message='Review the Nexus Suite release, package transaction and archive hash before applying.')
+        elif action == 'system-update-rollback-review':
+            save(record, stage='simulating_rollback', message='Checking the retained Nexus Suite rollback package.')
+            plan = review_suite_rollback()
+            save(record, plan=plan, message='Review the rollback version and package transaction before applying.')
         elif action == 'system-update-apply':
             if (not prior or prior['plan_id'] != args['plan_id'] or prior['expires_epoch'] <= time.time() or
                     prior['created_epoch'] > time.time() or prior['blockers']):
@@ -457,6 +962,44 @@ def perform(action, args):
             save(record, stage='verifying', running_plan=None, message='Checking dpkg and APT package consistency.')
             healthy_packages()
             save(record, completed_operation=current['operation'], message='Package checks passed. Review services; no reboot was requested.')
+        elif action in ('system-update-package-apply', 'system-update-rollback-apply'):
+            role = 'rollback' if action == 'system-update-rollback-apply' else 'upload'
+            expected_operation = 'nexus-suite-rollback' if role == 'rollback' else 'nexus-suite-update'
+            if (not prior or prior.get('source') != 'nexus_local_suite_update_v1' or
+                    prior.get('archive_role') != role or prior.get('operation') != expected_operation or
+                    prior['plan_id'] != args['plan_id'] or prior['expires_epoch'] <= time.time() or
+                    prior['created_epoch'] > time.time() or prior['blockers']):
+                raise Refused('suite_update_review_expired_changed_or_blocked')
+            expected_phrase = ('ROLL BACK' if role == 'rollback' else 'UPDATE') + ' NEXUS-SUITE ' + prior['candidate_version']
+            if args['typed_confirmation'] != expected_phrase:
+                raise Refused('suite_update_typed_confirmation_mismatch')
+            require_idle()
+            save(record, stage='revalidating_suite_update', message='Re-simulating the exact approved Nexus Suite package transaction.')
+            current = simulate_suite_update(prior['archive_sha256'], role)
+            if (current['fingerprint'] != prior['fingerprint'] or current['blockers'] or
+                    current['candidate_version'] != prior['candidate_version'] or
+                    current['installed_version'] != prior['installed_version'] or
+                    prior['expires_epoch'] <= time.time()):
+                raise Refused('suite_update_transaction_changed_review_again')
+            require_idle()
+            save(record, stage='applying', running_plan=current, message='APT is installing the reviewed Nexus Suite release; do not interrupt.')
+            override = ('-o', 'APT::Get::allow-Downgrades=true') if role == 'rollback' else ()
+            path = update_archive_path(current['archive_sha256'])
+            execute('/usr/bin/systemd-inhibit', '--what=shutdown:sleep', '--mode=block',
+                    '--who=Nexus maintenance', '--why=' + ('Reviewed Nexus Suite rollback' if role == 'rollback' else 'Reviewed Nexus Suite update'),
+                    *APT, *override, *CONF, '--no-remove', '--assume-yes',
+                    '-o', 'DPkg::Pre-Install-Pkgs::=' + GUARD,
+                    '-o', 'DPkg::Tools::options::' + GUARD + '::Version=3',
+                    '-o', 'DPkg::Tools::options::' + GUARD + '::InfoFD=0',
+                    'install', str(path))
+            record = read()
+            if record['hook_verified'] is not True:
+                raise Refused('apt_hook_not_verified_inspect_locally')
+            save(record, stage='verifying_suite_update', running_plan=None, message='Checking dpkg and Nexus Suite package health.')
+            healthy_packages()
+            finalize_suite_update(current)
+            save(record, completed_operation=current['operation'],
+                 message='Nexus Suite package checks passed. Review service health and restart status.')
         elif action == 'system-reboot':
             require_idle()
             healthy_packages()
@@ -562,3 +1105,4 @@ if __name__ == '__main__':
     except (Refused, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError, HTTPError, URLError) as exc:
         print(str(exc) if isinstance(exc, Refused) else 'Maintenance request failed; inspect local Nexus status.', file=sys.stderr)
         raise SystemExit(1)
+

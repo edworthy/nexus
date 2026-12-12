@@ -220,7 +220,7 @@ export type RedactedDiagnostics = { format: 'nexus-redacted-support-bundle-v1'; 
   contains_network_identifiers: false; telemetry: HostTelemetry; generated_at: string };
 
 
-export type SetupAction = 'hostname'|'network-review'|'backup-review'|'rdp-install'|'rdp-enable'|'rdp-disable'|'gnome-rdp-install'|'gnome-rdp-prepare'|'gnome-rdp-enable'|'gnome-rdp-disable'|'power-always-on'|'power-allow-os-sleep'|'wol-enable'|'wol-disable'|'hardware-profile'|'hardware-governor'|'smart-install'|'smart-enable'|'smart-disable'|'docker-install'|'docker-engine-start'|'docker-sample-up'|'docker-sample-update'|'docker-sample-restart'|'docker-sample-stop'|'docker-sample-remove'|'music-install'|'music-enable'|'music-disable'|'music-restart'|'music-library-set'|'music-rescan'|'music-sharing-enable'|'music-sharing-disable'|'vm-host-install'|'vm-host-enable'|'vm-start'|'vm-shutdown'|'smb-enable'|'smb-disable'|'storage-format-arm'|'storage-format-commit'|'storage-drive-arm'|'storage-drive-commit'|'cloudflare-hostname'|'cloudflare-disable'|'finish'|'urbackup-install'|'mergerfs-install'|'system-update-check'|'system-update-review'|'system-update-apply'|'system-reboot';
+export type SetupAction = 'hostname'|'network-review'|'backup-review'|'rdp-install'|'rdp-enable'|'rdp-disable'|'gnome-rdp-install'|'gnome-rdp-prepare'|'gnome-rdp-enable'|'gnome-rdp-disable'|'power-always-on'|'power-allow-os-sleep'|'wol-enable'|'wol-disable'|'hardware-profile'|'hardware-governor'|'smart-install'|'smart-enable'|'smart-disable'|'docker-install'|'docker-engine-start'|'docker-sample-up'|'docker-sample-update'|'docker-sample-restart'|'docker-sample-stop'|'docker-sample-remove'|'music-install'|'music-enable'|'music-disable'|'music-restart'|'music-library-set'|'music-rescan'|'music-sharing-enable'|'music-sharing-disable'|'vm-host-install'|'vm-host-enable'|'vm-start'|'vm-shutdown'|'smb-enable'|'smb-disable'|'storage-format-arm'|'storage-format-commit'|'storage-drive-arm'|'storage-drive-commit'|'cloudflare-hostname'|'cloudflare-disable'|'finish'|'urbackup-install'|'mergerfs-install'|'system-update-check'|'system-update-review'|'system-update-apply'|'system-update-package-apply'|'system-update-rollback-review'|'system-update-rollback-apply'|'system-reboot';
 export const SESSION_SETUP_ACTIONS: ReadonlySet<SetupAction> = new Set<SetupAction>(['hostname','rdp-install','gnome-rdp-install','power-always-on','power-allow-os-sleep','wol-enable','wol-disable','hardware-profile','hardware-governor','smart-install','smart-enable','smart-disable','docker-install','docker-engine-start','docker-sample-up','docker-sample-update','docker-sample-restart','docker-sample-stop','docker-sample-remove','music-install','music-enable','music-disable','music-restart','music-library-set','music-rescan','music-sharing-enable','music-sharing-disable','urbackup-install','mergerfs-install','vm-host-install','vm-host-enable','vm-start','vm-shutdown','smb-enable','smb-disable','system-update-check','system-update-review','system-update-apply','system-reboot']);
 export type SetupJob = {action:SetupAction;state:'running'|'completed'|'failed'|'interrupted';started:number;message:string};
 export type StorageFormatAuthorization = {version:1;created_epoch:number;expires_epoch:number;layout:'independent'|'mergerfs';plan:{source:'nexus_storage_format_preflight';data_simulated:false;filesystem:'ext4'|'xfs';stable_ids:string[];confirmation_phrase:string;targets:Array<{stable_id:string;model:string;path:string;size_bytes:number;major_minor:[number,number];old_layout:string}>;plan_sha256:string}};
@@ -285,8 +285,12 @@ export type HardwareReport = {
   power_sources:{device:string;type:string|null;online:boolean|null;status:string|null;capacity_percent:number|null}[];
   actual_benchmark_tested:false;
 };
-export type MaintenancePlan = {source:'nexus_apt_simulation_v2';data_simulated:false;operation:'repair'|'upgrade'|'autoremove';plan_id:string;expires_epoch:number;blockers:string[];rows:Array<{action:'install'|'configure'|'remove';package:string;old:string|null;new:string|null;arch:string|null}>};
-export type MaintenanceReply = {ok:true;hostname:string;job:SetupJob|null;maintenance:{version:2;state:'idle'|'running'|'completed'|'failed'|'interrupted'|'reboot_pending';stage:string;message:string;checked_epoch:number|null;reboot_required:boolean|null;workload_blockers:string[]|null;plan:MaintenancePlan|null}};
+export type MaintenanceRow = {action:'install'|'configure'|'remove';package:string;old:string|null;new:string|null;arch:string|null};
+export type AptMaintenancePlan = {source:'nexus_apt_simulation_v2';data_simulated:false;operation:'repair'|'upgrade'|'autoremove';plan_id:string;expires_epoch:number;blockers:string[];rows:MaintenanceRow[]};
+export type SuiteUpdatePlan = {source:'nexus_local_suite_update_v1';data_simulated:false;operation:'nexus-suite-update'|'nexus-suite-rollback';archive_role:'upload'|'rollback';archive_sha256:string;candidate_version:string;installed_version:string;plan_id:string;expires_epoch:number;blockers:string[];rows:MaintenanceRow[]};
+export type MaintenancePlan = AptMaintenancePlan|SuiteUpdatePlan;
+export type SuiteUpdateStatus = {source:'nexus_uploaded_deb_archive_v1';installed_version:string|null;current_archive_version:string|null;rollback_version:string|null;rollback_available:boolean;archive_state:'none'|'present'|'invalid';publisher_signature_verified:false};
+export type MaintenanceReply = {ok:true;hostname:string;job:SetupJob|null;maintenance:{version:2;state:'idle'|'running'|'completed'|'failed'|'interrupted'|'reboot_pending';stage:string;message:string;checked_epoch:number|null;reboot_required:boolean|null;workload_blockers:string[]|null;plan:MaintenancePlan|null;suite_update?:SuiteUpdateStatus}};
 export type OptionalPackageStatus = {available:boolean;package_status:string;version:string|null;install_available:boolean;service_status?:string};
 export type SetupStatus = {ok:true;hostname:string;
   urbackup?:OptionalPackageStatus;mergerfs?:OptionalPackageStatus;
@@ -338,6 +342,29 @@ export const api = {
   hardwareStatus: () => request<{ok:true;hardware:HardwareReport}>('admin/hardware/status'),
   setupAction: (csrf:string, action:SetupAction, args:Record<string,string|number>, current_password:string, confirmation=action.toUpperCase()) =>
     request<{ok:true;job:SetupJob}>('admin/setup/action','POST',{action,arguments:args,confirm:confirmation,current_password},csrf),
+  uploadServerUpdate: async (csrf:string, file:File, current_password:string) => {
+    const bytes = new TextEncoder().encode(current_password);
+    let binary = '';
+    for (let offset=0; offset<bytes.length; offset+=0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(offset,offset+0x8000));
+    }
+    let response:Response;
+    try {
+      response = await fetch(ROOT+'admin/maintenance/update-upload', {
+        method:'POST',
+        headers:{'Accept':'application/json','Content-Type':'application/zip',
+          'X-CSRF-Token':csrf,'X-Nexus-Current-Password':btoa(binary)},
+        body:file,credentials:'same-origin',cache:'no-store',redirect:'error'
+      });
+    } catch { throw new ApiError(0,'connection_error'); }
+    const responseBody:unknown = await response.json().catch(()=>null);
+    if (!response.ok) {
+      const code = responseBody && typeof responseBody === 'object' && 'error' in responseBody
+        ? String((responseBody as {error:unknown}).error) : 'service_unavailable';
+      throw new ApiError(response.status,code);
+    }
+    return responseBody as {ok:true;job:SetupJob};
+  },
   enroll: (username: string, password: string, bootstrap: string) => request<{ status: string }>('auth/enroll', 'POST', { username, password, bootstrap }),
   login: (username: string, password: string) => request<{ status: string }>('auth/login', 'POST', { username, password }),
   logout: (csrf: string) => request<{ status: string }>('auth/logout', 'POST', {}, csrf),

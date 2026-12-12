@@ -1,4 +1,4 @@
-Nexus Suite - Debian 13.8/Trixie pre-alpha3-81
+Nexus Suite - Debian 13.8/Trixie pre-alpha3-82
 
 This all-in-one package installs the functional Nexus modules implemented so
 far; it is not a verified backup, recovery or drive pooling product.
@@ -64,6 +64,24 @@ No transaction automatically reboots or installs a new optional component.
 A separate normal reboot request persists until a new boot and basic service and
 package checks are observed. Backups and restore are not verified by Nexus.
 
+To update the Nexus Suite from the Console, open **Components & maintenance**,
+choose a release ZIP, re-enter the owner password and upload it for review. The
+ZIP must contain exactly a manifest.json and nexus-suite.deb. Nexus validates
+the manifest, checksum, package name, version and architecture, then simulates
+APT without changing packages. Applying the reviewed update requires another
+password entry, a backup and downtime acknowledgement, the exact release phrase
+shown on screen, and a fresh APT plan match. No automatic reboot is requested.
+The first successful ZIP update is retained as the current release; after the
+next successful ZIP update the previous uploaded release can be reviewed and
+restored. A rollback is not available until a prior release has been installed
+through this flow.
+
+The ZIP checksum protects the upload and retained package from accidental
+changes; it does not prove who published the DEB. Only upload a package obtained
+from a release source you trust. The package's maintainer scripts run as root
+as part of dpkg installation. See docs/SERVER_UPDATES.md for build and
+recovery details.
+
 Headless equivalents, through the same authenticated local HTTPS broker path:
     sudo nexus-maintenance status
     sudo nexus-maintenance check
@@ -111,7 +129,7 @@ byte-for-byte comparison of the standalone and embedded endpoint packages. The
 real APT protocol-3 regression uses synthetic package state and a hook that
 always aborts before dpkg. It is not a live maintenance or restore test.
 
-Alpha3-81 console: use the Components tab for maintenance and optional installs;
+Alpha3-82 console: use the Components tab for maintenance and optional installs;
 Applications is a separate main-console tab. Storage now includes guided import
 without formatting, persistent UUID mounts, graphical mergerfs pooling,
 application-directory reservations, configuration validation and snapshot

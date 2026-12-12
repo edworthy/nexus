@@ -46,11 +46,13 @@ python3 "$ROOT/packages/nexus-suite/packaging/assemble.py" \
 OUTPUT="$DEST/nexus-suite_${NEXUS_SUITE_VERSION}_all.deb"
 dpkg-deb --root-owner-group --build "$WORK/staging" "$OUTPUT" >/dev/null
 (cd "$DEST" && sha256sum "nexus-suite_${NEXUS_SUITE_VERSION}_all.deb" > "nexus-suite_${NEXUS_SUITE_VERSION}_all.deb.sha256")
+python3 "$ROOT/packages/nexus-suite/packaging/build_update_archive.py" "$OUTPUT" "$DEST"
 python3 "$ROOT/packages/nexus-suite/qa/verify_suite.py" "$OUTPUT" \
   --components "$WORK/components-audit.json" \
   --output "$DEST/nexus-suite_${NEXUS_SUITE_VERSION}_all.deb.qa.json"
 python3 "$ROOT/packages/nexus-suite/qa/verify_alpha3_79.py" "$OUTPUT" --client "$CLIENT_DEB"
 printf 'Built: %s\n' "$OUTPUT"
+printf 'Owner-upload update archive: %s\n' "$DEST/nexus-suite-update_$NEXUS_SUITE_VERSION.zip"
 printf 'Bundled client download: %s\n' "$CLIENT_DEB"
 printf 'Next on clean Debian 13.8: sudo apt install ./%s\n' "nexus-suite_${NEXUS_SUITE_VERSION}_all.deb"
 printf 'Then, from local terminal: sudo nexus-suite-setup\n'
